@@ -38,13 +38,40 @@ def open_pst(file_path: Path):
 
     return pst_file
 
+def print_folder_tree(folder, depth: int = 0) -> None:
+    """Recursively display folders and basic message metadata."""
+
+    indent = "  " * depth
+    folder_name = folder.name or "[Unnamed Folder]"
+    message_count = folder.number_of_sub_messages
+
+    print(f"{indent}- {folder_name} ({message_count} messages)")
+
+    for message_index in range(message_count):
+        message = folder.get_sub_message(message_index)
+
+        print(f"{indent}  Message {message_index + 1}:")
+        print(f"{indent}    Subject: {message.subject}")
+        print(f"{indent}    Sender: {message.sender_name}")
+        print(f"{indent}    Delivery time: {message.delivery_time}")
+        try:
+            attachment_count = message.number_of_attachments
+        except OSError as error:
+            attachment_count = "Unable to determine"
+            print(f"{indent}    Attachment warning: {error}")
+            print(f"{indent}    Attachments: {attachment_count}")
+
+    for index in range(folder.number_of_sub_folders):
+        sub_folder = folder.get_sub_folder(index)
+        print_folder_tree(sub_folder, depth + 1)
+        
 def inspect_root_folder(pst_file) -> None:
-    """Display basic information about the PST root folder."""
+    """Display the PST folder hierarchy."""
 
     root_folder = pst_file.get_root_folder()
 
-    print(f"Root folder: {root_folder.name}")
-    print(f"Top-level folders: {root_folder.number_of_sub_folders}")
+    print("\nPST Folder Structure:")
+    print_folder_tree(root_folder)
     
 
 def main() -> None:
