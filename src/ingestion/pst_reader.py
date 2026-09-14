@@ -54,12 +54,24 @@ def print_folder_tree(folder, depth: int = 0) -> None:
         print(f"{indent}    Subject: {message.subject}")
         print(f"{indent}    Sender: {message.sender_name}")
         print(f"{indent}    Delivery time: {message.delivery_time}")
+
+        try:
+            body = message.plain_text_body
+        except OSError:
+            body = None
+
+        if body:
+            print(f"{indent}    Body: {body}")
+        else:
+            print(f"{indent}    Body: [No plain-text body available]")
+
         try:
             attachment_count = message.number_of_attachments
         except OSError as error:
             attachment_count = "Unable to determine"
             print(f"{indent}    Attachment warning: {error}")
-            print(f"{indent}    Attachments: {attachment_count}")
+
+        print(f"{indent}    Attachments: {attachment_count}")
 
     for index in range(folder.number_of_sub_folders):
         sub_folder = folder.get_sub_folder(index)
