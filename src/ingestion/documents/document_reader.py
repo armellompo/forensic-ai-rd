@@ -3,6 +3,7 @@
 import hashlib
 import shutil
 from pathlib import Path
+import unicodedata
 
 import pymupdf
 
@@ -73,7 +74,7 @@ def extract_ocr_text(
     dpi: int = 300,
     language: str = "eng",
 ) -> str:
-    """Extract text from a PDF page or page region using Tesseract OCR."""
+    """Extract raw text from a PDF page or page region using Tesseract OCR."""
 
     tessdata_path = locate_tessdata()
 
@@ -98,7 +99,7 @@ def extract_ocr_text(
     finally:
         ocr_document.close()
 
-    return text.strip()
+    return text
 
 
 def extract_ocr_regions(
@@ -107,17 +108,19 @@ def extract_ocr_regions(
     dpi: int = 300,
     language: str = "eng",
 ) -> list[dict[str, object]]:
-    """OCR multiple named page regions in a specified reading order."""
+    """OCR named page regions while preserving raw and normalized text."""
 
     extracted_regions: list[dict[str, object]] = []
 
     for region_name, rectangle in regions:
-        text = extract_ocr_text(
+        raw_text = extract_ocr_text(
             page=page,
             clip=rectangle,
             dpi=dpi,
             language=language,
         )
+
+        normalized_text = normalize_extracted_text(raw_text)
 
         extracted_regions.append(
             {
@@ -128,7 +131,8 @@ def extract_ocr_regions(
                     rectangle.x1,
                     rectangle.y1,
                 ),
-                "text": text,
+                "raw_text": raw_text,
+                "normalized_text": normalized_text,
             }
         )
 
@@ -137,18 +141,35 @@ def extract_ocr_regions(
 
 def combine_region_text(
     extracted_regions: list[dict[str, object]],
+    text_field: str = "normalized_text",
 ) -> str:
-    """Combine OCR region text in the supplied reading order."""
+    """Combine a selected text field from OCR regions in reading order."""
 
     region_texts: list[str] = []
 
     for region in extracted_regions:
-        text = region.get("text")
+        text = region.get(text_field)
 
-        if isinstance(text, str) and text.strip():
-            region_texts.append(text.strip())
+        if isinstance(text, str) and text:
+            region_texts.append(text)
 
     return "\n\n".join(region_texts)
+
+
+def normalize_extracted_text(text: str) -> str:
+    """Conservatively normalize extracted text without correcting content."""
+
+    normalized = unicodedata.normalize("NFC", text)
+
+    normalized = normalized.replace("\r\n", "\n").replace("\r", "\n")
+
+    lines = [
+        line.rstrip()
+        for line in normalized.split("\n")
+    ]
+
+    return "\n".join(lines).strip()
+
 
 
 def extract_page_record(
@@ -161,8 +182,9 @@ def extract_page_record(
 ) -> dict[str, object]:
     """Extract one PDF page into a structured evidence record."""
 
-    native_text = page.get_text("text").strip()
-    native_character_count = len(native_text)
+    raw_native_text = page.get_text("text")
+    normalized_native_text = normalize_extracted_text(raw_native_text)
+    native_character_count = len(normalized_native_text)
 
     if native_character_count >= minimum_native_characters:
         return {
@@ -171,7 +193,8 @@ def extract_page_record(
             "page_height": page.rect.height,
             "extraction_method": "native",
             "native_character_count": native_character_count,
-            "text": native_text,
+            "raw_text": raw_native_text,
+            "normalized_text": normalized_native_text,
             "regions": [],
         }
 
@@ -183,7 +206,15 @@ def extract_page_record(
             language=language,
         )
 
-        text = combine_region_text(extracted_regions)
+        raw_text = combine_region_text(
+            extracted_regions,
+            text_field="raw_text",
+        )
+
+        normalized_text = combine_region_text(
+            extracted_regions,
+            text_field="normalized_text",
+        )
 
         return {
             "page_number": page_number,
@@ -191,15 +222,18 @@ def extract_page_record(
             "page_height": page.rect.height,
             "extraction_method": "ocr_regions",
             "native_character_count": native_character_count,
-            "text": text,
+            "raw_text": raw_text,
+            "normalized_text": normalized_text,
             "regions": extracted_regions,
         }
 
-    text = extract_ocr_text(
+    raw_text = extract_ocr_text(
         page=page,
         dpi=dpi,
         language=language,
     )
+
+    normalized_text = normalize_extracted_text(raw_text)
 
     return {
         "page_number": page_number,
@@ -207,7 +241,8 @@ def extract_page_record(
         "page_height": page.rect.height,
         "extraction_method": "ocr_full_page",
         "native_character_count": native_character_count,
-        "text": text,
+        "raw_text": raw_text,
+        "normalized_text": normalized_text,
         "regions": [],
     }
 
