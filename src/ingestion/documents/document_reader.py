@@ -1,9 +1,11 @@
 """Utilities for locally inspecting and extracting forensic PDF documents."""
 
-from pathlib import Path
 import hashlib
+import shutil
+from pathlib import Path
 
 import pymupdf
+
 
 def calculate_sha256(file_path: Path) -> str:
     """Calculate the SHA-256 hash of a document."""
@@ -46,8 +48,229 @@ def open_pdf(file_path: Path) -> pymupdf.Document:
     return document
 
 
-def inspect_native_text(document: pymupdf.Document) -> None:
-    """Inspect how much native text is available on each PDF page."""
+def locate_tessdata() -> Path:
+    """Locate the Tesseract language-data directory installed on the system."""
+
+    tesseract_executable = shutil.which("tesseract")
+
+    if tesseract_executable is None:
+        raise RuntimeError(
+            "Tesseract OCR is not available on the system PATH."
+        )
+
+    tessdata_path = Path(tesseract_executable).parent / "tessdata"
+
+    if not tessdata_path.is_dir():
+        raise RuntimeError(
+            f"Tesseract tessdata directory was not found: {tessdata_path}"
+        )
+
+    return tessdata_path
+
+def extract_ocr_text(
+    page: pymupdf.Page,
+    clip: pymupdf.Rect | None = None,
+    dpi: int = 300,
+    language: str = "eng",
+) -> str:
+    """Extract text from a PDF page or page region using Tesseract OCR."""
+
+    tessdata_path = locate_tessdata()
+
+    pixmap = page.get_pixmap(
+        dpi=dpi,
+        clip=clip,
+        alpha=False,
+    )
+
+    ocr_pdf_bytes = pixmap.pdfocr_tobytes(
+        language=language,
+        tessdata=str(tessdata_path),
+    )
+
+    ocr_document = pymupdf.open(
+        "pdf",
+        ocr_pdf_bytes,
+    )
+
+    try:
+        text = ocr_document[0].get_text("text")
+    finally:
+        ocr_document.close()
+
+    return text.strip()
+
+
+def extract_ocr_regions(
+    page: pymupdf.Page,
+    regions: list[tuple[str, pymupdf.Rect]],
+    dpi: int = 300,
+    language: str = "eng",
+) -> list[dict[str, object]]:
+    """OCR multiple named page regions in a specified reading order."""
+
+    extracted_regions: list[dict[str, object]] = []
+
+    for region_name, rectangle in regions:
+        text = extract_ocr_text(
+            page=page,
+            clip=rectangle,
+            dpi=dpi,
+            language=language,
+        )
+
+        extracted_regions.append(
+            {
+                "region": region_name,
+                "bounding_box": (
+                    rectangle.x0,
+                    rectangle.y0,
+                    rectangle.x1,
+                    rectangle.y1,
+                ),
+                "text": text,
+            }
+        )
+
+    return extracted_regions
+
+
+def combine_region_text(
+    extracted_regions: list[dict[str, object]],
+) -> str:
+    """Combine OCR region text in the supplied reading order."""
+
+    region_texts: list[str] = []
+
+    for region in extracted_regions:
+        text = region.get("text")
+
+        if isinstance(text, str) and text.strip():
+            region_texts.append(text.strip())
+
+    return "\n\n".join(region_texts)
+
+
+def extract_page_record(
+    page: pymupdf.Page,
+    page_number: int,
+    minimum_native_characters: int = 50,
+    ocr_regions: list[tuple[str, pymupdf.Rect]] | None = None,
+    dpi: int = 300,
+    language: str = "eng",
+) -> dict[str, object]:
+    """Extract one PDF page into a structured evidence record."""
+
+    native_text = page.get_text("text").strip()
+    native_character_count = len(native_text)
+
+    if native_character_count >= minimum_native_characters:
+        return {
+            "page_number": page_number,
+            "page_width": page.rect.width,
+            "page_height": page.rect.height,
+            "extraction_method": "native",
+            "native_character_count": native_character_count,
+            "text": native_text,
+            "regions": [],
+        }
+
+    if ocr_regions:
+        extracted_regions = extract_ocr_regions(
+            page=page,
+            regions=ocr_regions,
+            dpi=dpi,
+            language=language,
+        )
+
+        text = combine_region_text(extracted_regions)
+
+        return {
+            "page_number": page_number,
+            "page_width": page.rect.width,
+            "page_height": page.rect.height,
+            "extraction_method": "ocr_regions",
+            "native_character_count": native_character_count,
+            "text": text,
+            "regions": extracted_regions,
+        }
+
+    text = extract_ocr_text(
+        page=page,
+        dpi=dpi,
+        language=language,
+    )
+
+    return {
+        "page_number": page_number,
+        "page_width": page.rect.width,
+        "page_height": page.rect.height,
+        "extraction_method": "ocr_full_page",
+        "native_character_count": native_character_count,
+        "text": text,
+        "regions": [],
+    }
+
+
+def extract_document_record(
+    file_path: Path,
+    page_ocr_regions: dict[
+        int,
+        list[tuple[str, pymupdf.Rect]],
+    ]
+    | None = None,
+    minimum_native_characters: int = 50,
+    dpi: int = 300,
+    language: str = "eng",
+) -> dict[str, object]:
+    """Extract a PDF into a structured document-level evidence record."""
+
+    validate_pdf_file(file_path)
+
+    document_hash = calculate_sha256(file_path)
+    document = open_pdf(file_path)
+
+    page_records: list[dict[str, object]] = []
+
+    try:
+        for page_index, page in enumerate(document):
+            page_number = page_index + 1
+
+            ocr_regions = None
+
+            if page_ocr_regions is not None:
+                ocr_regions = page_ocr_regions.get(page_number)
+
+            page_record = extract_page_record(
+                page=page,
+                page_number=page_number,
+                minimum_native_characters=minimum_native_characters,
+                ocr_regions=ocr_regions,
+                dpi=dpi,
+                language=language,
+            )
+
+            page_records.append(page_record)
+
+        return {
+            "file_name": file_path.name,
+            "file_extension": file_path.suffix.lower(),
+            "sha256": document_hash,
+            "page_count": document.page_count,
+            "pages": page_records,
+        }
+
+    finally:
+        document.close()
+
+
+def inspect_native_text(
+    document: pymupdf.Document,
+    minimum_characters: int = 50,
+) -> list[dict[str, object]]:
+    """Inspect native PDF text and determine whether each page requires OCR."""
+
+    page_results: list[dict[str, object]] = []
 
     print(f"Page count: {document.page_count}")
     print("\nNative text inspection:")
@@ -56,10 +279,24 @@ def inspect_native_text(document: pymupdf.Document) -> None:
         text = page.get_text("text").strip()
         character_count = len(text)
 
+        requires_ocr = character_count < minimum_characters
+
+        page_result = {
+            "page_number": page_number,
+            "native_character_count": character_count,
+            "requires_ocr": requires_ocr,
+            "extraction_method": "ocr" if requires_ocr else "native",
+        }
+
+        page_results.append(page_result)
+
         print(
             f"  Page {page_number}: "
-            f"{character_count} extractable characters"
+            f"{character_count} extractable characters | "
+            f"{'OCR required' if requires_ocr else 'native text'}"
         )
+
+    return page_results
         
 
 def main() -> None:
