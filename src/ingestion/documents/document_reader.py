@@ -4,6 +4,7 @@ import hashlib
 import shutil
 from pathlib import Path
 import unicodedata
+import json
 
 import pymupdf
 
@@ -297,6 +298,53 @@ def extract_document_record(
 
     finally:
         document.close()
+
+
+def save_document_record(
+    record: dict[str, object],
+    output_directory: Path = Path("outputs/documents"),
+) -> Path:
+    """Save a structured document evidence record as UTF-8 JSON."""
+
+    output_directory.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    file_name = record.get("file_name")
+    sha256 = record.get("sha256")
+
+    if not isinstance(file_name, str) or not file_name:
+        raise ValueError(
+            "Document record is missing a valid file_name."
+        )
+
+    if not isinstance(sha256, str) or not sha256:
+        raise ValueError(
+            "Document record is missing a valid SHA-256 hash."
+        )
+
+    file_stem = Path(file_name).stem
+    hash_prefix = sha256[:12]
+
+    output_path = (
+        output_directory
+        / f"{file_stem}-{hash_prefix}.json"
+    )
+
+    with output_path.open(
+        "w",
+        encoding="utf-8",
+        newline="\n",
+    ) as output_file:
+        json.dump(
+            record,
+            output_file,
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    return output_path
 
 
 def inspect_native_text(
