@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 import unicodedata
 import json
+import numpy as np
 
 import pymupdf
 
@@ -31,7 +32,7 @@ def validate_pdf_file(file_path: Path) -> None:
 
     if file_path.suffix.lower() != ".pdf":
         raise ValueError(f"Document is not a PDF file: {file_path}")
-    
+
 
 def open_pdf(file_path: Path) -> pymupdf.Document:
     """Open a validated PDF document for local analysis."""
@@ -68,6 +69,162 @@ def locate_tessdata() -> Path:
         )
 
     return tessdata_path
+
+
+
+def detect_vertical_gutter(
+    page: pymupdf.Page,
+    dpi: int = 150,
+    top_fraction: float = 0.15,
+    bottom_fraction: float = 0.80,
+    search_left_fraction: float = 0.40,
+    search_right_fraction: float = 0.60,
+    ink_threshold: int = 200,
+    maximum_gutter_density: float = 0.001,
+    smoothing_window: int = 21,
+) -> dict[str, float] | None:
+    """Detect a low-content vertical gutter near the center of a page."""
+
+    pixmap = page.get_pixmap(
+        dpi=dpi,
+        colorspace=pymupdf.csGRAY,
+        alpha=False,
+    )
+
+    image = np.frombuffer(
+        pixmap.samples,
+        dtype=np.uint8,
+    ).reshape(
+        pixmap.height,
+        pixmap.width,
+    )
+
+    top_pixel = int(pixmap.height * top_fraction)
+    bottom_pixel = int(pixmap.height * bottom_fraction)
+
+    body = image[top_pixel:bottom_pixel, :]
+
+    ink_profile = (body < ink_threshold).mean(axis=0)
+
+    smoothing_kernel = (
+        np.ones(smoothing_window, dtype=np.float64)
+        / smoothing_window
+    )
+
+    smoothed_profile = np.convolve(
+        ink_profile,
+        smoothing_kernel,
+        mode="same",
+    )
+
+    search_start = int(
+        pixmap.width * search_left_fraction
+    )
+    search_end = int(
+        pixmap.width * search_right_fraction
+    )
+
+    search_profile = smoothed_profile[
+        search_start:search_end
+    ]
+
+    minimum_relative_index = int(
+        np.argmin(search_profile)
+    )
+
+    low_density_mask = (
+        search_profile <= maximum_gutter_density
+    )
+
+    low_density_indices = np.flatnonzero(
+        low_density_mask
+    )
+
+    if low_density_indices.size == 0:
+        return None
+
+    groups = np.split(
+        low_density_indices,
+        np.where(
+            np.diff(low_density_indices) > 1
+        )[0]
+        + 1,
+    )
+
+    containing_group = next(
+        (
+            group
+            for group in groups
+            if minimum_relative_index in group
+        ),
+        None,
+    )
+
+    if containing_group is None:
+        return None
+
+    start_pixel = (
+        search_start + int(containing_group[0])
+    )
+    end_pixel = (
+        search_start + int(containing_group[-1])
+    )
+
+    points_per_pixel = (
+        page.rect.width / pixmap.width
+    )
+
+    start_x = start_pixel * points_per_pixel
+    end_x = end_pixel * points_per_pixel
+    center_x = (start_x + end_x) / 2
+
+    return {
+        "start_x": start_x,
+        "end_x": end_x,
+        "center_x": center_x,
+        "width": end_x - start_x,
+        "minimum_density": float(
+            search_profile[minimum_relative_index]
+        ),
+    }
+
+
+
+
+def build_two_column_regions(
+    page: pymupdf.Page,
+    body_top: float,
+    body_bottom: float,
+    left_margin: float = 20.0,
+    right_margin: float = 20.0,
+) -> list[tuple[str, pymupdf.Rect]] | None:
+    """Build ordered two-column OCR regions from an automatically detected gutter."""
+
+    gutter = detect_vertical_gutter(page)
+
+    if gutter is None:
+        return None
+
+    left_column = pymupdf.Rect(
+        left_margin,
+        body_top,
+        gutter["start_x"],
+        body_bottom,
+    )
+
+    right_column = pymupdf.Rect(
+        gutter["end_x"],
+        body_top,
+        page.rect.width - right_margin,
+        body_bottom,
+    )
+
+    return [
+        ("left_column", left_column),
+        ("right_column", right_column),
+    ]
+
+
 
 def extract_ocr_text(
     page: pymupdf.Page,
@@ -380,7 +537,7 @@ def inspect_native_text(
         )
 
     return page_results
-        
+
 
 def main() -> None:
     """Run the first document-ingestion inspection workflow."""

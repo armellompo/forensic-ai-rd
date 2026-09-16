@@ -1,2 +1,3 @@
 libpff-python-windows==20231205
 PyMuPDF==1.28.2
+numpy==2.5.3
