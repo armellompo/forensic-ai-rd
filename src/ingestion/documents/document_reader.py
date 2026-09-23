@@ -504,6 +504,77 @@ def save_document_record(
     return output_path
 
 
+
+
+def process_pdf_directory(
+    input_directory: Path = Path("evidence/documents"),
+    output_directory: Path = Path("outputs/documents"),
+    minimum_native_characters: int = 50,
+    dpi: int = 300,
+    language: str = "eng",
+) -> list[dict[str, object]]:
+    """Process every PDF in a directory and save structured evidence records."""
+
+    if not input_directory.is_dir():
+        raise FileNotFoundError(
+            f"Input directory not found: {input_directory}"
+        )
+
+    pdf_files = sorted(
+        file_path
+        for file_path in input_directory.iterdir()
+        if file_path.is_file()
+        and file_path.suffix.lower() == ".pdf"
+    )
+
+    results: list[dict[str, object]] = []
+
+    for file_path in pdf_files:
+        try:
+            record = extract_document_record(
+                file_path=file_path,
+                minimum_native_characters=minimum_native_characters,
+                dpi=dpi,
+                language=language,
+            )
+
+            output_path = save_document_record(
+                record=record,
+                output_directory=output_directory,
+            )
+
+            extraction_methods = sorted(
+                {
+                    page["extraction_method"]
+                    for page in record["pages"]
+                    if isinstance(page, dict)
+                }
+            )
+
+            results.append(
+                {
+                    "file_name": file_path.name,
+                    "status": "success",
+                    "page_count": record["page_count"],
+                    "extraction_methods": extraction_methods,
+                    "output_path": str(output_path),
+                }
+            )
+
+        except Exception as error:
+            results.append(
+                {
+                    "file_name": file_path.name,
+                    "status": "failed",
+                    "error": str(error),
+                }
+            )
+
+    return results
+
+
+
+
 def inspect_native_text(
     document: pymupdf.Document,
     minimum_characters: int = 50,
