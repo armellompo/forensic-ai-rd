@@ -1,0 +1,454 @@
+"""Combine keyword and semantic retrieval for forensic evidence search."""
+
+import argparse
+from pathlib import Path
+
+from corpus_search import (
+    DEFAULT_CORPUS_DIRECTORY,
+    load_document_records,
+    search_corpus,
+)
+from semantic_search import (
+    DEFAULT_INDEX_DIRECTORY,
+    semantic_search,
+)
+
+
+DEFAULT_RRF_CONSTANT = 60
+DEFAULT_RETRIEVAL_DEPTH = 20
+
+
+def result_key(
+    result: dict[str, object],
+) -> tuple[object, object]:
+    """Create a stable key representing one document page."""
+
+    return (
+        result.get("file_name"),
+        result.get("page_number"),
+    )
+
+
+def reciprocal_rank_score(
+    rank: int,
+    constant: int = DEFAULT_RRF_CONSTANT,
+) -> float:
+    """Calculate the Reciprocal Rank Fusion contribution for one rank."""
+
+    if rank <= 0:
+        raise ValueError(
+            "Rank must be greater than zero."
+        )
+
+    if constant < 0:
+        raise ValueError(
+            "RRF constant cannot be negative."
+        )
+
+    return 1.0 / (
+        constant + rank
+    )
+
+
+def hybrid_search(
+    query: str,
+    maximum_results: int = 5,
+    corpus_directory: Path = DEFAULT_CORPUS_DIRECTORY,
+    index_directory: Path = DEFAULT_INDEX_DIRECTORY,
+    retrieval_depth: int = DEFAULT_RETRIEVAL_DEPTH,
+    rrf_constant: int = DEFAULT_RRF_CONSTANT,
+) -> list[dict[str, object]]:
+    """Combine keyword and semantic search using Reciprocal Rank Fusion."""
+
+    if not query.strip():
+        raise ValueError(
+            "Search query cannot be empty."
+        )
+
+    if maximum_results <= 0:
+        raise ValueError(
+            "maximum_results must be greater than zero."
+        )
+
+    if retrieval_depth < maximum_results:
+        retrieval_depth = maximum_results
+
+    records = load_document_records(
+        corpus_directory
+    )
+
+    keyword_results = search_corpus(
+        query=query,
+        records=records,
+        maximum_results=retrieval_depth,
+    )
+
+    semantic_results = semantic_search(
+        query=query,
+        maximum_results=retrieval_depth,
+        index_directory=index_directory,
+    )
+
+    fused_results: dict[
+        tuple[object, object],
+        dict[str, object],
+    ] = {}
+
+    for rank, result in enumerate(
+        keyword_results,
+        start=1,
+    ):
+        key = result_key(result)
+
+        fused = fused_results.setdefault(
+            key,
+            {
+                "file_name": result.get(
+                    "file_name"
+                ),
+                "sha256": result.get(
+                    "sha256"
+                ),
+                "page_number": result.get(
+                    "page_number"
+                ),
+                "extraction_method": result.get(
+                    "extraction_method"
+                ),
+                "rrf_score": 0.0,
+                "keyword_rank": None,
+                "semantic_rank": None,
+                "keyword_score": None,
+                "semantic_similarity": None,
+                "keyword_snippet": None,
+                "semantic_text": None,
+            },
+        )
+
+        fused["rrf_score"] += (
+            reciprocal_rank_score(
+                rank=rank,
+                constant=rrf_constant,
+            )
+        )
+
+        fused["keyword_rank"] = rank
+        fused["keyword_score"] = result.get(
+            "score"
+        )
+        fused["keyword_snippet"] = result.get(
+            "snippet"
+        )
+
+    for rank, result in enumerate(
+        semantic_results,
+        start=1,
+    ):
+        key = result_key(result)
+
+        fused = fused_results.setdefault(
+            key,
+            {
+                "file_name": result.get(
+                    "file_name"
+                ),
+                "sha256": result.get(
+                    "sha256"
+                ),
+                "page_number": result.get(
+                    "page_number"
+                ),
+                "extraction_method": result.get(
+                    "extraction_method"
+                ),
+                "rrf_score": 0.0,
+                "keyword_rank": None,
+                "semantic_rank": None,
+                "keyword_score": None,
+                "semantic_similarity": None,
+                "keyword_snippet": None,
+                "semantic_text": None,
+            },
+        )
+
+        fused["rrf_score"] += (
+            reciprocal_rank_score(
+                rank=rank,
+                constant=rrf_constant,
+            )
+        )
+
+        fused["semantic_rank"] = rank
+        fused["semantic_similarity"] = result.get(
+            "similarity"
+        )
+        fused["semantic_text"] = result.get(
+            "text"
+        )
+
+        if not fused.get(
+            "extraction_method"
+        ):
+            fused["extraction_method"] = result.get(
+                "extraction_method"
+            )
+
+        if not fused.get("sha256"):
+            fused["sha256"] = result.get(
+                "sha256"
+            )
+
+    ranked_results = sorted(
+        fused_results.values(),
+        key=lambda result: (
+            result["rrf_score"],
+            result["semantic_similarity"]
+            if isinstance(
+                result["semantic_similarity"],
+                float,
+            )
+            else -1.0,
+        ),
+        reverse=True,
+    )
+
+    for result in ranked_results:
+        keyword_rank = result.get(
+            "keyword_rank"
+        )
+        semantic_rank = result.get(
+            "semantic_rank"
+        )
+
+        if (
+            keyword_rank is not None
+            and semantic_rank is not None
+        ):
+            result["retrieval_sources"] = [
+                "keyword",
+                "semantic",
+            ]
+        elif keyword_rank is not None:
+            result["retrieval_sources"] = [
+                "keyword"
+            ]
+        else:
+            result["retrieval_sources"] = [
+                "semantic"
+            ]
+
+        semantic_text = result.get(
+            "semantic_text"
+        )
+
+        keyword_snippet = result.get(
+            "keyword_snippet"
+        )
+
+        if (
+            isinstance(semantic_text, str)
+            and semantic_text
+        ):
+            result["evidence"] = (
+                semantic_text
+            )
+        elif (
+            isinstance(
+                keyword_snippet,
+                str,
+            )
+            and keyword_snippet
+        ):
+            result["evidence"] = (
+                keyword_snippet
+            )
+        else:
+            result["evidence"] = ""
+
+    return ranked_results[
+        :maximum_results
+    ]
+
+
+def print_hybrid_results(
+    query: str,
+    results: list[dict[str, object]],
+) -> None:
+    """Print hybrid retrieval results in readable form."""
+
+    print(
+        f"\nHybrid query: {query}"
+    )
+
+    print(
+        f"Results found: {len(results)}"
+    )
+
+    if not results:
+        print(
+            "\nNo matching evidence found."
+        )
+        return
+
+    for result_number, result in enumerate(
+        results,
+        start=1,
+    ):
+        print(
+            "\n"
+            + "=" * 80
+        )
+
+        print(
+            f"RESULT {result_number}"
+        )
+
+        print(
+            f"File: "
+            f"{result['file_name']}"
+        )
+
+        print(
+            f"Page: "
+            f"{result['page_number']}"
+        )
+
+        print(
+            f"Extraction: "
+            f"{result['extraction_method']}"
+        )
+
+        print(
+            "Retrieved by: "
+            + ", ".join(
+                result[
+                    "retrieval_sources"
+                ]
+            )
+        )
+
+        print(
+            f"RRF score: "
+            f"{result['rrf_score']:.6f}"
+        )
+
+        keyword_rank = result.get(
+            "keyword_rank"
+        )
+
+        semantic_rank = result.get(
+            "semantic_rank"
+        )
+
+        if keyword_rank is not None:
+            print(
+                f"Keyword rank: "
+                f"{keyword_rank}"
+            )
+
+        if semantic_rank is not None:
+            print(
+                f"Semantic rank: "
+                f"{semantic_rank}"
+            )
+
+        semantic_similarity = (
+            result.get(
+                "semantic_similarity"
+            )
+        )
+
+        if isinstance(
+            semantic_similarity,
+            float,
+        ):
+            print(
+                f"Semantic similarity: "
+                f"{semantic_similarity:.4f}"
+            )
+
+        print(
+            "\nEvidence:\n"
+            f"{result['evidence']}"
+        )
+
+
+def main() -> None:
+    """Run hybrid forensic evidence search."""
+
+    parser = argparse.ArgumentParser(
+        description=(
+            "Search forensic document evidence "
+            "using keyword and semantic retrieval."
+        )
+    )
+
+    parser.add_argument(
+        "query",
+        help="Search query.",
+    )
+
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=5,
+        help="Maximum results to display.",
+    )
+
+    parser.add_argument(
+        "--depth",
+        type=int,
+        default=DEFAULT_RETRIEVAL_DEPTH,
+        help=(
+            "Number of results retrieved from "
+            "each underlying search system."
+        ),
+    )
+
+    parser.add_argument(
+        "--corpus",
+        type=Path,
+        default=DEFAULT_CORPUS_DIRECTORY,
+        help=(
+            "Directory containing extracted "
+            "document records."
+        ),
+    )
+
+    parser.add_argument(
+        "--index",
+        type=Path,
+        default=DEFAULT_INDEX_DIRECTORY,
+        help=(
+            "Directory containing the semantic index."
+        ),
+    )
+
+    parser.add_argument(
+        "--rrf-k",
+        type=int,
+        default=DEFAULT_RRF_CONSTANT,
+        help=(
+            "Reciprocal Rank Fusion constant."
+        ),
+    )
+
+    arguments = parser.parse_args()
+
+    results = hybrid_search(
+        query=arguments.query,
+        maximum_results=arguments.limit,
+        corpus_directory=arguments.corpus,
+        index_directory=arguments.index,
+        retrieval_depth=arguments.depth,
+        rrf_constant=arguments.rrf_k,
+    )
+
+    print_hybrid_results(
+        query=arguments.query,
+        results=results,
+    )
+
+
+if __name__ == "__main__":
+    main()
