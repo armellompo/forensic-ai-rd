@@ -1,4 +1,5 @@
 """Evaluate keyword, semantic, and hybrid forensic evidence retrieval."""
+import json
 
 from pathlib import Path
 
@@ -29,6 +30,60 @@ except ImportError:
 
 DEFAULT_LIMIT = 5
 
+
+PROJECT_ROOT = (
+    Path(__file__).resolve().parents[2]
+)
+
+SOURCE_CORPUS_DIRECTORY = (
+    PROJECT_ROOT
+    / "outputs"
+    / "source_documents"
+)
+
+SOURCE_INDEX_DIRECTORY = (
+    PROJECT_ROOT
+    / "outputs"
+    / "search"
+    / "source_semantic"
+)
+
+
+PRIVATE_EVALUATION_FILE = (
+    PROJECT_ROOT
+    / "outputs"
+    / "search"
+    / "source_evaluation_cases.json"
+)
+
+
+def load_evaluation_cases(
+    evaluation_file: Path = PRIVATE_EVALUATION_FILE,
+) -> list[dict[str, object]]:
+    """Load private retrieval evaluation cases from local JSON."""
+
+    if not evaluation_file.is_file():
+        raise FileNotFoundError(
+            f"Evaluation file not found: {evaluation_file}"
+        )
+
+    with evaluation_file.open(
+        "r",
+        encoding="utf-8",
+    ) as file:
+        cases = json.load(
+            file
+        )
+
+    if not isinstance(
+        cases,
+        list,
+    ):
+        raise ValueError(
+            "Evaluation file must contain a JSON list."
+        )
+
+    return cases
 
 EVALUATION_CASES = [
     {
@@ -75,9 +130,22 @@ def find_expected_rank(
         results,
         start=1,
     ):
+        relative_path = result.get(
+            "relative_path"
+        )
+
+        file_name = result.get(
+            "file_name"
+        )
+
         if (
-            result.get("file_name") == expected_file
-            and result.get("page_number") == expected_page
+            relative_path == expected_file
+            or file_name == expected_file
+        ) and (
+            result.get(
+                "page_number"
+            )
+            == expected_page
         ):
             return rank
 
@@ -107,11 +175,18 @@ def reciprocal_rank(
 
 
 def evaluate_search(
-    corpus_directory: Path = DEFAULT_CORPUS_DIRECTORY,
-    index_directory: Path = DEFAULT_INDEX_DIRECTORY,
+    corpus_directory: Path = SOURCE_CORPUS_DIRECTORY,
+    index_directory: Path = SOURCE_INDEX_DIRECTORY,
     maximum_results: int = DEFAULT_LIMIT,
 ) -> None:
     """Evaluate all three retrieval approaches."""
+
+    evaluation_cases = load_evaluation_cases()
+
+    if not evaluation_cases:
+        raise ValueError(
+            "Evaluation set cannot be empty."
+        )
 
     records = load_document_records(
         corpus_directory
@@ -144,15 +219,17 @@ def evaluate_search(
     )
 
     print(
-        f"Evaluation cases: {len(EVALUATION_CASES)}"
+        f"Evaluation cases: "
+        f"{len(evaluation_cases)}"
     )
 
     print(
-        f"Retrieval cutoff: Top {maximum_results}"
+        f"Retrieval cutoff: "
+        f"Top {maximum_results}"
     )
 
     for case_number, case in enumerate(
-        EVALUATION_CASES,
+        evaluation_cases,
         start=1,
     ):
         query = str(
@@ -249,7 +326,8 @@ def evaluate_search(
         )
 
         print(
-            f"Expected: {expected_file}, "
+            f"Expected: "
+            f"{expected_file}, "
             f"page {expected_page}"
         )
 
@@ -273,7 +351,7 @@ def evaluate_search(
         )
 
     total_cases = len(
-        EVALUATION_CASES
+        evaluation_cases
     )
 
     print(
@@ -349,7 +427,6 @@ def evaluate_search(
             f"MRR: "
             f"{mean_reciprocal_rank:.3f}"
         )
-
 
 def main() -> None:
     """Run the retrieval evaluation."""

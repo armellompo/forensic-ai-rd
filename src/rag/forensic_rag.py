@@ -1,5 +1,5 @@
 """Local retrieval-augmented generation for forensic evidence analysis."""
-
+import re
 import argparse
 import json
 import sys
@@ -152,16 +152,42 @@ def build_messages(
         "You are a forensic evidence analysis assistant. "
         "Answer the user's question using only the retrieved "
         "evidence provided to you. "
+
         "Do not use outside knowledge to fill missing information. "
         "Do not invent facts, names, dates, files, page numbers, "
         "or conclusions. "
+
+        "Treat statements in the retrieved material as statements "
+        "made by the source, not automatically as independently "
+        "verified facts. "
+
+        "When appropriate, use attribution such as "
+        "'According to Source 1,' "
+        "'The retrieved evidence indicates,' or "
+        "'The source states.' "
+
+        "If a statement appears to be testimony, an expert opinion, "
+        "an argument, or another person's interpretation, preserve "
+        "that distinction instead of presenting it as an established fact. "
+
+        "Do not infer the type or reliability of a source unless the "
+        "retrieved evidence supports that conclusion. "
+
+        "If multiple sources disagree, describe the disagreement "
+        "rather than deciding which source is correct. "
+
+        "Do not generalize beyond what the retrieved evidence supports. "
+
         "If the evidence is insufficient, say: "
         "\"The retrieved evidence does not provide enough "
         "information to answer this question.\" "
+
         "Cite factual statements using [Source 1], [Source 2], "
         "and so on. "
+
         "The source text may contain OCR errors. "
         "Do not silently reinterpret uncertain OCR text as fact. "
+
         "Keep the answer clear and concise."
     )
 
@@ -182,6 +208,77 @@ def build_messages(
             "content": user_message,
         },
     ]
+    
+def has_valid_source_citation(
+    answer: str,
+    source_count: int,
+) -> bool:
+    """Check whether an answer cites at least one retrieved source."""
+
+    citation_numbers = re.findall(
+        r"\[Source\s+(\d+)\]",
+        answer,
+    )
+
+    for citation_number in citation_numbers:
+        number = int(
+            citation_number
+        )
+
+        if 1 <= number <= source_count:
+            return True
+
+    return False
+
+
+def build_citation_repair_messages(
+    question: str,
+    answer: str,
+    results: list[dict[str, object]],
+) -> list[dict[str, str]]:
+    """Build a prompt that repairs missing source citations."""
+
+    evidence_context = build_evidence_context(
+        results
+    )
+
+    system_message = (
+        "You are correcting a forensic evidence analysis answer. "
+        "Use only the retrieved evidence provided below. "
+        "Do not introduce new facts or outside knowledge. "
+        "Every factual claim must be supported by a citation in the "
+        "form [Source 1], [Source 2], and so on. "
+        "Use only source numbers that actually appear in the retrieved "
+        "evidence. "
+        "If a claim cannot be supported by the retrieved evidence, "
+        "remove it. "
+        "Preserve attribution when the evidence contains testimony, "
+        "expert opinion, argument, or another person's interpretation. "
+        "Do not present those statements as independently verified facts. "
+        "Return only the corrected answer."
+    )
+
+    user_message = (
+        f"Question:\n{question}\n\n"
+        f"Retrieved forensic evidence:\n\n"
+        f"{evidence_context}\n\n"
+        f"Answer that needs citation correction:\n\n"
+        f"{answer}\n\n"
+        "Rewrite the answer so that its factual claims are explicitly "
+        "supported by valid [Source n] citations."
+    )
+
+    return [
+        {
+            "role": "system",
+            "content": system_message,
+        },
+        {
+            "role": "user",
+            "content": user_message,
+        },
+    ]
+
 
 
 def call_local_llm(
@@ -303,10 +400,34 @@ def answer_forensic_question(
         messages=messages,
     )
 
+    if not has_valid_source_citation(
+        answer=answer,
+        source_count=len(results),
+    ):
+        repair_messages = (
+            build_citation_repair_messages(
+                question=question,
+                answer=answer,
+                results=results,
+            )
+        )
+
+        repaired_answer = call_local_llm(
+            messages=repair_messages,
+        )
+
+        if has_valid_source_citation(
+            answer=repaired_answer,
+            source_count=len(results),
+        ):
+            answer = repaired_answer
+
     return (
         answer,
         results,
     )
+    
+    
 
 def print_answer(
     question: str,
