@@ -3,15 +3,26 @@
 import argparse
 from pathlib import Path
 
-from corpus_search import (
-    DEFAULT_CORPUS_DIRECTORY,
-    load_document_records,
-    search_corpus,
-)
-from semantic_search import (
-    DEFAULT_INDEX_DIRECTORY,
-    semantic_search,
-)
+try:
+    from .corpus_search import (
+        DEFAULT_CORPUS_DIRECTORY,
+        load_document_records,
+        search_corpus,
+    )
+    from .semantic_search import (
+        DEFAULT_INDEX_DIRECTORY,
+        semantic_search,
+    )
+except ImportError:
+    from corpus_search import (
+        DEFAULT_CORPUS_DIRECTORY,
+        load_document_records,
+        search_corpus,
+    )
+    from semantic_search import (
+        DEFAULT_INDEX_DIRECTORY,
+        semantic_search,
+    )
 
 
 DEFAULT_RRF_CONSTANT = 60
@@ -50,6 +61,48 @@ def reciprocal_rank_score(
     )
 
 
+def classify_query(query: str) -> str:
+    """Classify a query as exact/entity-oriented or conceptual."""
+
+    stripped_query = query.strip()
+
+    if not stripped_query:
+        raise ValueError(
+            "Search query cannot be empty."
+        )
+
+    words = stripped_query.split()
+
+    contains_digit = any(
+        character.isdigit()
+        for character in stripped_query
+    )
+
+    looks_quoted = (
+        len(stripped_query) >= 2
+        and stripped_query[0] == '"'
+        and stripped_query[-1] == '"'
+    )
+
+    looks_like_short_named_entity = (
+        1 <= len(words) <= 4
+        and all(
+            word[:1].isupper()
+            for word in words
+            if word
+        )
+    )
+
+    if (
+        contains_digit
+        or looks_quoted
+        or looks_like_short_named_entity
+    ):
+        return "exact"
+
+    return "conceptual"
+
+
 def hybrid_search(
     query: str,
     maximum_results: int = 5,
@@ -58,7 +111,7 @@ def hybrid_search(
     retrieval_depth: int = DEFAULT_RETRIEVAL_DEPTH,
     rrf_constant: int = DEFAULT_RRF_CONSTANT,
 ) -> list[dict[str, object]]:
-    """Combine keyword and semantic search using Reciprocal Rank Fusion."""
+    """Combine keyword and semantic retrieval using query-aware weighted RRF."""
 
     if not query.strip():
         raise ValueError(
@@ -72,6 +125,15 @@ def hybrid_search(
 
     if retrieval_depth < maximum_results:
         retrieval_depth = maximum_results
+
+    query_type = classify_query(query)
+
+    if query_type == "exact":
+        keyword_weight = 2.0
+        semantic_weight = 1.0
+    else:
+        keyword_weight = 1.0
+        semantic_weight = 2.0
 
     records = load_document_records(
         corpus_directory
@@ -115,6 +177,9 @@ def hybrid_search(
                 "extraction_method": result.get(
                     "extraction_method"
                 ),
+                "query_type": query_type,
+                "keyword_weight": keyword_weight,
+                "semantic_weight": semantic_weight,
                 "rrf_score": 0.0,
                 "keyword_rank": None,
                 "semantic_rank": None,
@@ -126,7 +191,8 @@ def hybrid_search(
         )
 
         fused["rrf_score"] += (
-            reciprocal_rank_score(
+            keyword_weight
+            * reciprocal_rank_score(
                 rank=rank,
                 constant=rrf_constant,
             )
@@ -161,6 +227,9 @@ def hybrid_search(
                 "extraction_method": result.get(
                     "extraction_method"
                 ),
+                "query_type": query_type,
+                "keyword_weight": keyword_weight,
+                "semantic_weight": semantic_weight,
                 "rrf_score": 0.0,
                 "keyword_rank": None,
                 "semantic_rank": None,
@@ -172,7 +241,8 @@ def hybrid_search(
         )
 
         fused["rrf_score"] += (
-            reciprocal_rank_score(
+            semantic_weight
+            * reciprocal_rank_score(
                 rank=rank,
                 constant=rrf_constant,
             )
@@ -216,6 +286,7 @@ def hybrid_search(
         keyword_rank = result.get(
             "keyword_rank"
         )
+
         semantic_rank = result.get(
             "semantic_rank"
         )
@@ -228,10 +299,12 @@ def hybrid_search(
                 "keyword",
                 "semantic",
             ]
+
         elif keyword_rank is not None:
             result["retrieval_sources"] = [
                 "keyword"
             ]
+
         else:
             result["retrieval_sources"] = [
                 "semantic"
@@ -246,12 +319,28 @@ def hybrid_search(
         )
 
         if (
-            isinstance(semantic_text, str)
+            query_type == "exact"
+            and isinstance(
+                keyword_snippet,
+                str,
+            )
+            and keyword_snippet
+        ):
+            result["evidence"] = (
+                keyword_snippet
+            )
+
+        elif (
+            isinstance(
+                semantic_text,
+                str,
+            )
             and semantic_text
         ):
             result["evidence"] = (
                 semantic_text
             )
+
         elif (
             isinstance(
                 keyword_snippet,
@@ -262,6 +351,7 @@ def hybrid_search(
             result["evidence"] = (
                 keyword_snippet
             )
+
         else:
             result["evidence"] = ""
 
@@ -278,6 +368,10 @@ def print_hybrid_results(
 
     print(
         f"\nHybrid query: {query}"
+    )
+
+    print(
+        f"Query type: {classify_query(query)}"
     )
 
     print(
