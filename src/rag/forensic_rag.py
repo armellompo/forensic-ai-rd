@@ -22,6 +22,23 @@ if str(SEARCH_DIRECTORY) not in sys.path:
 from hybrid_search import hybrid_search
 
 
+PROJECT_ROOT = (
+    Path(__file__).resolve().parents[2]
+)
+
+DEFAULT_CORPUS_DIRECTORY = (
+    PROJECT_ROOT
+    / "outputs"
+    / "source_documents"
+)
+
+DEFAULT_INDEX_DIRECTORY = (
+    PROJECT_ROOT
+    / "outputs"
+    / "search"
+    / "source_semantic"
+)
+
 DEFAULT_SERVER_URL = (
     "http://127.0.0.1:8080"
     "/v1/chat/completions"
@@ -48,6 +65,13 @@ def build_evidence_context(
             "Unknown file",
         )
 
+        relative_path = result.get(
+            "relative_path"
+        )
+
+        if not relative_path:
+            relative_path = file_name
+
         page_number = result.get(
             "page_number",
             "Unknown page",
@@ -63,6 +87,26 @@ def build_evidence_context(
             "Unknown",
         )
 
+        page_status = result.get(
+            "page_status",
+            "Unknown",
+        )
+
+        route = result.get(
+            "route",
+            "Unknown",
+        )
+
+        visual_review = result.get(
+            "visual_review",
+            False,
+        )
+
+        advanced_ocr_candidate = result.get(
+            "advanced_ocr_candidate",
+            False,
+        )
+
         evidence = str(
             result.get(
                 "evidence",
@@ -72,10 +116,15 @@ def build_evidence_context(
 
         source_block = (
             f"[Source {source_number}]\n"
-            f"File: {file_name}\n"
+            f"Source path: {relative_path}\n"
             f"Page: {page_number}\n"
             f"SHA-256: {sha256}\n"
             f"Extraction: {extraction_method}\n"
+            f"Page status: {page_status}\n"
+            f"Route: {route}\n"
+            f"Visual review: {visual_review}\n"
+            f"Advanced OCR candidate: "
+            f"{advanced_ocr_candidate}\n"
             f"Evidence:\n{evidence}"
         )
 
@@ -86,7 +135,6 @@ def build_evidence_context(
     return "\n\n".join(
         source_blocks
     )
-
 
 def build_messages(
     question: str,
@@ -220,6 +268,8 @@ def call_local_llm(
 def answer_forensic_question(
     question: str,
     result_limit: int = DEFAULT_RESULT_LIMIT,
+    corpus_directory: Path = DEFAULT_CORPUS_DIRECTORY,
+    index_directory: Path = DEFAULT_INDEX_DIRECTORY,
 ) -> tuple[
     str,
     list[dict[str, object]],
@@ -234,6 +284,8 @@ def answer_forensic_question(
     results = hybrid_search(
         query=question,
         maximum_results=result_limit,
+        corpus_directory=corpus_directory,
+        index_directory=index_directory,
     )
 
     if not results:
@@ -255,7 +307,6 @@ def answer_forensic_question(
         answer,
         results,
     )
-
 
 def print_answer(
     question: str,
@@ -293,13 +344,22 @@ def print_answer(
         results,
         start=1,
     ):
+        relative_path = result.get(
+            "relative_path"
+        )
+
+        if not relative_path:
+            relative_path = result.get(
+                "file_name"
+            )
+
         print(
             f"\n[Source {source_number}]"
         )
 
         print(
-            f"File: "
-            f"{result.get('file_name')}"
+            f"Source path: "
+            f"{relative_path}"
         )
 
         print(
@@ -313,14 +373,27 @@ def print_answer(
         )
 
         print(
+            f"Extraction: "
+            f"{result.get('extraction_method')}"
+        )
+
+        print(
+            f"Page status: "
+            f"{result.get('page_status')}"
+        )
+
+        print(
+            f"Route: "
+            f"{result.get('route')}"
+        )
+
+        print(
             f"Retrieved by: "
             f"{', '.join(result.get('retrieval_sources', []))}"
         )
 
-        semantic_similarity = (
-            result.get(
-                "semantic_similarity"
-            )
+        semantic_similarity = result.get(
+            "semantic_similarity"
         )
 
         if isinstance(
