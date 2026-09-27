@@ -22,17 +22,21 @@ DEFAULT_CHUNK_OVERLAP_WORDS = 30
 def load_document_records(
     corpus_directory: Path = DEFAULT_CORPUS_DIRECTORY,
 ) -> list[dict[str, object]]:
-    """Load extracted forensic document records from JSON."""
+    """Load valid extracted forensic document records from JSON."""
 
     if not corpus_directory.is_dir():
         raise FileNotFoundError(
             f"Corpus directory not found: {corpus_directory}"
         )
 
-    records: list[dict[str, object]] = []
+    records: list[
+        dict[str, object]
+    ] = []
 
     for json_path in sorted(
-        corpus_directory.glob("*.json")
+        corpus_directory.glob(
+            "*.json"
+        )
     ):
         try:
             record = json.loads(
@@ -50,11 +54,53 @@ def load_document_records(
             )
             continue
 
-        if isinstance(record, dict):
-            records.append(record)
+        if not isinstance(
+            record,
+            dict,
+        ):
+            continue
+
+        file_name = record.get(
+            "file_name"
+        )
+
+        sha256 = record.get(
+            "sha256"
+        )
+
+        pages = record.get(
+            "pages"
+        )
+
+        if (
+            not isinstance(
+                file_name,
+                str,
+            )
+            or not file_name
+        ):
+            continue
+
+        if (
+            not isinstance(
+                sha256,
+                str,
+            )
+            or not sha256
+        ):
+            continue
+
+        if not isinstance(
+            pages,
+            list,
+        ):
+            continue
+
+        records.append(
+            record
+        )
 
     return records
-
 
 def chunk_text(
     text: str,
@@ -117,12 +163,19 @@ def build_chunks(
 ) -> list[dict[str, object]]:
     """Convert document pages into traceable retrieval chunks."""
 
-    chunks: list[dict[str, object]] = []
+    chunks: list[
+        dict[str, object]
+    ] = []
 
     for record in records:
         file_name = record.get(
             "file_name",
             "Unknown document",
+        )
+
+        relative_path = record.get(
+            "relative_path",
+            file_name,
         )
 
         sha256 = record.get(
@@ -135,11 +188,17 @@ def build_chunks(
             [],
         )
 
-        if not isinstance(pages, list):
+        if not isinstance(
+            pages,
+            list,
+        ):
             continue
 
         for page in pages:
-            if not isinstance(page, dict):
+            if not isinstance(
+                page,
+                dict,
+            ):
                 continue
 
             text = page.get(
@@ -147,7 +206,13 @@ def build_chunks(
                 "",
             )
 
-            if not isinstance(text, str):
+            if not isinstance(
+                text,
+                str,
+            ):
+                continue
+
+            if not text.strip():
                 continue
 
             page_chunks = chunk_text(
@@ -162,16 +227,41 @@ def build_chunks(
             ):
                 chunks.append(
                     {
-                        "file_name": file_name,
-                        "sha256": sha256,
+                        "file_name": (
+                            file_name
+                        ),
+                        "relative_path": (
+                            relative_path
+                        ),
+                        "sha256": (
+                            sha256
+                        ),
                         "page_number": page.get(
                             "page_number"
                         ),
                         "extraction_method": page.get(
                             "extraction_method"
                         ),
-                        "chunk_index": chunk_index,
-                        "text": chunk,
+                        "page_status": page.get(
+                            "page_status"
+                        ),
+                        "route": page.get(
+                            "route"
+                        ),
+                        "visual_review": page.get(
+                            "visual_review",
+                            False,
+                        ),
+                        "advanced_ocr_candidate": page.get(
+                            "advanced_ocr_candidate",
+                            False,
+                        ),
+                        "chunk_index": (
+                            chunk_index
+                        ),
+                        "text": (
+                            chunk
+                        ),
                     }
                 )
 
@@ -353,7 +443,10 @@ def semantic_search(
         "model_name"
     )
 
-    if not isinstance(model_name, str):
+    if not isinstance(
+        model_name,
+        str,
+    ):
         raise RuntimeError(
             "Semantic index is missing its model name."
         )
@@ -363,7 +456,10 @@ def semantic_search(
         [],
     )
 
-    if not isinstance(chunks, list):
+    if not isinstance(
+        chunks,
+        list,
+    ):
         raise RuntimeError(
             "Semantic index contains invalid chunk metadata."
         )
@@ -387,31 +483,55 @@ def semantic_search(
         similarity_scores
     )[::-1]
 
-    results: list[dict[str, object]] = []
+    results: list[
+        dict[str, object]
+    ] = []
+
     seen_pages: set[
         tuple[object, object]
     ] = set()
 
     for index in ranked_indices:
-        chunk = chunks[int(index)]
+        chunk = chunks[
+            int(index)
+        ]
 
-        if not isinstance(chunk, dict):
+        if not isinstance(
+            chunk,
+            dict,
+        ):
             continue
 
+        relative_path = chunk.get(
+            "relative_path"
+        )
+
+        if not relative_path:
+            relative_path = chunk.get(
+                "file_name"
+            )
+
         page_key = (
-            chunk.get("file_name"),
-            chunk.get("page_number"),
+            relative_path,
+            chunk.get(
+                "page_number"
+            ),
         )
 
         if page_key in seen_pages:
             continue
 
-        seen_pages.add(page_key)
+        seen_pages.add(
+            page_key
+        )
 
         results.append(
             {
                 "file_name": chunk.get(
                     "file_name"
+                ),
+                "relative_path": (
+                    relative_path
                 ),
                 "sha256": chunk.get(
                     "sha256"
@@ -421,6 +541,20 @@ def semantic_search(
                 ),
                 "extraction_method": chunk.get(
                     "extraction_method"
+                ),
+                "page_status": chunk.get(
+                    "page_status"
+                ),
+                "route": chunk.get(
+                    "route"
+                ),
+                "visual_review": chunk.get(
+                    "visual_review",
+                    False,
+                ),
+                "advanced_ocr_candidate": chunk.get(
+                    "advanced_ocr_candidate",
+                    False,
                 ),
                 "chunk_index": chunk.get(
                     "chunk_index"
@@ -437,7 +571,9 @@ def semantic_search(
             }
         )
 
-        if len(results) >= maximum_results:
+        if len(
+            results
+        ) >= maximum_results:
             break
 
     return results
