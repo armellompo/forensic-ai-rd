@@ -88,21 +88,32 @@ def search_corpus(
 ) -> list[dict[str, object]]:
     """Search normalized page text across all document records."""
 
-    query_terms = tokenize_query(query)
+    query_terms = tokenize_query(
+        query
+    )
 
     if not query_terms:
         raise ValueError(
             "Search query must contain at least one searchable term."
         )
 
-    normalized_query = " ".join(query_terms)
+    normalized_query = " ".join(
+        query_terms
+    )
 
-    results: list[dict[str, object]] = []
+    results: list[
+        dict[str, object]
+    ] = []
 
     for record in records:
         file_name = record.get(
             "file_name",
             "Unknown document",
+        )
+
+        relative_path = record.get(
+            "relative_path",
+            file_name,
         )
 
         sha256 = record.get(
@@ -115,11 +126,17 @@ def search_corpus(
             [],
         )
 
-        if not isinstance(pages, list):
+        if not isinstance(
+            pages,
+            list,
+        ):
             continue
 
         for page in pages:
-            if not isinstance(page, dict):
+            if not isinstance(
+                page,
+                dict,
+            ):
                 continue
 
             text = page.get(
@@ -127,19 +144,32 @@ def search_corpus(
                 "",
             )
 
-            if not isinstance(text, str) or not text:
+            if (
+                not isinstance(
+                    text,
+                    str,
+                )
+                or not text
+            ):
                 continue
 
-            lowercase_text = text.lower()
+            lowercase_text = (
+                text.lower()
+            )
 
             term_counts = {
-                term: lowercase_text.count(term)
+                term: (
+                    lowercase_text.count(
+                        term
+                    )
+                )
                 for term in query_terms
             }
 
             matched_terms = [
                 term
-                for term, count in term_counts.items()
+                for term, count
+                in term_counts.items()
                 if count > 0
             ]
 
@@ -156,67 +186,126 @@ def search_corpus(
             )
 
             phrase_occurrences = (
-                lowercase_text.count(normalized_query)
+                lowercase_text.count(
+                    normalized_query
+                )
                 if len(query_terms) > 1
-                else term_counts[query_terms[0]]
+                else term_counts[
+                    query_terms[0]
+                ]
             )
 
-            score = total_occurrences
+            score = (
+                total_occurrences
+            )
 
             if all_terms_present:
-                score += len(query_terms) * 5
+                score += (
+                    len(query_terms)
+                    * 5
+                )
 
             if phrase_occurrences > 0:
-                score += phrase_occurrences * 20
+                score += (
+                    phrase_occurrences
+                    * 20
+                )
 
             if phrase_occurrences > 0:
-                match_position = lowercase_text.find(
-                    normalized_query
+                match_position = (
+                    lowercase_text.find(
+                        normalized_query
+                    )
                 )
             else:
                 first_positions = [
-                    lowercase_text.find(term)
-                    for term in matched_terms
+                    lowercase_text.find(
+                        term
+                    )
+                    for term
+                    in matched_terms
                 ]
 
                 match_position = min(
                     position
-                    for position in first_positions
+                    for position
+                    in first_positions
                     if position >= 0
                 )
 
             results.append(
                 {
-                    "file_name": file_name,
-                    "sha256": sha256,
+                    "file_name": (
+                        file_name
+                    ),
+                    "relative_path": (
+                        relative_path
+                    ),
+                    "sha256": (
+                        sha256
+                    ),
                     "page_number": page.get(
                         "page_number"
                     ),
                     "extraction_method": page.get(
                         "extraction_method"
                     ),
-                    "matched_terms": matched_terms,
-                    "phrase_occurrences": phrase_occurrences,
-                    "total_occurrences": total_occurrences,
-                    "all_terms_present": all_terms_present,
-                    "score": score,
-                    "snippet": create_snippet(
-                        text,
-                        match_position,
+                    "page_status": page.get(
+                        "page_status"
+                    ),
+                    "route": page.get(
+                        "route"
+                    ),
+                    "visual_review": page.get(
+                        "visual_review",
+                        False,
+                    ),
+                    "advanced_ocr_candidate": page.get(
+                        "advanced_ocr_candidate",
+                        False,
+                    ),
+                    "matched_terms": (
+                        matched_terms
+                    ),
+                    "phrase_occurrences": (
+                        phrase_occurrences
+                    ),
+                    "total_occurrences": (
+                        total_occurrences
+                    ),
+                    "all_terms_present": (
+                        all_terms_present
+                    ),
+                    "score": (
+                        score
+                    ),
+                    "snippet": (
+                        create_snippet(
+                            text,
+                            match_position,
+                        )
                     ),
                 }
             )
 
     results.sort(
         key=lambda result: (
-            result["phrase_occurrences"],
-            result["score"],
-            result["total_occurrences"],
+            result[
+                "phrase_occurrences"
+            ],
+            result[
+                "score"
+            ],
+            result[
+                "total_occurrences"
+            ],
         ),
         reverse=True,
     )
 
-    return results[:maximum_results]
+    return results[
+        :maximum_results
+    ]
 
 
 def print_search_results(

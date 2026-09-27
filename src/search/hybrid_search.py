@@ -34,9 +34,20 @@ def result_key(
 ) -> tuple[object, object]:
     """Create a stable key representing one document page."""
 
+    relative_path = result.get(
+        "relative_path"
+    )
+
+    if not relative_path:
+        relative_path = result.get(
+            "file_name"
+        )
+
     return (
-        result.get("file_name"),
-        result.get("page_number"),
+        relative_path,
+        result.get(
+            "page_number"
+        ),
     )
 
 
@@ -126,7 +137,9 @@ def hybrid_search(
     if retrieval_depth < maximum_results:
         retrieval_depth = maximum_results
 
-    query_type = classify_query(query)
+    query_type = classify_query(
+        query
+    )
 
     if query_type == "exact":
         keyword_weight = 2.0
@@ -160,13 +173,27 @@ def hybrid_search(
         keyword_results,
         start=1,
     ):
-        key = result_key(result)
+        key = result_key(
+            result
+        )
+
+        relative_path = result.get(
+            "relative_path"
+        )
+
+        if not relative_path:
+            relative_path = result.get(
+                "file_name"
+            )
 
         fused = fused_results.setdefault(
             key,
             {
                 "file_name": result.get(
                     "file_name"
+                ),
+                "relative_path": (
+                    relative_path
                 ),
                 "sha256": result.get(
                     "sha256"
@@ -176,6 +203,20 @@ def hybrid_search(
                 ),
                 "extraction_method": result.get(
                     "extraction_method"
+                ),
+                "page_status": result.get(
+                    "page_status"
+                ),
+                "route": result.get(
+                    "route"
+                ),
+                "visual_review": result.get(
+                    "visual_review",
+                    False,
+                ),
+                "advanced_ocr_candidate": result.get(
+                    "advanced_ocr_candidate",
+                    False,
                 ),
                 "query_type": query_type,
                 "keyword_weight": keyword_weight,
@@ -198,25 +239,47 @@ def hybrid_search(
             )
         )
 
-        fused["keyword_rank"] = rank
-        fused["keyword_score"] = result.get(
-            "score"
+        fused["keyword_rank"] = (
+            rank
         )
-        fused["keyword_snippet"] = result.get(
-            "snippet"
+
+        fused["keyword_score"] = (
+            result.get(
+                "score"
+            )
+        )
+
+        fused["keyword_snippet"] = (
+            result.get(
+                "snippet"
+            )
         )
 
     for rank, result in enumerate(
         semantic_results,
         start=1,
     ):
-        key = result_key(result)
+        key = result_key(
+            result
+        )
+
+        relative_path = result.get(
+            "relative_path"
+        )
+
+        if not relative_path:
+            relative_path = result.get(
+                "file_name"
+            )
 
         fused = fused_results.setdefault(
             key,
             {
                 "file_name": result.get(
                     "file_name"
+                ),
+                "relative_path": (
+                    relative_path
                 ),
                 "sha256": result.get(
                     "sha256"
@@ -226,6 +289,20 @@ def hybrid_search(
                 ),
                 "extraction_method": result.get(
                     "extraction_method"
+                ),
+                "page_status": result.get(
+                    "page_status"
+                ),
+                "route": result.get(
+                    "route"
+                ),
+                "visual_review": result.get(
+                    "visual_review",
+                    False,
+                ),
+                "advanced_ocr_candidate": result.get(
+                    "advanced_ocr_candidate",
+                    False,
                 ),
                 "query_type": query_type,
                 "keyword_weight": keyword_weight,
@@ -248,33 +325,98 @@ def hybrid_search(
             )
         )
 
-        fused["semantic_rank"] = rank
-        fused["semantic_similarity"] = result.get(
-            "similarity"
+        fused["semantic_rank"] = (
+            rank
         )
-        fused["semantic_text"] = result.get(
-            "text"
+
+        fused["semantic_similarity"] = (
+            result.get(
+                "similarity"
+            )
         )
+
+        fused["semantic_text"] = (
+            result.get(
+                "text"
+            )
+        )
+
+        if not fused.get(
+            "relative_path"
+        ):
+            fused["relative_path"] = (
+                relative_path
+            )
 
         if not fused.get(
             "extraction_method"
         ):
-            fused["extraction_method"] = result.get(
-                "extraction_method"
+            fused["extraction_method"] = (
+                result.get(
+                    "extraction_method"
+                )
             )
 
-        if not fused.get("sha256"):
-            fused["sha256"] = result.get(
-                "sha256"
+        if not fused.get(
+            "sha256"
+        ):
+            fused["sha256"] = (
+                result.get(
+                    "sha256"
+                )
+            )
+
+        if not fused.get(
+            "page_status"
+        ):
+            fused["page_status"] = (
+                result.get(
+                    "page_status"
+                )
+            )
+
+        if not fused.get(
+            "route"
+        ):
+            fused["route"] = (
+                result.get(
+                    "route"
+                )
+            )
+
+        if not fused.get(
+            "visual_review"
+        ):
+            fused["visual_review"] = (
+                result.get(
+                    "visual_review",
+                    False,
+                )
+            )
+
+        if not fused.get(
+            "advanced_ocr_candidate"
+        ):
+            fused[
+                "advanced_ocr_candidate"
+            ] = result.get(
+                "advanced_ocr_candidate",
+                False,
             )
 
     ranked_results = sorted(
         fused_results.values(),
         key=lambda result: (
-            result["rrf_score"],
-            result["semantic_similarity"]
+            result[
+                "rrf_score"
+            ],
+            result[
+                "semantic_similarity"
+            ]
             if isinstance(
-                result["semantic_similarity"],
+                result[
+                    "semantic_similarity"
+                ],
                 float,
             )
             else -1.0,
@@ -295,18 +437,24 @@ def hybrid_search(
             keyword_rank is not None
             and semantic_rank is not None
         ):
-            result["retrieval_sources"] = [
+            result[
+                "retrieval_sources"
+            ] = [
                 "keyword",
                 "semantic",
             ]
 
         elif keyword_rank is not None:
-            result["retrieval_sources"] = [
+            result[
+                "retrieval_sources"
+            ] = [
                 "keyword"
             ]
 
         else:
-            result["retrieval_sources"] = [
+            result[
+                "retrieval_sources"
+            ] = [
                 "semantic"
             ]
 
@@ -326,7 +474,9 @@ def hybrid_search(
             )
             and keyword_snippet
         ):
-            result["evidence"] = (
+            result[
+                "evidence"
+            ] = (
                 keyword_snippet
             )
 
@@ -337,7 +487,9 @@ def hybrid_search(
             )
             and semantic_text
         ):
-            result["evidence"] = (
+            result[
+                "evidence"
+            ] = (
                 semantic_text
             )
 
@@ -348,12 +500,16 @@ def hybrid_search(
             )
             and keyword_snippet
         ):
-            result["evidence"] = (
+            result[
+                "evidence"
+            ] = (
                 keyword_snippet
             )
 
         else:
-            result["evidence"] = ""
+            result[
+                "evidence"
+            ] = ""
 
     return ranked_results[
         :maximum_results
