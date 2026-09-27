@@ -10,11 +10,6 @@ import pymupdf
 
 
 
-
-
-
-
-
 def load_extraction_routing_plan(
     routing_file: Path = Path(
         "outputs/corpus_inventory/extraction_routing_plan.csv"
@@ -58,15 +53,19 @@ def load_extraction_routing_plan(
                     page_number,
                 )
             ] = {
-                "route": row[
-                    "route"
-                ].strip(),
-                "primary_extractor": row[
-                    "primary_extractor"
-                ].strip(),
-                "fallback_extractor": row[
-                    "fallback_extractor"
-                ].strip(),
+                "route": (
+                    row["route"].strip()
+                ),
+                "primary_extractor": (
+                    row[
+                        "primary_extractor"
+                    ].strip()
+                ),
+                "fallback_extractor": (
+                    row[
+                        "fallback_extractor"
+                    ].strip()
+                ),
                 "visual_review": (
                     row[
                         "visual_review"
@@ -83,10 +82,72 @@ def load_extraction_routing_plan(
                     .lower()
                     == "true"
                 ),
+                "embedded_images": int(
+                    row[
+                        "embedded_images"
+                    ]
+                ),
+                "image_coverage": float(
+                    row[
+                        "image_coverage"
+                    ]
+                ),
+                "inventory_category": (
+                    row[
+                        "inventory_category"
+                    ].strip()
+                ),
+                "routing_reason": (
+                    row[
+                        "reason"
+                    ].strip()
+                ),
             }
 
     return routing_plan
 
+
+
+def classify_page_status(
+    extracted_text: str,
+    routing_info: dict[str, object] | None = None,
+) -> str:
+    """Classify a page after text extraction."""
+
+    extracted_character_count = len(
+        extracted_text.strip()
+    )
+
+    if extracted_character_count >= 50:
+        return "text_content"
+
+    if routing_info is None:
+        return "low_text"
+
+    embedded_images = int(
+        routing_info.get(
+            "embedded_images",
+            0,
+        )
+    )
+
+    image_coverage = float(
+        routing_info.get(
+            "image_coverage",
+            0.0,
+        )
+    )
+
+    if (
+        embedded_images > 0
+        and image_coverage >= 0.85
+    ):
+        return "image_or_blank_candidate"
+
+    if embedded_images > 0:
+        return "low_text_visual"
+
+    return "sparse_text"
 
 
 def calculate_sha256(file_path: Path) -> str:
@@ -438,14 +499,14 @@ def extract_page_record(
     )
 
     route = ""
-
     primary_extractor = ""
-
     fallback_extractor = ""
-
     visual_review = False
-
     advanced_ocr_candidate = False
+    embedded_images = 0
+    image_coverage = 0.0
+    inventory_category = ""
+    routing_reason = ""
 
     if routing_info is not None:
         route = str(
@@ -483,6 +544,34 @@ def extract_page_record(
             )
         )
 
+        embedded_images = int(
+            routing_info.get(
+                "embedded_images",
+                0,
+            )
+        )
+
+        image_coverage = float(
+            routing_info.get(
+                "image_coverage",
+                0.0,
+            )
+        )
+
+        inventory_category = str(
+            routing_info.get(
+                "inventory_category",
+                "",
+            )
+        )
+
+        routing_reason = str(
+            routing_info.get(
+                "routing_reason",
+                "",
+            )
+        )
+
     routing_metadata = {
         "route": (
             route
@@ -502,6 +591,18 @@ def extract_page_record(
         ),
         "advanced_ocr_candidate": (
             advanced_ocr_candidate
+        ),
+        "embedded_images": (
+            embedded_images
+        ),
+        "image_coverage": (
+            image_coverage
+        ),
+        "inventory_category": (
+            inventory_category
+        ),
+        "routing_reason": (
+            routing_reason
         ),
     }
 
@@ -525,10 +626,13 @@ def extract_page_record(
         normalized_text = (
             combine_region_text(
                 extracted_regions,
-                text_field=(
-                    "normalized_text"
-                ),
+                text_field="normalized_text",
             )
+        )
+
+        page_status = classify_page_status(
+            normalized_text,
+            routing_info,
         )
 
         return {
@@ -544,6 +648,12 @@ def extract_page_record(
             ),
             "native_character_count": (
                 native_character_count
+            ),
+            "extracted_character_count": len(
+                normalized_text
+            ),
+            "page_status": (
+                page_status
             ),
             "raw_text": raw_text,
             "normalized_text": (
@@ -574,6 +684,11 @@ def extract_page_record(
     )
 
     if use_native_text:
+        page_status = classify_page_status(
+            normalized_native_text,
+            routing_info,
+        )
+
         return {
             "page_number": page_number,
             "page_width": (
@@ -587,6 +702,12 @@ def extract_page_record(
             ),
             "native_character_count": (
                 native_character_count
+            ),
+            "extracted_character_count": len(
+                normalized_native_text
+            ),
+            "page_status": (
+                page_status
             ),
             "raw_text": (
                 raw_native_text
@@ -610,6 +731,11 @@ def extract_page_record(
         )
     )
 
+    page_status = classify_page_status(
+        normalized_text,
+        routing_info,
+    )
+
     return {
         "page_number": page_number,
         "page_width": (
@@ -624,6 +750,12 @@ def extract_page_record(
         "native_character_count": (
             native_character_count
         ),
+        "extracted_character_count": len(
+            normalized_text
+        ),
+        "page_status": (
+            page_status
+        ),
         "raw_text": raw_text,
         "normalized_text": (
             normalized_text
@@ -631,6 +763,8 @@ def extract_page_record(
         "regions": [],
         **routing_metadata,
     }
+
+
 
 
 def extract_document_record(
