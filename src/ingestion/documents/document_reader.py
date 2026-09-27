@@ -1,13 +1,92 @@
 """Utilities for locally inspecting and extracting forensic PDF documents."""
-
+import csv
 import hashlib
 import shutil
 from pathlib import Path
 import unicodedata
 import json
 import numpy as np
-
 import pymupdf
+
+
+
+
+
+
+
+
+def load_extraction_routing_plan(
+    routing_file: Path = Path(
+        "outputs/corpus_inventory/extraction_routing_plan.csv"
+    ),
+) -> dict[tuple[str, int], dict[str, object]]:
+    """Load page-level extraction routing information from CSV."""
+
+    if not routing_file.is_file():
+        raise FileNotFoundError(
+            f"Routing plan not found: {routing_file}"
+        )
+
+    routing_plan: dict[
+        tuple[str, int],
+        dict[str, object],
+    ] = {}
+
+    with routing_file.open(
+        "r",
+        encoding="utf-8-sig",
+        newline="",
+    ) as file:
+        reader = csv.DictReader(
+            file
+        )
+
+        for row in reader:
+            relative_path = (
+                row["relative_path"]
+                .strip()
+                .replace("\\", "/")
+            )
+
+            page_number = int(
+                row["page_number"]
+            )
+
+            routing_plan[
+                (
+                    relative_path,
+                    page_number,
+                )
+            ] = {
+                "route": row[
+                    "route"
+                ].strip(),
+                "primary_extractor": row[
+                    "primary_extractor"
+                ].strip(),
+                "fallback_extractor": row[
+                    "fallback_extractor"
+                ].strip(),
+                "visual_review": (
+                    row[
+                        "visual_review"
+                    ]
+                    .strip()
+                    .lower()
+                    == "true"
+                ),
+                "advanced_ocr_candidate": (
+                    row[
+                        "advanced_ocr_candidate"
+                    ]
+                    .strip()
+                    .lower()
+                    == "true"
+                ),
+            }
+
+    return routing_plan
+
 
 
 def calculate_sha256(file_path: Path) -> str:
@@ -334,55 +413,189 @@ def extract_page_record(
     page: pymupdf.Page,
     page_number: int,
     minimum_native_characters: int = 50,
-    ocr_regions: list[tuple[str, pymupdf.Rect]] | None = None,
+    ocr_regions: list[
+        tuple[str, pymupdf.Rect]
+    ]
+    | None = None,
     dpi: int = 300,
     language: str = "eng",
+    routing_info: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    """Extract one PDF page into a structured evidence record."""
+    """Extract one PDF page using the selected extraction route."""
 
-    raw_native_text = page.get_text("text")
-    normalized_native_text = normalize_extracted_text(raw_native_text)
-    native_character_count = len(normalized_native_text)
+    raw_native_text = page.get_text(
+        "text"
+    )
 
-    if native_character_count >= minimum_native_characters:
-        return {
-            "page_number": page_number,
-            "page_width": page.rect.width,
-            "page_height": page.rect.height,
-            "extraction_method": "native",
-            "native_character_count": native_character_count,
-            "raw_text": raw_native_text,
-            "normalized_text": normalized_native_text,
-            "regions": [],
-        }
+    normalized_native_text = (
+        normalize_extracted_text(
+            raw_native_text
+        )
+    )
+
+    native_character_count = len(
+        normalized_native_text
+    )
+
+    route = ""
+
+    primary_extractor = ""
+
+    fallback_extractor = ""
+
+    visual_review = False
+
+    advanced_ocr_candidate = False
+
+    if routing_info is not None:
+        route = str(
+            routing_info.get(
+                "route",
+                "",
+            )
+        )
+
+        primary_extractor = str(
+            routing_info.get(
+                "primary_extractor",
+                "",
+            )
+        )
+
+        fallback_extractor = str(
+            routing_info.get(
+                "fallback_extractor",
+                "",
+            )
+        )
+
+        visual_review = bool(
+            routing_info.get(
+                "visual_review",
+                False,
+            )
+        )
+
+        advanced_ocr_candidate = bool(
+            routing_info.get(
+                "advanced_ocr_candidate",
+                False,
+            )
+        )
+
+    routing_metadata = {
+        "route": (
+            route
+            if route
+            else "legacy_threshold"
+        ),
+        "primary_extractor": (
+            primary_extractor
+            if primary_extractor
+            else "automatic"
+        ),
+        "fallback_extractor": (
+            fallback_extractor
+        ),
+        "visual_review": (
+            visual_review
+        ),
+        "advanced_ocr_candidate": (
+            advanced_ocr_candidate
+        ),
+    }
 
     if ocr_regions:
-        extracted_regions = extract_ocr_regions(
-            page=page,
-            regions=ocr_regions,
-            dpi=dpi,
-            language=language,
+        extracted_regions = (
+            extract_ocr_regions(
+                page=page,
+                regions=ocr_regions,
+                dpi=dpi,
+                language=language,
+            )
         )
 
-        raw_text = combine_region_text(
-            extracted_regions,
-            text_field="raw_text",
+        raw_text = (
+            combine_region_text(
+                extracted_regions,
+                text_field="raw_text",
+            )
         )
 
-        normalized_text = combine_region_text(
-            extracted_regions,
-            text_field="normalized_text",
+        normalized_text = (
+            combine_region_text(
+                extracted_regions,
+                text_field=(
+                    "normalized_text"
+                ),
+            )
         )
 
         return {
             "page_number": page_number,
-            "page_width": page.rect.width,
-            "page_height": page.rect.height,
-            "extraction_method": "ocr_regions",
-            "native_character_count": native_character_count,
+            "page_width": (
+                page.rect.width
+            ),
+            "page_height": (
+                page.rect.height
+            ),
+            "extraction_method": (
+                "ocr_regions"
+            ),
+            "native_character_count": (
+                native_character_count
+            ),
             "raw_text": raw_text,
-            "normalized_text": normalized_text,
-            "regions": extracted_regions,
+            "normalized_text": (
+                normalized_text
+            ),
+            "regions": (
+                extracted_regions
+            ),
+            **routing_metadata,
+        }
+
+    force_native = route in {
+        "native",
+        "native_plus_visual",
+    }
+
+    force_ocr = (
+        route == "tesseract_first"
+    )
+
+    use_native_text = (
+        force_native
+        or (
+            not force_ocr
+            and native_character_count
+            >= minimum_native_characters
+        )
+    )
+
+    if use_native_text:
+        return {
+            "page_number": page_number,
+            "page_width": (
+                page.rect.width
+            ),
+            "page_height": (
+                page.rect.height
+            ),
+            "extraction_method": (
+                "native"
+            ),
+            "native_character_count": (
+                native_character_count
+            ),
+            "raw_text": (
+                raw_native_text
+            ),
+            "normalized_text": (
+                normalized_native_text
+            ),
+            "regions": [],
+            **routing_metadata,
         }
 
     raw_text = extract_ocr_text(
@@ -391,17 +604,32 @@ def extract_page_record(
         language=language,
     )
 
-    normalized_text = normalize_extracted_text(raw_text)
+    normalized_text = (
+        normalize_extracted_text(
+            raw_text
+        )
+    )
 
     return {
         "page_number": page_number,
-        "page_width": page.rect.width,
-        "page_height": page.rect.height,
-        "extraction_method": "ocr_full_page",
-        "native_character_count": native_character_count,
+        "page_width": (
+            page.rect.width
+        ),
+        "page_height": (
+            page.rect.height
+        ),
+        "extraction_method": (
+            "ocr_full_page"
+        ),
+        "native_character_count": (
+            native_character_count
+        ),
         "raw_text": raw_text,
-        "normalized_text": normalized_text,
+        "normalized_text": (
+            normalized_text
+        ),
         "regions": [],
+        **routing_metadata,
     }
 
 
@@ -415,46 +643,131 @@ def extract_document_record(
     minimum_native_characters: int = 50,
     dpi: int = 300,
     language: str = "eng",
+    source_root: Path | None = None,
+    routing_plan: dict[
+        tuple[str, int],
+        dict[str, object],
+    ]
+    | None = None,
 ) -> dict[str, object]:
     """Extract a PDF into a structured document-level evidence record."""
 
-    validate_pdf_file(file_path)
+    validate_pdf_file(
+        file_path
+    )
 
-    document_hash = calculate_sha256(file_path)
-    document = open_pdf(file_path)
+    document_hash = calculate_sha256(
+        file_path
+    )
 
-    page_records: list[dict[str, object]] = []
+    if source_root is not None:
+        try:
+            relative_path = str(
+                file_path.resolve().relative_to(
+                    source_root.resolve()
+                )
+            )
+        except ValueError:
+            raise ValueError(
+                f"File '{file_path}' is not inside "
+                f"source root '{source_root}'."
+            )
+    else:
+        relative_path = (
+            file_path.name
+        )
+
+    routing_relative_path = (
+        relative_path.replace(
+            "\\",
+            "/",
+        )
+    )
+
+    document = open_pdf(
+        file_path
+    )
+
+    page_records: list[
+        dict[str, object]
+    ] = []
 
     try:
-        for page_index, page in enumerate(document):
-            page_number = page_index + 1
+        for page_index, page in enumerate(
+            document
+        ):
+            page_number = (
+                page_index + 1
+            )
 
             ocr_regions = None
 
             if page_ocr_regions is not None:
-                ocr_regions = page_ocr_regions.get(page_number)
+                ocr_regions = (
+                    page_ocr_regions.get(
+                        page_number
+                    )
+                )
+
+            routing_info = None
+
+            if routing_plan is not None:
+                routing_info = (
+                    routing_plan.get(
+                        (
+                            routing_relative_path,
+                            page_number,
+                        )
+                    )
+                )
+
+                if routing_info is None:
+                    raise KeyError(
+                        "No routing entry found for "
+                        f"'{relative_path}', "
+                        f"page {page_number}."
+                    )
 
             page_record = extract_page_record(
                 page=page,
                 page_number=page_number,
-                minimum_native_characters=minimum_native_characters,
+                minimum_native_characters=(
+                    minimum_native_characters
+                ),
                 ocr_regions=ocr_regions,
                 dpi=dpi,
                 language=language,
+                routing_info=routing_info,
             )
 
-            page_records.append(page_record)
+            page_record[
+                "source_relative_path"
+            ] = relative_path
+
+            page_record[
+                "source_sha256"
+            ] = document_hash
+
+            page_records.append(
+                page_record
+            )
 
         return {
             "file_name": file_path.name,
-            "file_extension": file_path.suffix.lower(),
+            "relative_path": relative_path,
+            "file_extension": (
+                file_path.suffix.lower()
+            ),
             "sha256": document_hash,
-            "page_count": document.page_count,
+            "page_count": (
+                document.page_count
+            ),
             "pages": page_records,
         }
 
     finally:
         document.close()
+        
 
 
 def save_document_record(
@@ -512,30 +825,61 @@ def process_pdf_directory(
     minimum_native_characters: int = 50,
     dpi: int = 300,
     language: str = "eng",
+    routing_file: Path | None = None,
 ) -> list[dict[str, object]]:
-    """Process every PDF in a directory and save structured evidence records."""
+    """Recursively process PDFs and preserve their source paths."""
 
     if not input_directory.is_dir():
         raise FileNotFoundError(
             f"Input directory not found: {input_directory}"
         )
 
+    routing_plan = None
+
+    if routing_file is not None:
+        routing_plan = load_extraction_routing_plan(
+            routing_file
+        )
+
     pdf_files = sorted(
-        file_path
-        for file_path in input_directory.iterdir()
-        if file_path.is_file()
-        and file_path.suffix.lower() == ".pdf"
+        (
+            file_path
+            for file_path
+            in input_directory.rglob("*")
+            if (
+                file_path.is_file()
+                and file_path.suffix.lower()
+                == ".pdf"
+            )
+        ),
+        key=lambda file_path: str(
+            file_path.relative_to(
+                input_directory
+            )
+        ).lower(),
     )
 
-    results: list[dict[str, object]] = []
+    results: list[
+        dict[str, object]
+    ] = []
 
     for file_path in pdf_files:
         try:
+            relative_path = str(
+                file_path.relative_to(
+                    input_directory
+                )
+            )
+
             record = extract_document_record(
                 file_path=file_path,
-                minimum_native_characters=minimum_native_characters,
+                minimum_native_characters=(
+                    minimum_native_characters
+                ),
                 dpi=dpi,
                 language=language,
+                source_root=input_directory,
+                routing_plan=routing_plan,
             )
 
             output_path = save_document_record(
@@ -547,32 +891,65 @@ def process_pdf_directory(
                 {
                     page["extraction_method"]
                     for page in record["pages"]
-                    if isinstance(page, dict)
+                    if isinstance(
+                        page,
+                        dict,
+                    )
                 }
             )
 
             results.append(
                 {
-                    "file_name": file_path.name,
+                    "file_name": (
+                        file_path.name
+                    ),
+                    "relative_path": (
+                        relative_path
+                    ),
+                    "sha256": (
+                        record["sha256"]
+                    ),
                     "status": "success",
-                    "page_count": record["page_count"],
-                    "extraction_methods": extraction_methods,
-                    "output_path": str(output_path),
+                    "page_count": (
+                        record["page_count"]
+                    ),
+                    "extraction_methods": (
+                        extraction_methods
+                    ),
+                    "output_path": str(
+                        output_path
+                    ),
                 }
             )
 
         except Exception as error:
+            try:
+                relative_path = str(
+                    file_path.relative_to(
+                        input_directory
+                    )
+                )
+            except ValueError:
+                relative_path = str(
+                    file_path
+                )
+
             results.append(
                 {
-                    "file_name": file_path.name,
+                    "file_name": (
+                        file_path.name
+                    ),
+                    "relative_path": (
+                        relative_path
+                    ),
                     "status": "failed",
-                    "error": str(error),
+                    "error": str(
+                        error
+                    ),
                 }
             )
 
     return results
-
-
 
 
 def inspect_native_text(
