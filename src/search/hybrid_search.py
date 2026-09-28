@@ -145,8 +145,8 @@ def hybrid_search(
         keyword_weight = 2.0
         semantic_weight = 1.0
     else:
-        keyword_weight = 1.0
-        semantic_weight = 2.0
+        keyword_weight = 0.0
+        semantic_weight = 1.0
 
     records = load_document_records(
         corpus_directory
