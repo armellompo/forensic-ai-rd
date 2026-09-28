@@ -13,6 +13,7 @@ try:
         DEFAULT_INDEX_DIRECTORY,
         semantic_search,
     )
+    from .reranker import rerank_results
 except ImportError:
     from corpus_search import (
         DEFAULT_CORPUS_DIRECTORY,
@@ -23,7 +24,8 @@ except ImportError:
         DEFAULT_INDEX_DIRECTORY,
         semantic_search,
     )
-
+    from reranker import rerank_results
+    
 
 DEFAULT_RRF_CONSTANT = 60
 DEFAULT_RETRIEVAL_DEPTH = 20
@@ -163,11 +165,40 @@ def hybrid_search(
         maximum_results=retrieval_depth,
     )
 
-    semantic_results = semantic_search(
+    semantic_candidates = semantic_search(
         query=query,
         maximum_results=retrieval_depth,
         index_directory=index_directory,
     )
+
+    if (
+        query_type == "conceptual"
+        and semantic_candidates
+    ):
+        top_semantic_result = (
+            semantic_candidates[0]
+        )
+
+        remaining_candidates = (
+            semantic_candidates[1:]
+        )
+
+        reranked_remaining = rerank_results(
+            query=query,
+            results=remaining_candidates,
+            maximum_results=(
+                retrieval_depth - 1
+            ),
+        )
+        semantic_results = [
+            top_semantic_result,
+            *reranked_remaining,
+        ]
+
+    else:
+        semantic_results = (
+            semantic_candidates
+        )
 
     fused_results: dict[
         tuple[object, object],
@@ -197,9 +228,7 @@ def hybrid_search(
                 "file_name": result.get(
                     "file_name"
                 ),
-                "relative_path": (
-                    relative_path
-                ),
+                "relative_path": relative_path,
                 "sha256": result.get(
                     "sha256"
                 ),
@@ -231,6 +260,7 @@ def hybrid_search(
                 "semantic_rank": None,
                 "keyword_score": None,
                 "semantic_similarity": None,
+                "reranker_score": None,
                 "keyword_snippet": None,
                 "semantic_text": None,
             },
@@ -244,20 +274,14 @@ def hybrid_search(
             )
         )
 
-        fused["keyword_rank"] = (
-            rank
+        fused["keyword_rank"] = rank
+
+        fused["keyword_score"] = result.get(
+            "score"
         )
 
-        fused["keyword_score"] = (
-            result.get(
-                "score"
-            )
-        )
-
-        fused["keyword_snippet"] = (
-            result.get(
-                "snippet"
-            )
+        fused["keyword_snippet"] = result.get(
+            "snippet"
         )
 
     for rank, result in enumerate(
@@ -283,9 +307,7 @@ def hybrid_search(
                 "file_name": result.get(
                     "file_name"
                 ),
-                "relative_path": (
-                    relative_path
-                ),
+                "relative_path": relative_path,
                 "sha256": result.get(
                     "sha256"
                 ),
@@ -317,6 +339,7 @@ def hybrid_search(
                 "semantic_rank": None,
                 "keyword_score": None,
                 "semantic_similarity": None,
+                "reranker_score": None,
                 "keyword_snippet": None,
                 "semantic_text": None,
             },
@@ -330,20 +353,18 @@ def hybrid_search(
             )
         )
 
-        fused["semantic_rank"] = (
-            rank
+        fused["semantic_rank"] = rank
+
+        fused["semantic_similarity"] = result.get(
+            "similarity"
         )
 
-        fused["semantic_similarity"] = (
-            result.get(
-                "similarity"
-            )
+        fused["reranker_score"] = result.get(
+            "reranker_score"
         )
 
-        fused["semantic_text"] = (
-            result.get(
-                "text"
-            )
+        fused["semantic_text"] = result.get(
+            "text"
         )
 
         if not fused.get(
@@ -356,47 +377,37 @@ def hybrid_search(
         if not fused.get(
             "extraction_method"
         ):
-            fused["extraction_method"] = (
-                result.get(
-                    "extraction_method"
-                )
+            fused["extraction_method"] = result.get(
+                "extraction_method"
             )
 
         if not fused.get(
             "sha256"
         ):
-            fused["sha256"] = (
-                result.get(
-                    "sha256"
-                )
+            fused["sha256"] = result.get(
+                "sha256"
             )
 
         if not fused.get(
             "page_status"
         ):
-            fused["page_status"] = (
-                result.get(
-                    "page_status"
-                )
+            fused["page_status"] = result.get(
+                "page_status"
             )
 
         if not fused.get(
             "route"
         ):
-            fused["route"] = (
-                result.get(
-                    "route"
-                )
+            fused["route"] = result.get(
+                "route"
             )
 
         if not fused.get(
             "visual_review"
         ):
-            fused["visual_review"] = (
-                result.get(
-                    "visual_review",
-                    False,
-                )
+            fused["visual_review"] = result.get(
+                "visual_review",
+                False,
             )
 
         if not fused.get(
@@ -412,16 +423,10 @@ def hybrid_search(
     ranked_results = sorted(
         fused_results.values(),
         key=lambda result: (
-            result[
-                "rrf_score"
-            ],
-            result[
-                "semantic_similarity"
-            ]
+            result["rrf_score"],
+            result["semantic_similarity"]
             if isinstance(
-                result[
-                    "semantic_similarity"
-                ],
+                result["semantic_similarity"],
                 float,
             )
             else -1.0,
@@ -479,9 +484,7 @@ def hybrid_search(
             )
             and keyword_snippet
         ):
-            result[
-                "evidence"
-            ] = (
+            result["evidence"] = (
                 keyword_snippet
             )
 
@@ -492,9 +495,7 @@ def hybrid_search(
             )
             and semantic_text
         ):
-            result[
-                "evidence"
-            ] = (
+            result["evidence"] = (
                 semantic_text
             )
 
@@ -505,21 +506,17 @@ def hybrid_search(
             )
             and keyword_snippet
         ):
-            result[
-                "evidence"
-            ] = (
+            result["evidence"] = (
                 keyword_snippet
             )
 
         else:
-            result[
-                "evidence"
-            ] = ""
+            result["evidence"] = ""
 
     return ranked_results[
         :maximum_results
     ]
-
+    
 
 def print_hybrid_results(
     query: str,
