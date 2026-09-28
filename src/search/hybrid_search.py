@@ -104,10 +104,15 @@ def classify_query(query: str) -> str:
         )
     )
 
-    if (
+    looks_like_short_identifier = (
         contains_digit
-        or looks_quoted
+        and len(words) <= 6
+    )
+
+    if (
+        looks_quoted
         or looks_like_short_named_entity
+        or looks_like_short_identifier
     ):
         return "exact"
 

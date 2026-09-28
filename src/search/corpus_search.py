@@ -47,6 +47,62 @@ def tokenize_query(query: str) -> list[str]:
     )
 
 
+
+def count_ordered_matches(
+    text_tokens: list[str],
+    query_terms: list[str],
+    maximum_gap: int = 2,
+) -> int:
+    """Count ordered query matches while allowing small token gaps."""
+
+    if not text_tokens or not query_terms:
+        return 0
+
+    match_count = 0
+
+    for start_index, token in enumerate(
+        text_tokens
+    ):
+        if token != query_terms[0]:
+            continue
+
+        text_index = start_index + 1
+        matched = True
+
+        for query_term in query_terms[1:]:
+            found = False
+
+            search_end = min(
+                len(text_tokens),
+                text_index + maximum_gap + 1,
+            )
+
+            for candidate_index in range(
+                text_index,
+                search_end,
+            ):
+                if (
+                    text_tokens[candidate_index]
+                    == query_term
+                ):
+                    text_index = (
+                        candidate_index + 1
+                    )
+                    found = True
+                    break
+
+            if not found:
+                matched = False
+                break
+
+        if matched:
+            match_count += 1
+
+    return match_count
+
+
+
+
 def create_snippet(
     text: str,
     match_position: int,
@@ -96,10 +152,6 @@ def search_corpus(
         raise ValueError(
             "Search query must contain at least one searchable term."
         )
-
-    normalized_query = " ".join(
-        query_terms
-    )
 
     results: list[
         dict[str, object]
@@ -157,6 +209,10 @@ def search_corpus(
                 text.lower()
             )
 
+            text_tokens = tokenize_query(
+                text
+            )
+
             term_counts = {
                 term: (
                     lowercase_text.count(
@@ -185,15 +241,20 @@ def search_corpus(
                 == len(query_terms)
             )
 
-            phrase_occurrences = (
-                lowercase_text.count(
-                    normalized_query
+            if len(query_terms) > 1:
+                phrase_occurrences = (
+                    count_ordered_matches(
+                        text_tokens=text_tokens,
+                        query_terms=query_terms,
+                        maximum_gap=2,
+                    )
                 )
-                if len(query_terms) > 1
-                else term_counts[
-                    query_terms[0]
-                ]
-            )
+            else:
+                phrase_occurrences = (
+                    term_counts[
+                        query_terms[0]
+                    ]
+                )
 
             score = (
                 total_occurrences
@@ -211,27 +272,19 @@ def search_corpus(
                     * 20
                 )
 
-            if phrase_occurrences > 0:
-                match_position = (
-                    lowercase_text.find(
-                        normalized_query
-                    )
+            first_positions = [
+                lowercase_text.find(
+                    term
                 )
-            else:
-                first_positions = [
-                    lowercase_text.find(
-                        term
-                    )
-                    for term
-                    in matched_terms
-                ]
+                for term in matched_terms
+            ]
 
-                match_position = min(
-                    position
-                    for position
-                    in first_positions
-                    if position >= 0
-                )
+            match_position = min(
+                position
+                for position
+                in first_positions
+                if position >= 0
+            )
 
             results.append(
                 {
