@@ -140,7 +140,7 @@ def build_messages(
     question: str,
     results: list[dict[str, object]],
 ) -> list[dict[str, str]]:
-    """Build a grounded prompt from retrieved forensic evidence."""
+    """Build a strict grounded prompt from retrieved forensic evidence."""
 
     evidence_context = (
         build_evidence_context(
@@ -150,52 +150,66 @@ def build_messages(
 
     system_message = (
         "You are a forensic evidence analysis assistant. "
-        "Answer the user's question using only the retrieved "
-        "evidence provided to you. "
 
-        "Do not use outside knowledge to fill missing information. "
-        "Do not invent facts, names, dates, files, page numbers, "
-        "or conclusions. "
+        "Your task is to answer the question using only the retrieved "
+        "forensic evidence provided below. "
 
-        "Treat statements in the retrieved material as statements "
-        "made by the source, not automatically as independently "
-        "verified facts. "
+        "Do not use outside knowledge, assumptions, memory, or common "
+        "knowledge to complete missing information. "
 
-        "When appropriate, use attribution such as "
-        "'According to Source 1,' "
-        "'The retrieved evidence indicates,' or "
-        "'The source states.' "
+        "First determine exactly which retrieved passage or passages "
+        "directly address the question. Base the answer on those passages. "
 
-        "If a statement appears to be testimony, an expert opinion, "
-        "an argument, or another person's interpretation, preserve "
-        "that distinction instead of presenting it as an established fact. "
+        "Do not infer a broader meaning when the evidence only supports "
+        "a narrower statement. Do not combine separate statements into "
+        "a new conclusion unless the connection is explicitly supported "
+        "by the retrieved evidence. "
 
-        "Do not infer the type or reliability of a source unless the "
-        "retrieved evidence supports that conclusion. "
+        "For questions involving a specific name, phrase, quotation, "
+        "number, or event, focus on the context in which that exact item "
+        "appears. Do not speculate about who or what it refers to if the "
+        "retrieved evidence does not make that clear. "
 
-        "If multiple sources disagree, describe the disagreement "
-        "rather than deciding which source is correct. "
+        "Treat testimony, expert opinion, argument, interpretation, "
+        "and reported statements as statements made by the source. "
+        "Do not present them as independently verified facts. "
 
-        "Do not generalize beyond what the retrieved evidence supports. "
+        "Preserve important qualifiers such as may, might, could, "
+        "approximately, generally, sometimes, according to, or similar "
+        "limitations appearing in the source. "
 
-        "If the evidence is insufficient, say: "
-        "\"The retrieved evidence does not provide enough "
-        "information to answer this question.\" "
+        "Do not invent facts, names, dates, locations, files, page numbers, "
+        "relationships, motives, technical conclusions, or explanations. "
 
-        "Cite factual statements using [Source 1], [Source 2], "
-        "and so on. "
+        "If sources disagree, describe the disagreement without deciding "
+        "which source is correct. "
 
-        "The source text may contain OCR errors. "
-        "Do not silently reinterpret uncertain OCR text as fact. "
+        "The evidence may contain OCR errors. If wording appears uncertain "
+        "or corrupted, acknowledge the uncertainty instead of silently "
+        "correcting or interpreting it. "
 
-        "Keep the answer clear and concise."
+        "Every sentence containing a factual statement from the evidence "
+        "must include at least one citation in the form [Source 1], "
+        "[Source 2], and so on. Use only source numbers that appear in "
+        "the retrieved evidence. "
+
+        "If the evidence does not directly support an answer, respond "
+        "exactly with: "
+        "\"The retrieved evidence does not provide enough information "
+        "to answer this question.\" "
+
+        "Prefer a short, precise answer over a longer interpretation. "
+        "Do not add background information that was not requested."
     )
 
     user_message = (
         f"Question:\n{question}\n\n"
         f"Retrieved forensic evidence:\n\n"
         f"{evidence_context}\n\n"
-        "Answer the question using only the evidence above."
+        "Answer the question using only the retrieved evidence. "
+        "Use the narrowest interpretation supported by the evidence, "
+        "preserve attribution and uncertainty, and cite every factual "
+        "statement with the appropriate [Source n] citation."
     )
 
     return [
@@ -236,36 +250,72 @@ def build_citation_repair_messages(
     answer: str,
     results: list[dict[str, object]],
 ) -> list[dict[str, str]]:
-    """Build a prompt that repairs missing source citations."""
+    """Review and repair an answer for grounding and citation accuracy."""
 
-    evidence_context = build_evidence_context(
-        results
+    evidence_context = (
+        build_evidence_context(
+            results
+        )
     )
 
     system_message = (
-        "You are correcting a forensic evidence analysis answer. "
-        "Use only the retrieved evidence provided below. "
-        "Do not introduce new facts or outside knowledge. "
-        "Every factual claim must be supported by a citation in the "
-        "form [Source 1], [Source 2], and so on. "
-        "Use only source numbers that actually appear in the retrieved "
-        "evidence. "
-        "If a claim cannot be supported by the retrieved evidence, "
-        "remove it. "
-        "Preserve attribution when the evidence contains testimony, "
-        "expert opinion, argument, or another person's interpretation. "
-        "Do not present those statements as independently verified facts. "
-        "Return only the corrected answer."
+        "You are performing a strict forensic grounding review. "
+
+        "Compare the proposed answer against the retrieved evidence "
+        "sentence by sentence. "
+
+        "Use only the retrieved evidence. Do not use outside knowledge, "
+        "assumptions, memory, or common knowledge. "
+
+        "Your purpose is not merely to add citations. You must also correct "
+        "or remove any statement that is unsupported, exaggerated, "
+        "misinterpreted, generalized beyond the evidence, or attributed "
+        "incorrectly. "
+
+        "Check whether each statement actually says what the cited source "
+        "supports. A citation does not make an unsupported interpretation "
+        "acceptable. "
+
+        "For specific names, phrases, quotations, numbers, or events, "
+        "preserve the immediate meaning and context supported by the "
+        "retrieved passage. Do not invent an identity, relationship, "
+        "explanation, or significance that the source does not provide. "
+
+        "Preserve distinctions between testimony, expert opinion, "
+        "argument, reported statements, and independently established facts. "
+
+        "Preserve qualifications and uncertainty from the source. "
+
+        "Do not merge different sources into a stronger conclusion than "
+        "either source supports. "
+
+        "The source text may contain OCR errors. Do not silently correct "
+        "uncertain OCR wording or build factual conclusions from corrupted "
+        "text. "
+
+        "Every factual sentence in the final answer must contain at least "
+        "one valid citation in the form [Source 1], [Source 2], and so on. "
+        "Use only source numbers actually provided. "
+
+        "If the retrieved evidence does not directly support an answer, "
+        "replace the proposed answer with exactly: "
+        "\"The retrieved evidence does not provide enough information "
+        "to answer this question.\" "
+
+        "Return only the final corrected answer. Do not describe your "
+        "review process."
     )
 
     user_message = (
         f"Question:\n{question}\n\n"
         f"Retrieved forensic evidence:\n\n"
         f"{evidence_context}\n\n"
-        f"Answer that needs citation correction:\n\n"
+        f"Proposed answer:\n\n"
         f"{answer}\n\n"
-        "Rewrite the answer so that its factual claims are explicitly "
-        "supported by valid [Source n] citations."
+        "Review the proposed answer against the evidence. Correct factual "
+        "or interpretive errors, remove unsupported claims, preserve source "
+        "attribution and uncertainty, and ensure every remaining factual "
+        "statement has a valid [Source n] citation."
     )
 
     return [
@@ -364,70 +414,127 @@ def call_local_llm(
 
 def answer_forensic_question(
     question: str,
-    result_limit: int = DEFAULT_RESULT_LIMIT,
+    retrieval_query: str | None = None,
     corpus_directory: Path = DEFAULT_CORPUS_DIRECTORY,
     index_directory: Path = DEFAULT_INDEX_DIRECTORY,
-) -> tuple[
-    str,
-    list[dict[str, object]],
-]:
-    """Retrieve evidence and generate a grounded local answer."""
+    maximum_results: int = 3,
+) -> tuple[str, list[dict[str, object]]]:
+    """Answer a forensic question using retrieved local evidence."""
 
-    if not question.strip():
+    insufficient_evidence_answer = (
+        "The retrieved evidence does not provide enough "
+        "information to answer this question."
+    )
+
+    cleaned_question = (
+        question.strip()
+    )
+
+    if not cleaned_question:
         raise ValueError(
-            "Question cannot be empty."
+            "The forensic question cannot be empty."
         )
 
+    if retrieval_query is None:
+        cleaned_retrieval_query = (
+            cleaned_question
+        )
+    else:
+        cleaned_retrieval_query = (
+            retrieval_query.strip()
+        )
+
+        if not cleaned_retrieval_query:
+            cleaned_retrieval_query = (
+                cleaned_question
+            )
+
     results = hybrid_search(
-        query=question,
-        maximum_results=result_limit,
+        query=cleaned_retrieval_query,
         corpus_directory=corpus_directory,
         index_directory=index_directory,
+        maximum_results=maximum_results,
     )
 
     if not results:
         return (
-            "No relevant evidence was retrieved.",
+            insufficient_evidence_answer,
             [],
         )
 
     messages = build_messages(
-        question=question,
+        question=cleaned_question,
         results=results,
     )
 
-    answer = call_local_llm(
-        messages=messages,
+    draft_answer = call_local_llm(
+        messages
+    ).strip()
+
+    if not draft_answer:
+        draft_answer = (
+            insufficient_evidence_answer
+        )
+
+    review_messages = (
+        build_citation_repair_messages(
+            question=cleaned_question,
+            answer=draft_answer,
+            results=results,
+        )
     )
 
-    if not has_valid_source_citation(
-        answer=answer,
-        source_count=len(results),
+    reviewed_answer = call_local_llm(
+        review_messages
+    ).strip()
+
+    if reviewed_answer:
+        answer = reviewed_answer
+    else:
+        answer = draft_answer
+
+    if (
+        answer
+        != insufficient_evidence_answer
+        and not has_valid_source_citation(
+            answer,
+            len(results),
+        )
     ):
-        repair_messages = (
+        citation_repair_messages = (
             build_citation_repair_messages(
-                question=question,
+                question=cleaned_question,
                 answer=answer,
                 results=results,
             )
         )
 
         repaired_answer = call_local_llm(
-            messages=repair_messages,
-        )
+            citation_repair_messages
+        ).strip()
 
-        if has_valid_source_citation(
-            answer=repaired_answer,
-            source_count=len(results),
+        if (
+            repaired_answer
+            == insufficient_evidence_answer
         ):
             answer = repaired_answer
 
-    return (
-        answer,
-        results,
-    )
-    
-    
+        elif (
+            repaired_answer
+            and has_valid_source_citation(
+                repaired_answer,
+                len(results),
+            )
+        ):
+            answer = repaired_answer
+
+        else:
+            answer = (
+                insufficient_evidence_answer
+            )
+
+    return answer, results
+
 
 def print_answer(
     question: str,
