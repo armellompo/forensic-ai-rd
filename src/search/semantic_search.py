@@ -1,4 +1,4 @@
-"""Build and search a local semantic index of forensic document content."""
+"""Build and query a local semantic index for forensic evidence."""
 
 import argparse
 import json
@@ -8,8 +8,20 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 
 
-DEFAULT_CORPUS_DIRECTORY = Path("outputs/documents")
-DEFAULT_INDEX_DIRECTORY = Path("outputs/search/semantic")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+DEFAULT_CORPUS_DIRECTORY = (
+    PROJECT_ROOT
+    / "outputs"
+    / "source_documents"
+)
+
+DEFAULT_INDEX_DIRECTORY = (
+    PROJECT_ROOT
+    / "outputs"
+    / "search"
+    / "source_semantic"
+)
 
 DEFAULT_MODEL_NAME = (
     "sentence-transformers/all-MiniLM-L6-v2"
@@ -22,21 +34,17 @@ DEFAULT_CHUNK_OVERLAP_WORDS = 30
 def load_document_records(
     corpus_directory: Path = DEFAULT_CORPUS_DIRECTORY,
 ) -> list[dict[str, object]]:
-    """Load valid extracted forensic document records from JSON."""
+    """Load valid PDF and DOCX forensic records from JSON."""
 
     if not corpus_directory.is_dir():
         raise FileNotFoundError(
             f"Corpus directory not found: {corpus_directory}"
         )
 
-    records: list[
-        dict[str, object]
-    ] = []
+    records: list[dict[str, object]] = []
 
     for json_path in sorted(
-        corpus_directory.glob(
-            "*.json"
-        )
+        corpus_directory.rglob("*.json")
     ):
         try:
             record = json.loads(
@@ -44,13 +52,14 @@ def load_document_records(
                     encoding="utf-8"
                 )
             )
+
         except (
             OSError,
             json.JSONDecodeError,
         ) as error:
             print(
                 f"Warning: unable to load "
-                f"{json_path.name}: {error}"
+                f"{json_path}: {error}"
             )
             continue
 
@@ -66,10 +75,6 @@ def load_document_records(
 
         sha256 = record.get(
             "sha256"
-        )
-
-        pages = record.get(
-            "pages"
         )
 
         if (
@@ -90,9 +95,33 @@ def load_document_records(
         ):
             continue
 
-        if not isinstance(
-            pages,
-            list,
+        pages = record.get(
+            "pages"
+        )
+
+        blocks = record.get(
+            "blocks"
+        )
+
+        has_pages = (
+            isinstance(
+                pages,
+                list,
+            )
+            and len(pages) > 0
+        )
+
+        has_blocks = (
+            isinstance(
+                blocks,
+                list,
+            )
+            and len(blocks) > 0
+        )
+
+        if not (
+            has_pages
+            or has_blocks
         ):
             continue
 
@@ -101,6 +130,7 @@ def load_document_records(
         )
 
     return records
+
 
 def chunk_text(
     text: str,
@@ -131,7 +161,10 @@ def chunk_text(
 
     chunks: list[str] = []
 
-    step = maximum_words - overlap_words
+    step = (
+        maximum_words
+        - overlap_words
+    )
 
     for start in range(
         0,
@@ -148,7 +181,9 @@ def chunk_text(
         ).strip()
 
         if chunk:
-            chunks.append(chunk)
+            chunks.append(
+                chunk
+            )
 
         if end == len(words):
             break
@@ -161,7 +196,7 @@ def build_chunks(
     maximum_words: int = DEFAULT_CHUNK_WORDS,
     overlap_words: int = DEFAULT_CHUNK_OVERLAP_WORDS,
 ) -> list[dict[str, object]]:
-    """Convert document pages into traceable retrieval chunks."""
+    """Convert PDF pages and DOCX blocks into traceable chunks."""
 
     chunks: list[
         dict[str, object]
@@ -183,87 +218,297 @@ def build_chunks(
             "",
         )
 
-        pages = record.get(
-            "pages",
-            [],
+        file_type = record.get(
+            "file_type"
         )
 
-        if not isinstance(
+        pages = record.get(
+            "pages"
+        )
+
+        blocks = record.get(
+            "blocks"
+        )
+
+        # -------------------------------------------------
+        # PDF PAGE CONTENT
+        # -------------------------------------------------
+
+        if isinstance(
             pages,
             list,
         ):
-            continue
+            for page in pages:
+                if not isinstance(
+                    page,
+                    dict,
+                ):
+                    continue
 
-        for page in pages:
-            if not isinstance(
-                page,
-                dict,
-            ):
-                continue
-
-            text = page.get(
-                "normalized_text",
-                "",
-            )
-
-            if not isinstance(
-                text,
-                str,
-            ):
-                continue
-
-            if not text.strip():
-                continue
-
-            page_chunks = chunk_text(
-                text=text,
-                maximum_words=maximum_words,
-                overlap_words=overlap_words,
-            )
-
-            for chunk_index, chunk in enumerate(
-                page_chunks,
-                start=1,
-            ):
-                chunks.append(
-                    {
-                        "file_name": (
-                            file_name
-                        ),
-                        "relative_path": (
-                            relative_path
-                        ),
-                        "sha256": (
-                            sha256
-                        ),
-                        "page_number": page.get(
-                            "page_number"
-                        ),
-                        "extraction_method": page.get(
-                            "extraction_method"
-                        ),
-                        "page_status": page.get(
-                            "page_status"
-                        ),
-                        "route": page.get(
-                            "route"
-                        ),
-                        "visual_review": page.get(
-                            "visual_review",
-                            False,
-                        ),
-                        "advanced_ocr_candidate": page.get(
-                            "advanced_ocr_candidate",
-                            False,
-                        ),
-                        "chunk_index": (
-                            chunk_index
-                        ),
-                        "text": (
-                            chunk
-                        ),
-                    }
+                text = page.get(
+                    "normalized_text",
+                    "",
                 )
+
+                if (
+                    not isinstance(
+                        text,
+                        str,
+                    )
+                    or not text.strip()
+                ):
+                    continue
+
+                page_number = page.get(
+                    "page_number"
+                )
+
+                page_chunks = chunk_text(
+                    text=text,
+                    maximum_words=maximum_words,
+                    overlap_words=overlap_words,
+                )
+
+                for chunk_index, chunk in enumerate(
+                    page_chunks,
+                    start=1,
+                ):
+                    chunks.append(
+                        {
+                            "file_name": (
+                                file_name
+                            ),
+                            "file_type": (
+                                file_type
+                                or "pdf"
+                            ),
+                            "relative_path": (
+                                relative_path
+                            ),
+                            "sha256": (
+                                sha256
+                            ),
+
+                            "location_type": (
+                                "page"
+                            ),
+                            "location_label": (
+                                f"Page {page_number}"
+                                if page_number
+                                is not None
+                                else "Page"
+                            ),
+
+                            "page_number": (
+                                page_number
+                            ),
+
+                            "block_number": None,
+                            "block_type": None,
+                            "paragraph_number": None,
+                            "table_number": None,
+                            "row_number": None,
+
+                            "extraction_method": (
+                                page.get(
+                                    "extraction_method"
+                                )
+                            ),
+
+                            "page_status": (
+                                page.get(
+                                    "page_status"
+                                )
+                            ),
+
+                            "route": (
+                                page.get(
+                                    "route"
+                                )
+                            ),
+
+                            "visual_review": (
+                                page.get(
+                                    "visual_review",
+                                    False,
+                                )
+                            ),
+
+                            "advanced_ocr_candidate": (
+                                page.get(
+                                    "advanced_ocr_candidate",
+                                    False,
+                                )
+                            ),
+
+                            "chunk_index": (
+                                chunk_index
+                            ),
+
+                            "text": (
+                                chunk
+                            ),
+                        }
+                    )
+
+        # -------------------------------------------------
+        # DOCX BLOCK CONTENT
+        # -------------------------------------------------
+
+        if isinstance(
+            blocks,
+            list,
+        ):
+            for block in blocks:
+                if not isinstance(
+                    block,
+                    dict,
+                ):
+                    continue
+
+                text = block.get(
+                    "normalized_text",
+                    "",
+                )
+
+                if (
+                    not isinstance(
+                        text,
+                        str,
+                    )
+                    or not text.strip()
+                ):
+                    continue
+
+                block_type = block.get(
+                    "block_type",
+                    "block",
+                )
+
+                block_number = block.get(
+                    "block_number"
+                )
+
+                paragraph_number = block.get(
+                    "paragraph_number"
+                )
+
+                table_number = block.get(
+                    "table_number"
+                )
+
+                row_number = block.get(
+                    "row_number"
+                )
+
+                if (
+                    block_type
+                    == "paragraph"
+                    and paragraph_number
+                    is not None
+                ):
+                    location_label = (
+                        f"Paragraph "
+                        f"{paragraph_number}"
+                    )
+
+                elif (
+                    block_type
+                    == "table_row"
+                ):
+                    location_label = (
+                        f"Table "
+                        f"{table_number}, "
+                        f"Row "
+                        f"{row_number}"
+                    )
+
+                else:
+                    location_label = (
+                        f"Block "
+                        f"{block_number}"
+                    )
+
+                block_chunks = chunk_text(
+                    text=text,
+                    maximum_words=maximum_words,
+                    overlap_words=overlap_words,
+                )
+
+                for chunk_index, chunk in enumerate(
+                    block_chunks,
+                    start=1,
+                ):
+                    chunks.append(
+                        {
+                            "file_name": (
+                                file_name
+                            ),
+                            "file_type": (
+                                file_type
+                                or "docx"
+                            ),
+                            "relative_path": (
+                                relative_path
+                            ),
+                            "sha256": (
+                                sha256
+                            ),
+
+                            "location_type": (
+                                block_type
+                            ),
+                            "location_label": (
+                                location_label
+                            ),
+
+                            "page_number": None,
+
+                            "block_number": (
+                                block_number
+                            ),
+                            "block_type": (
+                                block_type
+                            ),
+                            "paragraph_number": (
+                                paragraph_number
+                            ),
+                            "table_number": (
+                                table_number
+                            ),
+                            "row_number": (
+                                row_number
+                            ),
+
+                            "style": (
+                                block.get(
+                                    "style"
+                                )
+                            ),
+
+                            "extraction_method": (
+                                block.get(
+                                    "extraction_method",
+                                    record.get(
+                                        "extraction_method"
+                                    ),
+                                )
+                            ),
+
+                            "page_status": None,
+                            "route": None,
+                            "visual_review": False,
+                            "advanced_ocr_candidate": False,
+
+                            "chunk_index": (
+                                chunk_index
+                            ),
+
+                            "text": (
+                                chunk
+                            ),
+                        }
+                    )
 
     return chunks
 
@@ -275,7 +520,7 @@ def build_semantic_index(
     maximum_words: int = DEFAULT_CHUNK_WORDS,
     overlap_words: int = DEFAULT_CHUNK_OVERLAP_WORDS,
 ) -> dict[str, object]:
-    """Build and persist embeddings for the extracted corpus."""
+    """Build and persist embeddings for the forensic corpus."""
 
     records = load_document_records(
         corpus_directory
@@ -297,7 +542,9 @@ def build_semantic_index(
     )
 
     texts = [
-        chunk["text"]
+        str(
+            chunk["text"]
+        )
         for chunk in chunks
     ]
 
@@ -334,15 +581,27 @@ def build_semantic_index(
     )
 
     metadata = {
-        "model_name": model_name,
+        "model_name": (
+            model_name
+        ),
         "embedding_dimension": int(
             embeddings.shape[1]
         ),
-        "document_count": len(records),
-        "chunk_count": len(chunks),
-        "chunk_words": maximum_words,
-        "chunk_overlap_words": overlap_words,
-        "chunks": chunks,
+        "document_count": (
+            len(records)
+        ),
+        "chunk_count": (
+            len(chunks)
+        ),
+        "chunk_words": (
+            maximum_words
+        ),
+        "chunk_overlap_words": (
+            overlap_words
+        ),
+        "chunks": (
+            chunks
+        ),
     }
 
     metadata_path.write_text(
@@ -355,8 +614,12 @@ def build_semantic_index(
     )
 
     return {
-        "document_count": len(records),
-        "chunk_count": len(chunks),
+        "document_count": (
+            len(records)
+        ),
+        "chunk_count": (
+            len(chunks)
+        ),
         "embedding_dimension": int(
             embeddings.shape[1]
         ),
@@ -389,12 +652,14 @@ def load_semantic_index(
 
     if not embeddings_path.is_file():
         raise FileNotFoundError(
-            f"Embeddings not found: {embeddings_path}"
+            f"Semantic embeddings not found: "
+            f"{embeddings_path}"
         )
 
     if not metadata_path.is_file():
         raise FileNotFoundError(
-            f"Semantic metadata not found: {metadata_path}"
+            f"Semantic index metadata not found: "
+            f"{metadata_path}"
         )
 
     embeddings = np.load(
@@ -407,30 +672,126 @@ def load_semantic_index(
         )
     )
 
-    chunks = metadata.get(
-        "chunks",
-        [],
-    )
-
-    if len(chunks) != len(embeddings):
-        raise RuntimeError(
-            "Semantic index metadata does not match "
-            "the embeddings matrix."
+    if not isinstance(
+        metadata,
+        dict,
+    ):
+        raise ValueError(
+            "Semantic index metadata is invalid."
         )
 
-    return embeddings, metadata
+    chunks = metadata.get(
+        "chunks"
+    )
+
+    if not isinstance(
+        chunks,
+        list,
+    ):
+        raise ValueError(
+            "Semantic index does not contain valid chunks."
+        )
+
+    if len(chunks) != len(
+        embeddings
+    ):
+        raise ValueError(
+            "Semantic index embeddings and metadata "
+            "have different lengths."
+        )
+
+    return (
+        embeddings,
+        metadata,
+    )
+
+
+def result_location_key(
+    result: dict[str, object],
+) -> tuple[object, ...]:
+    """Create a unique forensic evidence-location key."""
+
+    relative_path = result.get(
+        "relative_path",
+        result.get(
+            "file_name"
+        ),
+    )
+
+    location_type = result.get(
+        "location_type"
+    )
+
+    if (
+        location_type == "page"
+        or result.get(
+            "page_number"
+        )
+        is not None
+    ):
+        return (
+            relative_path,
+            "page",
+            result.get(
+                "page_number"
+            ),
+        )
+
+    if (
+        location_type == "paragraph"
+        or result.get(
+            "paragraph_number"
+        )
+        is not None
+    ):
+        return (
+            relative_path,
+            "paragraph",
+            result.get(
+                "paragraph_number"
+            ),
+        )
+
+    if (
+        location_type == "table_row"
+    ):
+        return (
+            relative_path,
+            "table_row",
+            result.get(
+                "table_number"
+            ),
+            result.get(
+                "row_number"
+            ),
+        )
+
+    return (
+        relative_path,
+        location_type,
+        result.get(
+            "block_number"
+        ),
+    )
 
 
 def semantic_search(
     query: str,
-    maximum_results: int = 5,
+    maximum_results: int = 10,
     index_directory: Path = DEFAULT_INDEX_DIRECTORY,
 ) -> list[dict[str, object]]:
-    """Retrieve semantically similar evidence chunks."""
+    """Search the forensic corpus using semantic similarity."""
 
-    if not query.strip():
+    query = query.strip()
+
+    if not query:
         raise ValueError(
             "Search query cannot be empty."
+        )
+
+    if maximum_results <= 0:
+        raise ValueError(
+            "maximum_results must be greater than zero."
         )
 
     embeddings, metadata = (
@@ -438,18 +799,6 @@ def semantic_search(
             index_directory
         )
     )
-
-    model_name = metadata.get(
-        "model_name"
-    )
-
-    if not isinstance(
-        model_name,
-        str,
-    ):
-        raise RuntimeError(
-            "Semantic index is missing its model name."
-        )
 
     chunks = metadata.get(
         "chunks",
@@ -460,8 +809,21 @@ def semantic_search(
         chunks,
         list,
     ):
-        raise RuntimeError(
-            "Semantic index contains invalid chunk metadata."
+        raise ValueError(
+            "Semantic index chunks are invalid."
+        )
+
+    model_name = metadata.get(
+        "model_name",
+        DEFAULT_MODEL_NAME,
+    )
+
+    if not isinstance(
+        model_name,
+        str,
+    ):
+        model_name = (
+            DEFAULT_MODEL_NAME
         )
 
     model = SentenceTransformer(
@@ -472,23 +834,30 @@ def semantic_search(
         [query],
         convert_to_numpy=True,
         normalize_embeddings=True,
+        show_progress_bar=False,
     )[0]
 
-    similarity_scores = (
+    query_embedding = (
+        query_embedding.astype(
+            np.float32
+        )
+    )
+
+    similarities = (
         embeddings
         @ query_embedding
     )
 
     ranked_indices = np.argsort(
-        similarity_scores
+        similarities
     )[::-1]
 
     results: list[
         dict[str, object]
     ] = []
 
-    seen_pages: set[
-        tuple[object, object]
+    seen_locations: set[
+        tuple[object, ...]
     ] = set()
 
     for index in ranked_indices:
@@ -502,73 +871,36 @@ def semantic_search(
         ):
             continue
 
-        relative_path = chunk.get(
-            "relative_path"
+        result = dict(
+            chunk
         )
 
-        if not relative_path:
-            relative_path = chunk.get(
-                "file_name"
+        result[
+            "semantic_similarity"
+        ] = float(
+            similarities[
+                int(index)
+            ]
+        )
+
+        location_key = (
+            result_location_key(
+                result
             )
-
-        page_key = (
-            relative_path,
-            chunk.get(
-                "page_number"
-            ),
         )
 
-        if page_key in seen_pages:
+        if (
+            location_key
+            in seen_locations
+        ):
             continue
 
-        seen_pages.add(
-            page_key
+        seen_locations.add(
+            location_key
         )
 
         results.append(
-            {
-                "file_name": chunk.get(
-                    "file_name"
-                ),
-                "relative_path": (
-                    relative_path
-                ),
-                "sha256": chunk.get(
-                    "sha256"
-                ),
-                "page_number": chunk.get(
-                    "page_number"
-                ),
-                "extraction_method": chunk.get(
-                    "extraction_method"
-                ),
-                "page_status": chunk.get(
-                    "page_status"
-                ),
-                "route": chunk.get(
-                    "route"
-                ),
-                "visual_review": chunk.get(
-                    "visual_review",
-                    False,
-                ),
-                "advanced_ocr_candidate": chunk.get(
-                    "advanced_ocr_candidate",
-                    False,
-                ),
-                "chunk_index": chunk.get(
-                    "chunk_index"
-                ),
-                "similarity": float(
-                    similarity_scores[
-                        int(index)
-                    ]
-                ),
-                "text": chunk.get(
-                    "text",
-                    "",
-                ),
-            }
+            result
         )
 
         if len(
@@ -579,164 +911,148 @@ def semantic_search(
     return results
 
 
-def print_semantic_results(
-    query: str,
-    results: list[dict[str, object]],
-) -> None:
-    """Print semantic search results in readable form."""
-
-    print(
-        f"\nSemantic query: {query}"
-    )
-
-    print(
-        f"Results found: {len(results)}"
-    )
-
-    for result_number, result in enumerate(
-        results,
-        start=1,
-    ):
-        print(
-            "\n"
-            + "=" * 80
-        )
-
-        print(
-            f"RESULT {result_number}"
-        )
-
-        print(
-            f"Similarity: "
-            f"{result['similarity']:.4f}"
-        )
-
-        print(
-            f"File: "
-            f"{result['file_name']}"
-        )
-
-        print(
-            f"Page: "
-            f"{result['page_number']}"
-        )
-
-        print(
-            f"Chunk: "
-            f"{result['chunk_index']}"
-        )
-
-        print(
-            f"Extraction: "
-            f"{result['extraction_method']}"
-        )
-
-        print(
-            "\nEvidence:\n"
-            f"{result['text']}"
-        )
-
-
-def main() -> None:
-    """Run semantic index building or searching."""
+def parse_arguments() -> argparse.Namespace:
+    """Parse semantic search command-line arguments."""
 
     parser = argparse.ArgumentParser(
         description=(
-            "Build and search a local semantic "
-            "forensic document index."
+            "Build or query the local forensic "
+            "semantic search index."
         )
     )
 
-    subparsers = parser.add_subparsers(
-        dest="command",
-        required=True,
+    parser.add_argument(
+        "--build",
+        action="store_true",
+        help=(
+            "Build or rebuild the semantic index."
+        ),
     )
 
-    build_parser = subparsers.add_parser(
-        "build",
-        help="Build the semantic index.",
+    parser.add_argument(
+        "--query",
+        type=str,
+        default=None,
+        help=(
+            "Run a semantic search query."
+        ),
     )
 
-    build_parser.add_argument(
-        "--corpus",
+    parser.add_argument(
+        "--maximum-results",
+        type=int,
+        default=10,
+        help=(
+            "Maximum number of search results."
+        ),
+    )
+
+    parser.add_argument(
+        "--corpus-directory",
         type=Path,
         default=DEFAULT_CORPUS_DIRECTORY,
     )
 
-    build_parser.add_argument(
-        "--index",
+    parser.add_argument(
+        "--index-directory",
         type=Path,
         default=DEFAULT_INDEX_DIRECTORY,
     )
 
-    build_parser.add_argument(
-        "--model",
-        default=DEFAULT_MODEL_NAME,
-    )
+    return parser.parse_args()
 
-    build_parser.add_argument(
-        "--chunk-words",
-        type=int,
-        default=DEFAULT_CHUNK_WORDS,
-    )
 
-    build_parser.add_argument(
-        "--overlap",
-        type=int,
-        default=DEFAULT_CHUNK_OVERLAP_WORDS,
-    )
+def main() -> None:
+    """Build or query the semantic evidence index."""
 
-    search_parser = subparsers.add_parser(
-        "search",
-        help="Search the semantic index.",
-    )
+    args = parse_arguments()
 
-    search_parser.add_argument(
-        "query",
-    )
-
-    search_parser.add_argument(
-        "--limit",
-        type=int,
-        default=5,
-    )
-
-    search_parser.add_argument(
-        "--index",
-        type=Path,
-        default=DEFAULT_INDEX_DIRECTORY,
-    )
-
-    arguments = parser.parse_args()
-
-    if arguments.command == "build":
+    if args.build:
         summary = build_semantic_index(
-            corpus_directory=arguments.corpus,
-            index_directory=arguments.index,
-            model_name=arguments.model,
-            maximum_words=arguments.chunk_words,
-            overlap_words=arguments.overlap,
+            corpus_directory=(
+                args.corpus_directory
+            ),
+            index_directory=(
+                args.index_directory
+            ),
         )
 
         print(
-            "\nSemantic index built successfully."
+            "\nSEMANTIC INDEX SUMMARY"
         )
 
-        for key, value in summary.items():
+        print(
+            "=" * 80
+        )
+
+        print(
+            f"Documents: "
+            f"{summary['document_count']}"
+        )
+
+        print(
+            f"Chunks: "
+            f"{summary['chunk_count']}"
+        )
+
+        print(
+            f"Embedding dimension: "
+            f"{summary['embedding_dimension']}"
+        )
+
+    if args.query:
+        results = semantic_search(
+            query=args.query,
+            maximum_results=(
+                args.maximum_results
+            ),
+            index_directory=(
+                args.index_directory
+            ),
+        )
+
+        print(
+            "\nSEMANTIC SEARCH RESULTS"
+        )
+
+        print(
+            "=" * 80
+        )
+
+        for rank, result in enumerate(
+            results,
+            start=1,
+        ):
             print(
-                f"{key}: {value}"
+                f"\nResult {rank}"
             )
 
-    elif arguments.command == "search":
-        results = semantic_search(
-            query=arguments.query,
-            maximum_results=arguments.limit,
-            index_directory=arguments.index,
-        )
+            print(
+                f"File: "
+                f"{result.get('relative_path')}"
+            )
 
-        print_semantic_results(
-            query=arguments.query,
-            results=results,
+            print(
+                f"Location: "
+                f"{result.get('location_label')}"
+            )
+
+            print(
+                f"Similarity: "
+                f"{result.get('semantic_similarity'):.4f}"
+            )
+
+            print(
+                f"Text: "
+                f"{result.get('text')}"
+            )
+
+    if (
+        not args.build
+        and not args.query
+    ):
+        raise SystemExit(
+            "Use --build, --query, or both."
         )
 
 

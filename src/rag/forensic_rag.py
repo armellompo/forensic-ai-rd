@@ -70,11 +70,19 @@ def build_evidence_context(
         )
 
         if not relative_path:
-            relative_path = file_name
+            relative_path = (
+                file_name
+            )
 
-        page_number = result.get(
-            "page_number",
-            "Unknown page",
+        file_type = result.get(
+            "file_type",
+            "Unknown",
+        )
+
+        location = (
+            get_source_location(
+                result
+            )
         )
 
         sha256 = result.get(
@@ -88,13 +96,11 @@ def build_evidence_context(
         )
 
         page_status = result.get(
-            "page_status",
-            "Unknown",
+            "page_status"
         )
 
         route = result.get(
-            "route",
-            "Unknown",
+            "route"
         )
 
         visual_review = result.get(
@@ -114,27 +120,115 @@ def build_evidence_context(
             )
         ).strip()
 
-        source_block = (
-            f"[Source {source_number}]\n"
-            f"Source path: {relative_path}\n"
-            f"Page: {page_number}\n"
-            f"SHA-256: {sha256}\n"
-            f"Extraction: {extraction_method}\n"
-            f"Page status: {page_status}\n"
-            f"Route: {route}\n"
-            f"Visual review: {visual_review}\n"
-            f"Advanced OCR candidate: "
-            f"{advanced_ocr_candidate}\n"
+        metadata_lines = [
+            f"[Source {source_number}]",
+            f"Source path: {relative_path}",
+            f"File type: {file_type}",
+            f"Location: {location}",
+            f"SHA-256: {sha256}",
+            f"Extraction: {extraction_method}",
+        ]
+
+        if page_status is not None:
+            metadata_lines.append(
+                f"Page status: "
+                f"{page_status}"
+            )
+
+        if route is not None:
+            metadata_lines.append(
+                f"Route: {route}"
+            )
+
+        if visual_review:
+            metadata_lines.append(
+                "Visual review: True"
+            )
+
+        if advanced_ocr_candidate:
+            metadata_lines.append(
+                "Advanced OCR candidate: True"
+            )
+
+        metadata_lines.append(
             f"Evidence:\n{evidence}"
         )
 
         source_blocks.append(
-            source_block
+            "\n".join(
+                metadata_lines
+            )
         )
 
     return "\n\n".join(
         source_blocks
     )
+
+def get_source_location(
+    result: dict[str, object],
+) -> str:
+    """Return a readable location for a retrieved evidence item."""
+
+    location_label = result.get(
+        "location_label"
+    )
+
+    if (
+        isinstance(
+            location_label,
+            str,
+        )
+        and location_label.strip()
+    ):
+        return location_label
+
+    page_number = result.get(
+        "page_number"
+    )
+
+    if page_number is not None:
+        return (
+            f"Page {page_number}"
+        )
+
+    paragraph_number = result.get(
+        "paragraph_number"
+    )
+
+    if paragraph_number is not None:
+        return (
+            f"Paragraph "
+            f"{paragraph_number}"
+        )
+
+    table_number = result.get(
+        "table_number"
+    )
+
+    row_number = result.get(
+        "row_number"
+    )
+
+    if (
+        table_number is not None
+        and row_number is not None
+    ):
+        return (
+            f"Table {table_number}, "
+            f"Row {row_number}"
+        )
+
+    block_number = result.get(
+        "block_number"
+    )
+
+    if block_number is not None:
+        return (
+            f"Block {block_number}"
+        )
+
+    return "Unknown location"
+
 
 def build_messages(
     question: str,
@@ -578,8 +672,15 @@ def print_answer(
 
         if not relative_path:
             relative_path = result.get(
-                "file_name"
+                "file_name",
+                "Unknown file",
             )
+
+        location = (
+            get_source_location(
+                result
+            )
+        )
 
         print(
             f"\n[Source {source_number}]"
@@ -591,8 +692,13 @@ def print_answer(
         )
 
         print(
-            f"Page: "
-            f"{result.get('page_number')}"
+            f"File type: "
+            f"{result.get('file_type')}"
+        )
+
+        print(
+            f"Location: "
+            f"{location}"
         )
 
         print(
@@ -605,23 +711,42 @@ def print_answer(
             f"{result.get('extraction_method')}"
         )
 
-        print(
-            f"Page status: "
-            f"{result.get('page_status')}"
+        page_status = result.get(
+            "page_status"
         )
 
-        print(
-            f"Route: "
-            f"{result.get('route')}"
+        if page_status is not None:
+            print(
+                f"Page status: "
+                f"{page_status}"
+            )
+
+        route = result.get(
+            "route"
+        )
+
+        if route is not None:
+            print(
+                f"Route: "
+                f"{route}"
+            )
+
+        retrieval_sources = (
+            result.get(
+                "retrieval_sources",
+                [],
+            )
         )
 
         print(
             f"Retrieved by: "
-            f"{', '.join(result.get('retrieval_sources', []))}"
+            f"{', '.join(retrieval_sources)}"
         )
 
-        semantic_similarity = result.get(
-            "semantic_similarity"
+        semantic_similarity = (
+            result.get(
+                "semantic_similarity"
+            )
         )
 
         if isinstance(
@@ -631,6 +756,39 @@ def print_answer(
             print(
                 f"Semantic similarity: "
                 f"{semantic_similarity:.4f}"
+            )
+
+        reranker_score = result.get(
+            "reranker_score"
+        )
+
+        if isinstance(
+            reranker_score,
+            float,
+        ):
+            print(
+                f"Reranker score: "
+                f"{reranker_score:.4f}"
+            )
+
+        keyword_rank = result.get(
+            "keyword_rank"
+        )
+
+        if keyword_rank is not None:
+            print(
+                f"Keyword rank: "
+                f"{keyword_rank}"
+            )
+
+        semantic_rank = result.get(
+            "semantic_rank"
+        )
+
+        if semantic_rank is not None:
+            print(
+                f"Semantic rank: "
+                f"{semantic_rank}"
             )
 
 

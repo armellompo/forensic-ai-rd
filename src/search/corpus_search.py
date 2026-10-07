@@ -142,10 +142,12 @@ def search_corpus(
     records: list[dict[str, object]],
     maximum_results: int = 10,
 ) -> list[dict[str, object]]:
-    """Search normalized page text across all document records."""
+    """Search normalized PDF pages and document blocks."""
+
+    stripped_query = query.strip()
 
     query_terms = tokenize_query(
-        query
+        stripped_query
     )
 
     if not query_terms:
@@ -153,11 +155,138 @@ def search_corpus(
             "Search query must contain at least one searchable term."
         )
 
+    quoted_query = (
+        len(stripped_query) >= 2
+        and stripped_query[0] == '"'
+        and stripped_query[-1] == '"'
+    )
+
+    normalized_query = " ".join(
+        query_terms
+    ).lower()
+
     results: list[
         dict[str, object]
     ] = []
 
-    for record in records:
+    def add_location_result(
+        *,
+        record: dict[str, object],
+        text: str,
+        location_metadata: dict[str, object],
+    ) -> None:
+        """Score one searchable evidence location."""
+
+        if not text.strip():
+            return
+
+        lowercase_text = (
+            text.lower()
+        )
+
+        text_tokens = tokenize_query(
+            text
+        )
+
+        normalized_text = " ".join(
+            text_tokens
+        ).lower()
+
+        term_counts = {
+            term: (
+                lowercase_text.count(
+                    term
+                )
+            )
+            for term in query_terms
+        }
+
+        matched_terms = [
+            term
+            for term, count
+            in term_counts.items()
+            if count > 0
+        ]
+
+        if not matched_terms:
+            return
+
+        total_occurrences = sum(
+            term_counts.values()
+        )
+
+        all_terms_present = (
+            len(matched_terms)
+            == len(query_terms)
+        )
+
+        exact_phrase_occurrences = 0
+
+        if quoted_query:
+            exact_phrase_occurrences = (
+                normalized_text.count(
+                    normalized_query
+                )
+            )
+
+            # Quoted forensic searches are strict.
+            # If the exact phrase is not present,
+            # this location is not a match.
+            if exact_phrase_occurrences == 0:
+                return
+
+        if len(query_terms) > 1:
+            phrase_occurrences = (
+                count_ordered_matches(
+                    text_tokens=text_tokens,
+                    query_terms=query_terms,
+                    maximum_gap=2,
+                )
+            )
+
+        else:
+            phrase_occurrences = (
+                term_counts[
+                    query_terms[0]
+                ]
+            )
+
+        score = (
+            total_occurrences
+        )
+
+        if all_terms_present:
+            score += (
+                len(query_terms)
+                * 5
+            )
+
+        if phrase_occurrences > 0:
+            score += (
+                phrase_occurrences
+                * 20
+            )
+
+        if exact_phrase_occurrences > 0:
+            score += (
+                exact_phrase_occurrences
+                * 100
+            )
+
+        first_positions = [
+            lowercase_text.find(
+                term
+            )
+            for term in matched_terms
+        ]
+
+        match_position = min(
+            position
+            for position
+            in first_positions
+            if position >= 0
+        )
+
         file_name = record.get(
             "file_name",
             "Unknown document",
@@ -168,181 +297,283 @@ def search_corpus(
             file_name,
         )
 
-        sha256 = record.get(
-            "sha256",
-            "",
+        file_type = record.get(
+            "file_type"
         )
 
+        if not file_type:
+            suffix = Path(
+                str(file_name)
+            ).suffix.lower()
+
+            if suffix == ".pdf":
+                file_type = "pdf"
+
+            elif suffix == ".docx":
+                file_type = "docx"
+
+        results.append(
+            {
+                "file_name": (
+                    file_name
+                ),
+                "file_type": (
+                    file_type
+                ),
+                "relative_path": (
+                    relative_path
+                ),
+                "sha256": (
+                    record.get(
+                        "sha256",
+                        "",
+                    )
+                ),
+                **location_metadata,
+                "matched_terms": (
+                    matched_terms
+                ),
+                "exact_phrase_occurrences": (
+                    exact_phrase_occurrences
+                ),
+                "phrase_occurrences": (
+                    phrase_occurrences
+                ),
+                "total_occurrences": (
+                    total_occurrences
+                ),
+                "all_terms_present": (
+                    all_terms_present
+                ),
+                "score": (
+                    score
+                ),
+                "snippet": (
+                    create_snippet(
+                        text,
+                        match_position,
+                    )
+                ),
+            }
+        )
+
+    for record in records:
         pages = record.get(
-            "pages",
-            [],
+            "pages"
         )
 
-        if not isinstance(
+        if isinstance(
             pages,
             list,
         ):
-            continue
+            for page in pages:
+                if not isinstance(
+                    page,
+                    dict,
+                ):
+                    continue
 
-        for page in pages:
-            if not isinstance(
-                page,
-                dict,
-            ):
-                continue
+                text = page.get(
+                    "normalized_text",
+                    "",
+                )
 
-            text = page.get(
-                "normalized_text",
-                "",
-            )
-
-            if (
-                not isinstance(
+                if not isinstance(
                     text,
                     str,
-                )
-                or not text
-            ):
-                continue
+                ):
+                    continue
 
-            lowercase_text = (
-                text.lower()
-            )
-
-            text_tokens = tokenize_query(
-                text
-            )
-
-            term_counts = {
-                term: (
-                    lowercase_text.count(
-                        term
-                    )
-                )
-                for term in query_terms
-            }
-
-            matched_terms = [
-                term
-                for term, count
-                in term_counts.items()
-                if count > 0
-            ]
-
-            if not matched_terms:
-                continue
-
-            total_occurrences = sum(
-                term_counts.values()
-            )
-
-            all_terms_present = (
-                len(matched_terms)
-                == len(query_terms)
-            )
-
-            if len(query_terms) > 1:
-                phrase_occurrences = (
-                    count_ordered_matches(
-                        text_tokens=text_tokens,
-                        query_terms=query_terms,
-                        maximum_gap=2,
-                    )
-                )
-            else:
-                phrase_occurrences = (
-                    term_counts[
-                        query_terms[0]
-                    ]
-                )
-
-            score = (
-                total_occurrences
-            )
-
-            if all_terms_present:
-                score += (
-                    len(query_terms)
-                    * 5
-                )
-
-            if phrase_occurrences > 0:
-                score += (
-                    phrase_occurrences
-                    * 20
-                )
-
-            first_positions = [
-                lowercase_text.find(
-                    term
-                )
-                for term in matched_terms
-            ]
-
-            match_position = min(
-                position
-                for position
-                in first_positions
-                if position >= 0
-            )
-
-            results.append(
-                {
-                    "file_name": (
-                        file_name
-                    ),
-                    "relative_path": (
-                        relative_path
-                    ),
-                    "sha256": (
-                        sha256
-                    ),
-                    "page_number": page.get(
+                page_number = (
+                    page.get(
                         "page_number"
-                    ),
-                    "extraction_method": page.get(
-                        "extraction_method"
-                    ),
-                    "page_status": page.get(
-                        "page_status"
-                    ),
-                    "route": page.get(
-                        "route"
-                    ),
-                    "visual_review": page.get(
-                        "visual_review",
-                        False,
-                    ),
-                    "advanced_ocr_candidate": page.get(
-                        "advanced_ocr_candidate",
-                        False,
-                    ),
-                    "matched_terms": (
-                        matched_terms
-                    ),
-                    "phrase_occurrences": (
-                        phrase_occurrences
-                    ),
-                    "total_occurrences": (
-                        total_occurrences
-                    ),
-                    "all_terms_present": (
-                        all_terms_present
-                    ),
-                    "score": (
-                        score
-                    ),
-                    "snippet": (
-                        create_snippet(
-                            text,
-                            match_position,
-                        )
-                    ),
-                }
-            )
+                    )
+                )
+
+                add_location_result(
+                    record=record,
+                    text=text,
+                    location_metadata={
+                        "location_type": (
+                            "page"
+                        ),
+                        "location_label": (
+                            f"Page {page_number}"
+                            if page_number is not None
+                            else "Page"
+                        ),
+                        "page_number": (
+                            page_number
+                        ),
+                        "block_number": None,
+                        "block_type": None,
+                        "paragraph_number": None,
+                        "table_number": None,
+                        "row_number": None,
+                        "style": None,
+                        "extraction_method": (
+                            page.get(
+                                "extraction_method"
+                            )
+                        ),
+                        "page_status": (
+                            page.get(
+                                "page_status"
+                            )
+                        ),
+                        "route": (
+                            page.get(
+                                "route"
+                            )
+                        ),
+                        "visual_review": (
+                            page.get(
+                                "visual_review",
+                                False,
+                            )
+                        ),
+                        "advanced_ocr_candidate": (
+                            page.get(
+                                "advanced_ocr_candidate",
+                                False,
+                            )
+                        ),
+                    },
+                )
+
+        blocks = record.get(
+            "blocks"
+        )
+
+        if isinstance(
+            blocks,
+            list,
+        ):
+            for block in blocks:
+                if not isinstance(
+                    block,
+                    dict,
+                ):
+                    continue
+
+                text = block.get(
+                    "normalized_text",
+                    "",
+                )
+
+                if not isinstance(
+                    text,
+                    str,
+                ):
+                    continue
+
+                block_type = block.get(
+                    "block_type",
+                    "block",
+                )
+
+                block_number = (
+                    block.get(
+                        "block_number"
+                    )
+                )
+
+                paragraph_number = (
+                    block.get(
+                        "paragraph_number"
+                    )
+                )
+
+                table_number = (
+                    block.get(
+                        "table_number"
+                    )
+                )
+
+                row_number = (
+                    block.get(
+                        "row_number"
+                    )
+                )
+
+                if (
+                    block_type == "paragraph"
+                    and paragraph_number
+                    is not None
+                ):
+                    location_label = (
+                        f"Paragraph "
+                        f"{paragraph_number}"
+                    )
+
+                elif (
+                    block_type
+                    == "table_row"
+                ):
+                    location_label = (
+                        f"Table "
+                        f"{table_number}, "
+                        f"Row "
+                        f"{row_number}"
+                    )
+
+                else:
+                    location_label = (
+                        f"Block "
+                        f"{block_number}"
+                    )
+
+                add_location_result(
+                    record=record,
+                    text=text,
+                    location_metadata={
+                        "location_type": (
+                            block_type
+                        ),
+                        "location_label": (
+                            location_label
+                        ),
+                        "page_number": None,
+                        "block_number": (
+                            block_number
+                        ),
+                        "block_type": (
+                            block_type
+                        ),
+                        "paragraph_number": (
+                            paragraph_number
+                        ),
+                        "table_number": (
+                            table_number
+                        ),
+                        "row_number": (
+                            row_number
+                        ),
+                        "style": (
+                            block.get(
+                                "style"
+                            )
+                        ),
+                        "extraction_method": (
+                            block.get(
+                                "extraction_method",
+                                record.get(
+                                    "extraction_method"
+                                ),
+                            )
+                        ),
+                        "page_status": None,
+                        "route": None,
+                        "visual_review": False,
+                        "advanced_ocr_candidate": False,
+                    },
+                )
 
     results.sort(
         key=lambda result: (
+            result[
+                "exact_phrase_occurrences"
+            ],
             result[
                 "phrase_occurrences"
             ],
@@ -359,7 +590,6 @@ def search_corpus(
     return results[
         :maximum_results
     ]
-
 
 def print_search_results(
     query: str,
