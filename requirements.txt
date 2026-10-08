@@ -2,3 +2,6 @@ libpff-python-windows==20231205
 PyMuPDF==1.28.2
 numpy==2.5.3
 sentence-transformers==6.1.0
+python-docx==1.2.0
+spacy==3.8.16
+gliner-py==0.2.27
