@@ -9,7 +9,7 @@ from .rules.legal_rules import (
 )
 
 
-RULE_ENGINE_VERSION = "1.1.0"
+RULE_ENGINE_VERSION = "1.2.0"
 
 
 def comparison_key(

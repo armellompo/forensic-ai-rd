@@ -40,6 +40,25 @@ CASE_METADATA_SUFFIX = re.compile(
     flags=re.IGNORECASE,
 )
 
+CASE_IDENTIFIER_PATTERNS = (
+    re.compile(
+        r"^CR[-\s]?\d{5,}(?:-\d+)?$",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"^\d{2,6}CR\d{4,}(?:-\d+)?$",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"^SJC-\d{3,}$",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"^\d{2,4}-\d{2,4}-\d{3,}-CR$",
+        flags=re.IGNORECASE,
+    ),
+)
+
 PROCEEDING_PATTERNS = (
     re.compile(r"\bdaubert\s+hearing\b", re.IGNORECASE),
     re.compile(r"\bfinal\s+pretrial\s+conference\b", re.IGNORECASE),
@@ -122,6 +141,20 @@ def _contains_role_boundary(
     )
 
 
+def _is_case_identifier(
+    value_text: str,
+) -> bool:
+    """Return True when the full entity span matches a supported case identifier."""
+
+    return any(
+        pattern.fullmatch(
+            value_text
+        )
+        is not None
+        for pattern in CASE_IDENTIFIER_PATTERNS
+    )
+
+
 def apply_legal_structural_rules(
     value_text: str,
     value_key: str,
@@ -132,8 +165,9 @@ def apply_legal_structural_rules(
 
     Precedence inside this function is intentional:
     1. Repair contaminated PERSON spans.
-    2. Recognize complete legal-case spans.
-    3. Recognize legal-proceeding spans.
+    2. Recognize standalone legal case identifiers.
+    3. Recognize complete legal-case spans.
+    4. Recognize legal-proceeding spans.
     """
 
     value_text = " ".join(
@@ -167,6 +201,21 @@ def apply_legal_structural_rules(
                         "evidence occurrence."
                     ),
                 )
+
+    if _is_case_identifier(
+        value_text
+    ):
+        return _decision(
+            value_text,
+            "CASE_IDENTIFIER",
+            "LEGAL_CASE_IDENTIFIER_PATTERN",
+            "DOMAIN",
+            "STRUCTURAL",
+            (
+                "The complete entity span matches a supported legal case or "
+                "docket identifier pattern."
+            ),
+        )
 
     versus_match = VERSUS_PATTERN.match(
         value_text
