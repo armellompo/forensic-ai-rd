@@ -224,3 +224,40 @@ The research process itself may later support:
 - internal company documentation;
 - conference submissions;
 - research papers.
+
+---
+
+## Decision 18 - Introduce Occurrence-Level Entity Disambiguation
+
+Entity normalization alone is not sufficient for ambiguous surface forms.
+
+A dedicated disambiguation layer now runs after normalization and before relationship or temporal analysis.
+
+Pipeline:
+
+Entity extraction
+→ validation
+→ normalization
+→ occurrence-level disambiguation
+→ relationships
+→ temporal analysis
+→ timelines
+
+The disambiguation stage must preserve all source occurrences and relationship-safe flags.
+
+Context-sensitive corrections are allowed only when supported by clear evidence patterns.
+
+---
+
+## Decision 19 - Separate Searchability From Relationship Usefulness
+
+An entity occurrence may remain part of the forensic evidence corpus while being excluded from relationship generation.
+
+Relationship exclusion must not delete, hide, or alter the original evidence occurrence.
+
+Examples:
+
+- standalone transcript honorifics such as MR;
+- repeated transcript-provider boilerplate such as Laws Reporting, Inc.
+
+The relationship-ready entity store is therefore a derived analytical representation rather than a replacement for the searchable forensic entity store.

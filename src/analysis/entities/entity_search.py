@@ -1,4 +1,4 @@
-"""Search the consolidated forensic entity store."""
+﻿"""Search the consolidated forensic entity store."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_STORE_PATH = (
     PROJECT_ROOT
     / "outputs"
-    / "entity_store_normalized.json"
+    / "entity_store_disambiguated.json"
 )
 
 

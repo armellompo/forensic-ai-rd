@@ -331,3 +331,218 @@ Timeline analysis is now useful not only for investigators but also as an error-
 ### Next Experiment
 
 Inspect ZETX, Gilbert, and Ray occurrence contexts before introducing targeted entity disambiguation.
+
+---
+
+## Experiment 12 - Context-Aware Entity Disambiguation
+
+### Motivation
+
+Relationship and timeline analysis exposed entities whose interpretation depended on context.
+
+### Target Cases
+
+ZETX
+
+Gilbert
+
+Ray
+
+### Results
+
+Input entities:
+
+4,410
+
+Output entities:
+
+4,402
+
+Input occurrences:
+
+18,586
+
+Output occurrences:
+
+18,586
+
+Relationship-safe occurrences before:
+
+17,126
+
+Relationship-safe occurrences after:
+
+17,126
+
+Changed occurrences:
+
+62
+
+Type corrections:
+
+59
+
+Canonical-value corrections:
+
+59
+
+Integrity:
+
+PASS
+
+### Rule Activity
+
+GILBERT_CONTEXT_LOCATION: 2
+
+GILBERT_CONTEXT_POLICE: 2
+
+GILBERT_PD_ALIAS: 9
+
+RAY_PERSON_CORRECTION: 3
+
+ZETX_COMPANY: 51
+
+ZETX_TRAX_SOFTWARE: 3
+
+### Conclusion
+
+Occurrence-level contextual disambiguation corrected ambiguous entity classifications without losing forensic provenance.
+
+This stage is now suitable to become the authoritative entity source for downstream relationship and timeline analysis.
+
+---
+
+## Experiment 13 - Downstream Validation After Entity Disambiguation
+
+### Goal
+
+Determine whether occurrence-level entity disambiguation changes entity interpretation without losing downstream relationship or temporal evidence.
+
+### Relationship Results
+
+Sentence contexts: 8,167
+
+Multi-entity contexts: 2,611
+
+Unique relationships: 4,337
+
+Raw relationship evidence: 6,273
+
+Unique relationship evidence: 5,837
+
+Duplicate relationship evidence: 436
+
+### Timeline Results
+
+Chronological occurrences considered: 2,360
+
+Linked temporal occurrences: 1,318
+
+Raw timeline events: 1,318
+
+Unique timeline events: 1,053
+
+Duplicate timeline occurrences: 265
+
+### Qualitative Improvement
+
+ZETX is now represented as:
+
+ZetX, Inc. - ORGANIZATION
+
+while:
+
+ZetX Trax - FORENSIC_SOFTWARE
+
+remains separate.
+
+The 2014 timeline evidence now links:
+
+Gilbert Police Department - LAW_ENFORCEMENT_AGENCY
+
+with:
+
+ZetX, Inc. - ORGANIZATION
+
+instead of the previous incorrect PERSON and FORENSIC_SOFTWARE classifications.
+
+### Conclusion
+
+Entity disambiguation improved semantic quality while preserving relationship and timeline evidence counts.
+
+---
+
+## Experiment 14 - Relationship-Quality Filtering
+
+### Goal
+
+Determine whether known low-value entity occurrences can be excluded from relationship generation without deleting searchable forensic evidence or substantially reducing useful graph coverage.
+
+### Filtered Entity Patterns
+
+MR
+
+- identified as a standalone honorific extracted from transcript speaker labels;
+- retained in searchable evidence;
+- excluded from relationship analysis.
+
+Laws Reporting, Inc.
+
+- correctly classified as ORGANIZATION;
+- identified as repeated transcript-provider header/footer boilerplate;
+- retained in searchable evidence;
+- excluded from relationship analysis.
+
+### Integrity
+
+Input occurrences: 18,586
+
+Output occurrences: 18,586
+
+Input relationship-safe occurrences: 17,126
+
+Output relationship-safe occurrences: 16,541
+
+Newly excluded occurrences: 585
+
+Occurrence integrity: PASS
+
+Relationship reconciliation: PASS
+
+### Relationship Graph Comparison
+
+Before filtering:
+
+- Sentence contexts: 8,167
+- Multi-entity contexts: 2,611
+- Unique relationships: 4,337
+- Raw evidence occurrences: 6,273
+- Unique evidence statements: 5,837
+- Duplicate evidence occurrences: 436
+
+After filtering:
+
+- Sentence contexts: 7,924
+- Multi-entity contexts: 2,388
+- Unique relationships: 4,270
+- Raw evidence occurrences: 5,997
+- Unique evidence statements: 5,655
+- Duplicate evidence occurrences: 342
+
+### Observed Effect
+
+Unique relationships decreased by only 67 while duplicate evidence occurrences decreased by 94.
+
+The filtering therefore removed a disproportionate amount of repetitive evidence while preserving most relationship coverage.
+
+ZetX retained 18 meaningful associations after filtering.
+
+MR retained searchable evidence but produced zero relationships.
+
+Laws Reporting, Inc. retained searchable evidence but produced zero relationships.
+
+### Conclusion
+
+Searchability and relationship usefulness should be modeled separately.
+
+Low-value or boilerplate entities can remain available for forensic traceability while being prevented from producing misleading graph associations.

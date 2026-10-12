@@ -306,3 +306,111 @@ Open.
 ### Planned Approach
 
 Inspect occurrence context before introducing targeted normalization or disambiguation rules.
+
+---
+
+## Issue 12 - String-Level Normalization Was Insufficient for Ambiguous Entities
+
+### Problem
+
+Entity normalization assumed that a surface form generally had one canonical interpretation.
+
+Timeline and relationship analysis exposed cases where the same or similar strings represented different real-world entity types depending on context.
+
+Examples included:
+
+- ZETX as a company versus ZetX Trax as forensic software;
+- Gilbert as a geographic location versus shorthand for the Gilbert Police Department;
+- Ray incorrectly classified as forensic software in several occurrences.
+
+### Investigation
+
+Occurrence-level context was inspected rather than relying only on normalized entity strings.
+
+### Resolution
+
+A context-aware entity disambiguation stage was introduced after entity normalization.
+
+The disambiguator:
+
+- preserves every occurrence;
+- records the original entity ID and type;
+- applies explicit alias rules;
+- applies context-sensitive rules;
+- records which rule changed each occurrence;
+- performs an integrity check after regrouping.
+
+### Result
+
+Input entities: 4,410
+
+Output entities: 4,402
+
+Input occurrences: 18,586
+
+Output occurrences: 18,586
+
+Input relationship-safe occurrences: 17,126
+
+Output relationship-safe occurrences: 17,126
+
+Changed occurrences: 62
+
+Type corrections: 59
+
+Canonical-value corrections: 59
+
+Integrity check: PASS
+
+### Lesson
+
+Entity normalization and entity disambiguation are separate problems.
+
+String-level normalization can merge obvious aliases, but ambiguous entities may require occurrence-level evidence context.
+
+---
+
+## Issue 13 - Disambiguated Store Broke Relationship Context Construction
+
+### Problem
+
+After switching the relationship pipeline from the normalized entity store to the new disambiguated entity store, relationship construction returned zero sentence contexts and zero relationships.
+
+### Observation
+
+The temporal and timeline pipelines continued to work correctly, while the relationship builder produced:
+
+- 4,402 source entities
+- 0 sentence contexts
+- 0 relationships
+
+### Root Cause
+
+The relationship builder depended on an entity-level relationship usability flag from the previous store representation.
+
+The disambiguated store correctly preserved occurrence-level `usable_for_relationships` flags, but did not contain the old entity-level flag.
+
+As a result, entities were rejected before their individual occurrences were examined.
+
+### Resolution
+
+Relationship context construction was changed to treat occurrence-level `usable_for_relationships` as the authoritative source.
+
+### Result
+
+After the fix:
+
+- Sentence contexts: 8,167
+- Contexts with 2+ entities: 2,611
+- Unique relationships: 4,337
+- Raw evidence occurrences: 6,273
+- Unique evidence statements: 5,837
+- Duplicate evidence occurrences: 436
+
+These values matched the pre-disambiguation relationship totals.
+
+### Lesson
+
+Introducing a new intermediate data representation requires explicit validation of downstream schema assumptions.
+
+Occurrence-level forensic metadata should remain authoritative when analytical eligibility may differ between occurrences.
