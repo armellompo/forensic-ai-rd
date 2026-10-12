@@ -3,9 +3,13 @@
 import re
 
 from .rules.domain_rules import apply_domain_rules
+from .rules.legal_rules import (
+    apply_legal_contextual_rules,
+    apply_legal_structural_rules,
+)
 
 
-RULE_ENGINE_VERSION = "1.0.0"
+RULE_ENGINE_VERSION = "1.1.0"
 
 
 def comparison_key(
@@ -38,15 +42,72 @@ def normalize_context(
     )
 
 
+def _apply_decision(
+    result: dict[str, object],
+    decision: dict[str, object],
+) -> None:
+    """Copy a rule decision into the engine result."""
+
+    result[
+        "canonical_value"
+    ] = decision[
+        "canonical_value"
+    ]
+
+    result[
+        "entity_type"
+    ] = decision[
+        "entity_type"
+    ]
+
+    result[
+        "rule"
+    ] = decision[
+        "rule_id"
+    ]
+
+    result[
+        "rule_scope"
+    ] = decision[
+        "scope"
+    ]
+
+    result[
+        "rule_kind"
+    ] = decision[
+        "kind"
+    ]
+
+    result[
+        "rule_reason"
+    ] = decision[
+        "reason"
+    ]
+
+    result[
+        "rule_confidence"
+    ] = decision[
+        "confidence"
+    ]
+
+    result[
+        "rule_set"
+    ] = decision.get(
+        "rule_set"
+    )
+
+
 def apply_entity_rules(
     entity: dict[str, object],
     occurrence: dict[str, object],
 ) -> dict[str, object]:
     """Apply deterministic rules to one entity occurrence.
 
-    Stage A preserves the exact behavior and rule precedence of the existing
-    disambiguator. Rich rule metadata is returned by the engine but is not yet
-    written into the output store; that will be enabled after regression checks.
+    Rule precedence is deliberate:
+    1. Legal span-repair / full-span structural rules.
+    2. Trusted domain and corpus rules.
+    3. Contextual legal disambiguation rules.
+    4. Existing normalized/model interpretation.
     """
 
     canonical = str(
@@ -96,59 +157,32 @@ def apply_entity_rules(
         "rule_engine_version": RULE_ENGINE_VERSION,
     }
 
-    decision = apply_domain_rules(
+    decision = apply_legal_structural_rules(
+        canonical,
         value_key,
         entity_type,
         context,
     )
 
+    if decision is None:
+        decision = apply_domain_rules(
+            value_key,
+            entity_type,
+            context,
+        )
+
+    if decision is None:
+        decision = apply_legal_contextual_rules(
+            canonical,
+            value_key,
+            entity_type,
+            context,
+        )
+
     if decision is not None:
-        result[
-            "canonical_value"
-        ] = decision[
-            "canonical_value"
-        ]
-
-        result[
-            "entity_type"
-        ] = decision[
-            "entity_type"
-        ]
-
-        result[
-            "rule"
-        ] = decision[
-            "rule_id"
-        ]
-
-        result[
-            "rule_scope"
-        ] = decision[
-            "scope"
-        ]
-
-        result[
-            "rule_kind"
-        ] = decision[
-            "kind"
-        ]
-
-        result[
-            "rule_reason"
-        ] = decision[
-            "reason"
-        ]
-
-        result[
-            "rule_confidence"
-        ] = decision[
-            "confidence"
-        ]
-
-        result[
-            "rule_set"
-        ] = decision.get(
-            "rule_set"
+        _apply_decision(
+            result,
+            decision,
         )
 
     result[

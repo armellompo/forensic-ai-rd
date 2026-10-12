@@ -28,8 +28,13 @@ EXPECTED_RULE_COUNTS = {
     "GILBERT_CONTEXT_LOCATION": 2,
     "GILBERT_CONTEXT_POLICE": 2,
     "GILBERT_PD_ALIAS": 9,
+    "LEGAL_CASE_METADATA_REPAIR": 10,
+    "LEGAL_CASE_NAMED_CASE_PATTERN": 4,
+    "LEGAL_CASE_VERSUS_PATTERN": 85,
+    "LEGAL_PROCEEDING_PATTERN": 50,
+    "LEGAL_STANDARD_CONTEXT": 4,
     "RAY_PERSON_CORRECTION": 3,
-    "UNCHANGED": 17576,
+    "UNCHANGED": 17423,
     "ZETX_COMPANY": 51,
     "ZETX_TRAX_SOFTWARE": 3,
 }
@@ -79,7 +84,7 @@ class TestEntityPipelineRegression(
             summary[
                 "output_entity_count"
             ],
-            4384,
+            4381,
         )
 
         self.assertEqual(
@@ -114,21 +119,21 @@ class TestEntityPipelineRegression(
             summary[
                 "changed_occurrence_count"
             ],
-            179,
+            332,
         )
 
         self.assertEqual(
             summary[
                 "changed_type_count"
             ],
-            97,
+            240,
         )
 
         self.assertEqual(
             summary[
                 "changed_canonical_count"
             ],
-            141,
+            151,
         )
 
         self.assertTrue(
@@ -157,7 +162,7 @@ class TestEntityPipelineRegression(
             summary[
                 "deterministic_rule_match_count"
             ],
-            1010,
+            1163,
         )
 
         self.assertEqual(
@@ -166,7 +171,7 @@ class TestEntityPipelineRegression(
                     "rule_scope_counts"
                 ].values()
             ),
-            1010,
+            1163,
         )
 
         self.assertEqual(
@@ -175,7 +180,7 @@ class TestEntityPipelineRegression(
                     "rule_kind_counts"
                 ].values()
             ),
-            1010,
+            1163,
         )
 
         self.assertEqual(
@@ -184,6 +189,7 @@ class TestEntityPipelineRegression(
             ],
             {
                 "domain_rules": 1010,
+                "legal_rules": 153,
             },
         )
 
@@ -235,7 +241,7 @@ class TestEntityPipelineRegression(
                     provenance[
                         "engine_version"
                     ],
-                    "1.0.0",
+                    "1.1.0",
                 )
 
                 if provenance[
@@ -286,12 +292,12 @@ class TestEntityPipelineRegression(
 
         self.assertEqual(
             deterministic_count,
-            1010,
+            1163,
         )
 
         self.assertEqual(
             changed_count,
-            179,
+            332,
         )
 
     def test_relationship_filter_baseline(
