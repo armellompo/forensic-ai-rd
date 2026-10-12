@@ -127,6 +127,7 @@ def _decision(
         "kind": kind,
         "reason": reason,
         "confidence": 1.0,
+        "rule_set": "domain_rules",
     }
 
 

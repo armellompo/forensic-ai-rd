@@ -163,6 +163,9 @@ def build_disambiguated_store(
     groups = {}
 
     rule_counts = Counter()
+    rule_scope_counts = Counter()
+    rule_kind_counts = Counter()
+    rule_set_counts = Counter()
 
     source_occurrence_count = 0
     output_occurrence_count = 0
@@ -247,6 +250,42 @@ def build_disambiguated_store(
                     "rule"
                 ]
             ] += 1
+
+            if decision[
+                "rule"
+            ] != "UNCHANGED":
+                rule_scope = decision.get(
+                    "rule_scope"
+                )
+
+                rule_kind = decision.get(
+                    "rule_kind"
+                )
+
+                rule_set = decision.get(
+                    "rule_set"
+                )
+
+                if rule_scope:
+                    rule_scope_counts[
+                        str(
+                            rule_scope
+                        )
+                    ] += 1
+
+                if rule_kind:
+                    rule_kind_counts[
+                        str(
+                            rule_kind
+                        )
+                    ] += 1
+
+                if rule_set:
+                    rule_set_counts[
+                        str(
+                            rule_set
+                        )
+                    ] += 1
 
             if decision[
                 "changed"
@@ -413,6 +452,35 @@ def build_disambiguated_store(
                     "changed"
                 ]
             )
+
+            new_occurrence[
+                "disambiguation_provenance"
+            ] = {
+                "rule_id": decision[
+                    "rule"
+                ],
+                "rule_set": decision.get(
+                    "rule_set"
+                ),
+                "scope": decision.get(
+                    "rule_scope"
+                ),
+                "kind": decision.get(
+                    "rule_kind"
+                ),
+                "reason": decision.get(
+                    "rule_reason"
+                ),
+                "confidence": decision.get(
+                    "rule_confidence"
+                ),
+                "engine_version": decision.get(
+                    "rule_engine_version"
+                ),
+                "changed": decision[
+                    "changed"
+                ],
+            }
 
             group[
                 "occurrences"
@@ -632,6 +700,28 @@ def build_disambiguated_store(
         "rule_counts": dict(
             sorted(
                 rule_counts.items()
+            )
+        ),
+        "deterministic_rule_match_count": (
+            source_occurrence_count
+            - rule_counts.get(
+                "UNCHANGED",
+                0,
+            )
+        ),
+        "rule_scope_counts": dict(
+            sorted(
+                rule_scope_counts.items()
+            )
+        ),
+        "rule_kind_counts": dict(
+            sorted(
+                rule_kind_counts.items()
+            )
+        ),
+        "rule_set_counts": dict(
+            sorted(
+                rule_set_counts.items()
             )
         ),
     }

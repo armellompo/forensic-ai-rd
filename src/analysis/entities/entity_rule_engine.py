@@ -5,6 +5,9 @@ import re
 from .rules.domain_rules import apply_domain_rules
 
 
+RULE_ENGINE_VERSION = "1.0.0"
+
+
 def comparison_key(
     value: str,
 ) -> str:
@@ -85,8 +88,12 @@ def apply_entity_rules(
         "changed": False,
         "rule_scope": None,
         "rule_kind": None,
-        "rule_reason": None,
+        "rule_reason": (
+            "No deterministic rule matched; retained normalized interpretation."
+        ),
         "rule_confidence": None,
+        "rule_set": None,
+        "rule_engine_version": RULE_ENGINE_VERSION,
     }
 
     decision = apply_domain_rules(
@@ -137,6 +144,12 @@ def apply_entity_rules(
         ] = decision[
             "confidence"
         ]
+
+        result[
+            "rule_set"
+        ] = decision.get(
+            "rule_set"
+        )
 
     result[
         "changed"

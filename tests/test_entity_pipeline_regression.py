@@ -153,6 +153,147 @@ class TestEntityPipelineRegression(
             EXPECTED_RULE_COUNTS,
         )
 
+        self.assertEqual(
+            summary[
+                "deterministic_rule_match_count"
+            ],
+            1010,
+        )
+
+        self.assertEqual(
+            sum(
+                summary[
+                    "rule_scope_counts"
+                ].values()
+            ),
+            1010,
+        )
+
+        self.assertEqual(
+            sum(
+                summary[
+                    "rule_kind_counts"
+                ].values()
+            ),
+            1010,
+        )
+
+        self.assertEqual(
+            summary[
+                "rule_set_counts"
+            ],
+            {
+                "domain_rules": 1010,
+            },
+        )
+
+    def test_rule_provenance(
+        self,
+    ):
+        occurrence_count = 0
+        deterministic_count = 0
+        changed_count = 0
+
+        for entity in self.disambiguated_store.get(
+            "entities",
+            [],
+        ):
+            for occurrence in entity.get(
+                "occurrences",
+                [],
+            ):
+                occurrence_count += 1
+
+                provenance = occurrence.get(
+                    "disambiguation_provenance"
+                )
+
+                self.assertIsInstance(
+                    provenance,
+                    dict,
+                )
+
+                self.assertEqual(
+                    provenance[
+                        "rule_id"
+                    ],
+                    occurrence[
+                        "disambiguation_rule"
+                    ],
+                )
+
+                self.assertEqual(
+                    provenance[
+                        "changed"
+                    ],
+                    occurrence[
+                        "disambiguation_changed"
+                    ],
+                )
+
+                self.assertEqual(
+                    provenance[
+                        "engine_version"
+                    ],
+                    "1.0.0",
+                )
+
+                if provenance[
+                    "rule_id"
+                ] != "UNCHANGED":
+                    deterministic_count += 1
+
+                    self.assertIsNotNone(
+                        provenance[
+                            "rule_set"
+                        ]
+                    )
+
+                    self.assertIsNotNone(
+                        provenance[
+                            "scope"
+                        ]
+                    )
+
+                    self.assertIsNotNone(
+                        provenance[
+                            "kind"
+                        ]
+                    )
+
+                    self.assertIsNotNone(
+                        provenance[
+                            "reason"
+                        ]
+                    )
+
+                    self.assertEqual(
+                        provenance[
+                            "confidence"
+                        ],
+                        1.0,
+                    )
+
+                if provenance[
+                    "changed"
+                ]:
+                    changed_count += 1
+
+        self.assertEqual(
+            occurrence_count,
+            18586,
+        )
+
+        self.assertEqual(
+            deterministic_count,
+            1010,
+        )
+
+        self.assertEqual(
+            changed_count,
+            179,
+        )
+
     def test_relationship_filter_baseline(
         self,
     ):
