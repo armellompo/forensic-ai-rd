@@ -1,4 +1,4 @@
-﻿"""Build evidence-backed entity relationships from shared sentence context."""
+"""Build evidence-backed entity relationships from shared sentence context."""
 import re
 import argparse
 import hashlib
@@ -23,25 +23,152 @@ DEFAULT_RELATIONSHIP_STORE = (
 )
 
 
+CO_OCCURRENCE = "CO_OCCURRENCE"
+TYPED_ONLY = "TYPED_ONLY"
+METADATA = "METADATA"
+UNKNOWN = "UNKNOWN"
+
+
+RELATIONSHIP_POLICIES = {
+    "PERSON": CO_OCCURRENCE,
+    "ORGANIZATION": CO_OCCURRENCE,
+    "LOCATION": CO_OCCURRENCE,
+    "LAW_ENFORCEMENT_AGENCY": CO_OCCURRENCE,
+    "LEGAL_INSTITUTION": CO_OCCURRENCE,
+    "TELECOMMUNICATIONS_COMPANY": CO_OCCURRENCE,
+    "FORENSIC_SOFTWARE": CO_OCCURRENCE,
+    "TECHNOLOGY": CO_OCCURRENCE,
+    "DEVICE": CO_OCCURRENCE,
+    "TELECOMMUNICATIONS_DATA": CO_OCCURRENCE,
+    "VEHICLE": CO_OCCURRENCE,
+    "LEGAL_CASE": CO_OCCURRENCE,
+    "LEGAL_PROCEEDING": CO_OCCURRENCE,
+    "LEGAL_STANDARD": CO_OCCURRENCE,
+
+    "PHONE": TYPED_ONLY,
+    "EMAIL": TYPED_ONLY,
+    "IP_ADDRESS": TYPED_ONLY,
+    "CASE_IDENTIFIER": TYPED_ONLY,
+
+    "SOCIAL_MEDIA_ACCOUNT": TYPED_ONLY,
+    "CRYPTO_WALLET": TYPED_ONLY,
+    "DOMAIN_NAME": TYPED_ONLY,
+    "FILE_HASH": TYPED_ONLY,
+    "USERNAME": TYPED_ONLY,
+    "LICENSE_PLATE": TYPED_ONLY,
+    "BANK_ACCOUNT": TYPED_ONLY,
+
+    "DATE": METADATA,
+    "URL": METADATA,
+}
+
+
 RELATIONSHIP_ENTITY_TYPES = {
-    "PERSON",
-    "ORGANIZATION",
-    "LOCATION",
-    "LAW_ENFORCEMENT_AGENCY",
-    "LEGAL_INSTITUTION",
-    "LEGAL_CASE",
-    "LEGAL_PROCEEDING",
-    "LEGAL_STANDARD",
-    "TELECOMMUNICATIONS_COMPANY",
-    "FORENSIC_SOFTWARE",
-    "TECHNOLOGY",
-    "DEVICE",
-    "TELECOMMUNICATIONS_DATA",
-    "VEHICLE",
+    entity_type
+    for entity_type, policy in RELATIONSHIP_POLICIES.items()
+    if policy == CO_OCCURRENCE
 }
 
 
 MAX_ENTITIES_PER_SENTENCE = 20
+
+
+def get_relationship_policy(
+    entity_type: str,
+) -> str:
+    """Return the relationship policy for an entity type."""
+
+    return RELATIONSHIP_POLICIES.get(
+        entity_type,
+        UNKNOWN,
+    )
+
+
+def build_entity_type_policy_summary(
+    store: dict[str, object],
+) -> tuple[
+    dict[str, str],
+    dict[str, dict[str, int]],
+]:
+    """Summarize relationship policies and unknown entity types."""
+
+    entity_type_policies = {}
+    unclassified_entity_types = {}
+
+    for entity in store.get(
+        "entities",
+        [],
+    ):
+        if not isinstance(
+            entity,
+            dict,
+        ):
+            continue
+
+        entity_type = entity.get(
+            "entity_type"
+        )
+
+        if not isinstance(
+            entity_type,
+            str,
+        ):
+            continue
+
+        policy = get_relationship_policy(
+            entity_type
+        )
+
+        entity_type_policies[
+            entity_type
+        ] = policy
+
+        if policy != UNKNOWN:
+            continue
+
+        if entity_type not in unclassified_entity_types:
+            unclassified_entity_types[
+                entity_type
+            ] = {
+                "entity_count": 0,
+                "occurrence_count": 0,
+            }
+
+        summary = unclassified_entity_types[
+            entity_type
+        ]
+
+        summary[
+            "entity_count"
+        ] += 1
+
+        occurrences = entity.get(
+            "occurrences",
+            []
+        )
+
+        if isinstance(
+            occurrences,
+            list,
+        ):
+            summary[
+                "occurrence_count"
+            ] += len(
+                occurrences
+            )
+
+    return (
+        dict(
+            sorted(
+                entity_type_policies.items()
+            )
+        ),
+        dict(
+            sorted(
+                unclassified_entity_types.items()
+            )
+        ),
+    )
 
 
 def load_entity_store(
@@ -133,7 +260,9 @@ def build_sentence_contexts(
             "entity_type"
         )
 
-        if entity_type not in RELATIONSHIP_ENTITY_TYPES:
+        if get_relationship_policy(
+            entity_type
+        ) != CO_OCCURRENCE:
             continue
 
         entity_id = entity.get(
@@ -287,6 +416,13 @@ def build_relationship_store(
     entity_store: dict[str, object],
 ) -> dict[str, object]:
     """Build sentence-level entity associations with duplicate-aware evidence."""
+
+    (
+        entity_type_policies,
+        unclassified_entity_types,
+    ) = build_entity_type_policy_summary(
+        entity_store
+    )
 
     contexts = build_sentence_contexts(
         entity_store
@@ -741,6 +877,12 @@ def build_relationship_store(
         "relationship_entity_types": sorted(
             RELATIONSHIP_ENTITY_TYPES
         ),
+        "entity_type_policies": (
+            entity_type_policies
+        ),
+        "unclassified_entity_types": (
+            unclassified_entity_types
+        ),
         "sentence_context_count": (
             len(
                 contexts
@@ -778,6 +920,7 @@ def build_relationship_store(
             final_relationships
         ),
     }
+
 
 def save_relationship_store(
     store: dict[str, object],
@@ -854,26 +997,28 @@ def print_summary(
             "relationship_count"
         ],
     )
-    print(
-    "Raw evidence occurrences:",
-    store[
-        "raw_evidence_count"
-    ],
-)
 
     print(
-    "Unique evidence statements:",
-    store[
-        "unique_evidence_count"
-    ],
-)
+        "Raw evidence occurrences:",
+        store[
+            "raw_evidence_count"
+        ],
+    )
 
     print(
-    "Duplicate evidence occurrences:",
-    store[
-        "duplicate_evidence_count"
-    ],
-)
+        "Unique evidence statements:",
+        store[
+            "unique_evidence_count"
+        ],
+    )
+
+    print(
+        "Duplicate evidence occurrences:",
+        store[
+            "duplicate_evidence_count"
+        ],
+    )
+
     print(
         "\nRelationship type pairs:"
     )
@@ -962,4 +1107,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
