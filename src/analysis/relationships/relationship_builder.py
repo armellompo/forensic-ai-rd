@@ -70,6 +70,19 @@ RELATIONSHIP_ENTITY_TYPES = {
 }
 
 
+TYPED_RELATIONSHIP_RULES = {
+    "HAS_CASE_IDENTIFIER": {
+        "source_types": {
+            "LEGAL_CASE",
+        },
+        "target_types": {
+            "CASE_IDENTIFIER",
+        },
+        "context": "SAME_SENTENCE",
+    },
+}
+
+
 MAX_ENTITIES_PER_SENTENCE = 20
 
 
@@ -407,17 +420,39 @@ def build_sentence_contexts(
     return contexts
 
 
-def build_case_identifier_contexts(
+def get_typed_relationship_entity_types() -> set[str]:
+    """Return every entity type used by typed relationship rules."""
+
+    entity_types = set()
+
+    for rule in TYPED_RELATIONSHIP_RULES.values():
+        entity_types.update(
+            rule.get(
+                "source_types",
+                set(),
+            )
+        )
+
+        entity_types.update(
+            rule.get(
+                "target_types",
+                set(),
+            )
+        )
+
+    return entity_types
+
+
+def build_typed_relationship_contexts(
     store: dict[str, object],
 ) -> dict[tuple, dict[str, object]]:
-    """Group legal cases and case identifiers by usable sentence."""
+    """Group entities used by typed relationship rules by sentence."""
 
     contexts = {}
 
-    allowed_types = {
-        "LEGAL_CASE",
-        "CASE_IDENTIFIER",
-    }
+    allowed_types = (
+        get_typed_relationship_entity_types()
+    )
 
     for entity in store.get(
         "entities",
@@ -553,172 +588,201 @@ def build_case_identifier_contexts(
     return contexts
 
 
-def build_case_identifier_relationships(
+def add_relationship_evidence(
+    relationship: dict[str, object],
+    context: dict[str, object],
+) -> None:
+    """Add one evidence context to a relationship."""
+
+    relative_path = context.get(
+        "relative_path"
+    )
+
+    if isinstance(
+        relative_path,
+        str,
+    ):
+        relationship[
+            "documents"
+        ].add(
+            relative_path
+        )
+
+    sha256 = context.get(
+        "sha256"
+    )
+
+    if isinstance(
+        sha256,
+        str,
+    ):
+        relationship[
+            "sha256_values"
+        ].add(
+            sha256
+        )
+
+    relationship[
+        "locations"
+    ].add(
+        (
+            relative_path,
+            context.get(
+                "location_label"
+            ),
+        )
+    )
+
+    relationship[
+        "evidence"
+    ].append(
+        {
+            "relative_path": (
+                relative_path
+            ),
+            "file_type": (
+                context.get(
+                    "file_type"
+                )
+            ),
+            "sha256": (
+                sha256
+            ),
+            "location_type": (
+                context.get(
+                    "location_type"
+                )
+            ),
+            "location_label": (
+                context.get(
+                    "location_label"
+                )
+            ),
+            "sentence_number": (
+                context.get(
+                    "sentence_number"
+                )
+            ),
+            "sentence_text": (
+                context.get(
+                    "sentence_text"
+                )
+            ),
+        }
+    )
+
+
+def build_typed_relationships(
     store: dict[str, object],
 ) -> dict[tuple, dict[str, object]]:
-    """Build LEGAL_CASE -> HAS_CASE_IDENTIFIER relationships."""
+    """Build typed relationships from registered rules."""
 
-    contexts = build_case_identifier_contexts(
+    contexts = build_typed_relationship_contexts(
         store
     )
 
     relationships = {}
 
-    for context in contexts.values():
-        entities = list(
-            context[
-                "entities"
-            ].values()
+    for relationship_type, rule in (
+        TYPED_RELATIONSHIP_RULES.items()
+    ):
+        source_types = rule.get(
+            "source_types",
+            set(),
         )
 
-        legal_cases = [
-            entity
-            for entity in entities
-            if entity[
-                "entity_type"
-            ] == "LEGAL_CASE"
-        ]
+        target_types = rule.get(
+            "target_types",
+            set(),
+        )
 
-        case_identifiers = [
-            entity
-            for entity in entities
-            if entity[
-                "entity_type"
-            ] == "CASE_IDENTIFIER"
-        ]
+        context_type = rule.get(
+            "context"
+        )
 
-        if not legal_cases:
+        if context_type != "SAME_SENTENCE":
             continue
 
-        if not case_identifiers:
-            continue
+        for context in contexts.values():
+            entities = list(
+                context[
+                    "entities"
+                ].values()
+            )
 
-        for legal_case in legal_cases:
-            for case_identifier in case_identifiers:
-                source_id = legal_case[
-                    "entity_id"
-                ]
+            source_entities = [
+                entity
+                for entity in entities
+                if entity[
+                    "entity_type"
+                ] in source_types
+            ]
 
-                target_id = case_identifier[
-                    "entity_id"
-                ]
+            target_entities = [
+                entity
+                for entity in entities
+                if entity[
+                    "entity_type"
+                ] in target_types
+            ]
 
-                relationship_type = (
-                    "HAS_CASE_IDENTIFIER"
-                )
+            if not source_entities:
+                continue
 
-                relationship_key = (
-                    relationship_type,
-                    source_id,
-                    target_id,
-                )
+            if not target_entities:
+                continue
 
-                if relationship_key not in relationships:
-                    relationships[
-                        relationship_key
-                    ] = {
-                        "relationship_id": (
-                            build_typed_relationship_id(
-                                relationship_type,
-                                source_id,
-                                target_id,
-                            )
-                        ),
-                        "relationship_type": (
-                            relationship_type
-                        ),
-                        "source_entity": (
-                            legal_case
-                        ),
-                        "target_entity": (
-                            case_identifier
-                        ),
-                        "documents": set(),
-                        "sha256_values": set(),
-                        "locations": set(),
-                        "evidence": [],
-                    }
+            for source_entity in source_entities:
+                for target_entity in target_entities:
+                    source_id = source_entity[
+                        "entity_id"
+                    ]
 
-                relationship = relationships[
-                    relationship_key
-                ]
+                    target_id = target_entity[
+                        "entity_id"
+                    ]
 
-                relative_path = context.get(
-                    "relative_path"
-                )
+                    if source_id == target_id:
+                        continue
 
-                if isinstance(
-                    relative_path,
-                    str,
-                ):
-                    relationship[
-                        "documents"
-                    ].add(
-                        relative_path
+                    relationship_key = (
+                        relationship_type,
+                        source_id,
+                        target_id,
                     )
 
-                sha256 = context.get(
-                    "sha256"
-                )
+                    if relationship_key not in relationships:
+                        relationships[
+                            relationship_key
+                        ] = {
+                            "relationship_id": (
+                                build_typed_relationship_id(
+                                    relationship_type,
+                                    source_id,
+                                    target_id,
+                                )
+                            ),
+                            "relationship_type": (
+                                relationship_type
+                            ),
+                            "source_entity": (
+                                source_entity
+                            ),
+                            "target_entity": (
+                                target_entity
+                            ),
+                            "documents": set(),
+                            "sha256_values": set(),
+                            "locations": set(),
+                            "evidence": [],
+                        }
 
-                if isinstance(
-                    sha256,
-                    str,
-                ):
-                    relationship[
-                        "sha256_values"
-                    ].add(
-                        sha256
+                    add_relationship_evidence(
+                        relationships[
+                            relationship_key
+                        ],
+                        context,
                     )
-
-                relationship[
-                    "locations"
-                ].add(
-                    (
-                        relative_path,
-                        context.get(
-                            "location_label"
-                        ),
-                    )
-                )
-
-                relationship[
-                    "evidence"
-                ].append(
-                    {
-                        "relative_path": (
-                            relative_path
-                        ),
-                        "file_type": (
-                            context.get(
-                                "file_type"
-                            )
-                        ),
-                        "sha256": (
-                            sha256
-                        ),
-                        "location_type": (
-                            context.get(
-                                "location_type"
-                            )
-                        ),
-                        "location_label": (
-                            context.get(
-                                "location_label"
-                            )
-                        ),
-                        "sentence_number": (
-                            context.get(
-                                "sentence_number"
-                            )
-                        ),
-                        "sentence_text": (
-                            context.get(
-                                "sentence_text"
-                            )
-                        ),
-                    }
-                )
 
     return relationships
 
@@ -850,91 +914,15 @@ def build_relationship_store(
                     "evidence": [],
                 }
 
-            relationship = relationships[
-                pair_key
-            ]
-
-            relative_path = context.get(
-                "relative_path"
-            )
-
-            if isinstance(
-                relative_path,
-                str,
-            ):
-                relationship[
-                    "documents"
-                ].add(
-                    relative_path
-                )
-
-            sha256 = context.get(
-                "sha256"
-            )
-
-            if isinstance(
-                sha256,
-                str,
-            ):
-                relationship[
-                    "sha256_values"
-                ].add(
-                    sha256
-                )
-
-            location_key = (
-                relative_path,
-                context.get(
-                    "location_label"
-                ),
-            )
-
-            relationship[
-                "locations"
-            ].add(
-                location_key
-            )
-
-            relationship[
-                "evidence"
-            ].append(
-                {
-                    "relative_path": (
-                        relative_path
-                    ),
-                    "file_type": (
-                        context.get(
-                            "file_type"
-                        )
-                    ),
-                    "sha256": (
-                        sha256
-                    ),
-                    "location_type": (
-                        context.get(
-                            "location_type"
-                        )
-                    ),
-                    "location_label": (
-                        context.get(
-                            "location_label"
-                        )
-                    ),
-                    "sentence_number": (
-                        context.get(
-                            "sentence_number"
-                        )
-                    ),
-                    "sentence_text": (
-                        context.get(
-                            "sentence_text"
-                        )
-                    ),
-                }
+            add_relationship_evidence(
+                relationships[
+                    pair_key
+                ],
+                context,
             )
 
     typed_relationships = (
-        build_case_identifier_relationships(
+        build_typed_relationships(
             entity_store
         )
     )
@@ -1243,6 +1231,9 @@ def build_relationship_store(
         ),
         "relationship_entity_types": sorted(
             RELATIONSHIP_ENTITY_TYPES
+        ),
+        "typed_relationship_rules": sorted(
+            TYPED_RELATIONSHIP_RULES
         ),
         "entity_type_policies": (
             entity_type_policies
