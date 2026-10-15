@@ -80,6 +80,19 @@ TYPED_RELATIONSHIP_RULES = {
         },
         "context": "SAME_SENTENCE",
     },
+
+    "HAS_EMAIL": {
+        "source_types": {
+            "PERSON",
+        },
+        "target_types": {
+            "EMAIL",
+        },
+        "context": "SAME_SENTENCE",
+        "evidence_matcher": (
+            "PERSON_EMAIL_ASSOCIATION"
+        ),
+    },
 }
 
 
@@ -588,6 +601,141 @@ def build_typed_relationship_contexts(
     return contexts
 
 
+def build_value_pattern(
+    value: str,
+) -> str:
+    """Build a regex-safe pattern for an entity value."""
+
+    value = str(
+        value or ""
+    ).strip()
+
+    escaped = re.escape(
+        value
+    )
+
+    return escaped.replace(
+        r"\ ",
+        r"\s+",
+    )
+
+
+def match_person_email_association(
+    source_entity: dict[str, object],
+    target_entity: dict[str, object],
+    context: dict[str, object],
+) -> bool:
+    """Match strong PERSON -> EMAIL ownership or contact language."""
+
+    person_value = str(
+        source_entity.get(
+            "canonical_value",
+            "",
+        )
+    ).strip()
+
+    email_value = str(
+        target_entity.get(
+            "canonical_value",
+            "",
+        )
+    ).strip()
+
+    sentence_text = re.sub(
+        r"\s+",
+        " ",
+        str(
+            context.get(
+                "sentence_text",
+                "",
+            )
+        ),
+    ).strip()
+
+    if not person_value:
+        return False
+
+    if not email_value:
+        return False
+
+    if not sentence_text:
+        return False
+
+    person_pattern = build_value_pattern(
+        person_value
+    )
+
+    email_pattern = build_value_pattern(
+        email_value
+    )
+
+    patterns = [
+        (
+            rf"{person_pattern}"
+            rf"(?:'s|’s)\s+"
+            rf"(?:email|e-mail)"
+            rf"(?:\s+address)?"
+            rf"\s*(?:is|:|=)\s*"
+            rf"{email_pattern}"
+        ),
+        (
+            rf"(?:contact|email)\s+"
+            rf"{person_pattern}"
+            rf"\s+(?:at|via)\s+"
+            rf"{email_pattern}"
+        ),
+        (
+            rf"{person_pattern}"
+            rf"\s+can\s+be\s+reached"
+            rf"\s+(?:at|via)\s+"
+            rf"{email_pattern}"
+        ),
+        (
+            rf"(?:email|e-mail)"
+            rf"(?:\s+address)?"
+            rf"\s+(?:for|of)\s+"
+            rf"{person_pattern}"
+            rf"\s*(?:is|:|=)\s*"
+            rf"{email_pattern}"
+        ),
+    ]
+
+    for pattern in patterns:
+        if re.search(
+            pattern,
+            sentence_text,
+            flags=re.IGNORECASE,
+        ):
+            return True
+
+    return False
+
+
+def typed_relationship_evidence_matches(
+    rule: dict[str, object],
+    source_entity: dict[str, object],
+    target_entity: dict[str, object],
+    context: dict[str, object],
+) -> bool:
+    """Evaluate an optional evidence matcher for a typed rule."""
+
+    matcher = rule.get(
+        "evidence_matcher"
+    )
+
+    if matcher is None:
+        return True
+
+    if matcher == "PERSON_EMAIL_ASSOCIATION":
+        return match_person_email_association(
+            source_entity,
+            target_entity,
+            context,
+        )
+
+    return False
+
+
 def add_relationship_evidence(
     relationship: dict[str, object],
     context: dict[str, object],
@@ -743,6 +891,14 @@ def build_typed_relationships(
                     ]
 
                     if source_id == target_id:
+                        continue
+
+                    if not typed_relationship_evidence_matches(
+                        rule,
+                        source_entity,
+                        target_entity,
+                        context,
+                    ):
                         continue
 
                     relationship_key = (
