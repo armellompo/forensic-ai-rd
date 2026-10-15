@@ -187,7 +187,7 @@ def build_relationship_id(
     entity_a: str,
     entity_b: str,
 ) -> str:
-    """Create a stable relationship ID."""
+    """Create a stable generic relationship ID."""
 
     first, second = sorted(
         [
@@ -198,6 +198,31 @@ def build_relationship_id(
 
     source = (
         f"{first}|{second}"
+    )
+
+    digest = hashlib.sha256(
+        source.encode(
+            "utf-8"
+        )
+    ).hexdigest()
+
+    return (
+        "relationship_"
+        + digest[:16]
+    )
+
+
+def build_typed_relationship_id(
+    relationship_type: str,
+    source_entity_id: str,
+    target_entity_id: str,
+) -> str:
+    """Create a stable directional typed relationship ID."""
+
+    source = (
+        f"{relationship_type}|"
+        f"{source_entity_id}|"
+        f"{target_entity_id}"
     )
 
     digest = hashlib.sha256(
@@ -242,7 +267,7 @@ def build_context_key(
 def build_sentence_contexts(
     store: dict[str, object],
 ) -> dict[tuple, dict[str, object]]:
-    """Group relationship-safe entities by sentence context."""
+    """Group relationship-safe co-occurrence entities by sentence."""
 
     contexts = {}
 
@@ -382,6 +407,322 @@ def build_sentence_contexts(
     return contexts
 
 
+def build_case_identifier_contexts(
+    store: dict[str, object],
+) -> dict[tuple, dict[str, object]]:
+    """Group legal cases and case identifiers by usable sentence."""
+
+    contexts = {}
+
+    allowed_types = {
+        "LEGAL_CASE",
+        "CASE_IDENTIFIER",
+    }
+
+    for entity in store.get(
+        "entities",
+        [],
+    ):
+        if not isinstance(
+            entity,
+            dict,
+        ):
+            continue
+
+        entity_type = entity.get(
+            "entity_type"
+        )
+
+        if entity_type not in allowed_types:
+            continue
+
+        entity_id = entity.get(
+            "entity_id"
+        )
+
+        if not entity_id:
+            continue
+
+        occurrences = entity.get(
+            "occurrences",
+            [],
+        )
+
+        if not isinstance(
+            occurrences,
+            list,
+        ):
+            continue
+
+        for occurrence in occurrences:
+            if not isinstance(
+                occurrence,
+                dict,
+            ):
+                continue
+
+            if not occurrence.get(
+                "usable_for_relationships"
+            ):
+                continue
+
+            if occurrence.get(
+                "is_boilerplate"
+            ):
+                continue
+
+            sentence_text = str(
+                occurrence.get(
+                    "sentence_text",
+                    ""
+                )
+            ).strip()
+
+            if not sentence_text:
+                continue
+
+            context_key = build_context_key(
+                occurrence
+            )
+
+            if context_key not in contexts:
+                contexts[
+                    context_key
+                ] = {
+                    "relative_path": (
+                        occurrence.get(
+                            "relative_path"
+                        )
+                    ),
+                    "file_type": (
+                        occurrence.get(
+                            "file_type"
+                        )
+                    ),
+                    "sha256": (
+                        occurrence.get(
+                            "sha256"
+                        )
+                    ),
+                    "location_type": (
+                        occurrence.get(
+                            "location_type"
+                        )
+                    ),
+                    "location_label": (
+                        occurrence.get(
+                            "location_label"
+                        )
+                    ),
+                    "sentence_number": (
+                        occurrence.get(
+                            "sentence_number"
+                        )
+                    ),
+                    "sentence_text": (
+                        sentence_text
+                    ),
+                    "entities": {},
+                }
+
+            contexts[
+                context_key
+            ][
+                "entities"
+            ][
+                entity_id
+            ] = {
+                "entity_id": (
+                    entity_id
+                ),
+                "canonical_value": (
+                    entity.get(
+                        "canonical_value"
+                    )
+                ),
+                "normalized_value": (
+                    entity.get(
+                        "normalized_value"
+                    )
+                ),
+                "entity_type": (
+                    entity_type
+                ),
+            }
+
+    return contexts
+
+
+def build_case_identifier_relationships(
+    store: dict[str, object],
+) -> dict[tuple, dict[str, object]]:
+    """Build LEGAL_CASE -> HAS_CASE_IDENTIFIER relationships."""
+
+    contexts = build_case_identifier_contexts(
+        store
+    )
+
+    relationships = {}
+
+    for context in contexts.values():
+        entities = list(
+            context[
+                "entities"
+            ].values()
+        )
+
+        legal_cases = [
+            entity
+            for entity in entities
+            if entity[
+                "entity_type"
+            ] == "LEGAL_CASE"
+        ]
+
+        case_identifiers = [
+            entity
+            for entity in entities
+            if entity[
+                "entity_type"
+            ] == "CASE_IDENTIFIER"
+        ]
+
+        if not legal_cases:
+            continue
+
+        if not case_identifiers:
+            continue
+
+        for legal_case in legal_cases:
+            for case_identifier in case_identifiers:
+                source_id = legal_case[
+                    "entity_id"
+                ]
+
+                target_id = case_identifier[
+                    "entity_id"
+                ]
+
+                relationship_type = (
+                    "HAS_CASE_IDENTIFIER"
+                )
+
+                relationship_key = (
+                    relationship_type,
+                    source_id,
+                    target_id,
+                )
+
+                if relationship_key not in relationships:
+                    relationships[
+                        relationship_key
+                    ] = {
+                        "relationship_id": (
+                            build_typed_relationship_id(
+                                relationship_type,
+                                source_id,
+                                target_id,
+                            )
+                        ),
+                        "relationship_type": (
+                            relationship_type
+                        ),
+                        "source_entity": (
+                            legal_case
+                        ),
+                        "target_entity": (
+                            case_identifier
+                        ),
+                        "documents": set(),
+                        "sha256_values": set(),
+                        "locations": set(),
+                        "evidence": [],
+                    }
+
+                relationship = relationships[
+                    relationship_key
+                ]
+
+                relative_path = context.get(
+                    "relative_path"
+                )
+
+                if isinstance(
+                    relative_path,
+                    str,
+                ):
+                    relationship[
+                        "documents"
+                    ].add(
+                        relative_path
+                    )
+
+                sha256 = context.get(
+                    "sha256"
+                )
+
+                if isinstance(
+                    sha256,
+                    str,
+                ):
+                    relationship[
+                        "sha256_values"
+                    ].add(
+                        sha256
+                    )
+
+                relationship[
+                    "locations"
+                ].add(
+                    (
+                        relative_path,
+                        context.get(
+                            "location_label"
+                        ),
+                    )
+                )
+
+                relationship[
+                    "evidence"
+                ].append(
+                    {
+                        "relative_path": (
+                            relative_path
+                        ),
+                        "file_type": (
+                            context.get(
+                                "file_type"
+                            )
+                        ),
+                        "sha256": (
+                            sha256
+                        ),
+                        "location_type": (
+                            context.get(
+                                "location_type"
+                            )
+                        ),
+                        "location_label": (
+                            context.get(
+                                "location_label"
+                            )
+                        ),
+                        "sentence_number": (
+                            context.get(
+                                "sentence_number"
+                            )
+                        ),
+                        "sentence_text": (
+                            context.get(
+                                "sentence_text"
+                            )
+                        ),
+                    }
+                )
+
+    return relationships
+
+
 def normalize_evidence_text(
     text: str,
 ) -> str:
@@ -415,7 +756,7 @@ def build_evidence_fingerprint(
 def build_relationship_store(
     entity_store: dict[str, object],
 ) -> dict[str, object]:
-    """Build sentence-level entity associations with duplicate-aware evidence."""
+    """Build evidence-backed generic and typed relationships."""
 
     (
         entity_type_policies,
@@ -592,6 +933,16 @@ def build_relationship_store(
                 }
             )
 
+    typed_relationships = (
+        build_case_identifier_relationships(
+            entity_store
+        )
+    )
+
+    relationships.update(
+        typed_relationships
+    )
+
     final_relationships = []
 
     relationship_type_counts = Counter()
@@ -613,7 +964,7 @@ def build_relationship_store(
             "entity_type"
         ]
 
-        type_pair = " â†” ".join(
+        type_pair = " ↔ ".join(
             sorted(
                 [
                     source_type,
@@ -789,7 +1140,9 @@ def build_relationship_store(
                     ]
                 ),
                 "relationship_type": (
-                    "CO_OCCURS_WITH"
+                    relationship[
+                        "relationship_type"
+                    ]
                 ),
                 "source_entity": (
                     relationship[
@@ -854,17 +1207,31 @@ def build_relationship_store(
             -relationship[
                 "sentence_count"
             ],
-            relationship[
-                "source_entity"
-            ][
-                "canonical_value"
-            ].casefold(),
-            relationship[
-                "target_entity"
-            ][
-                "canonical_value"
-            ].casefold(),
+            str(
+                relationship[
+                    "source_entity"
+                ].get(
+                    "canonical_value",
+                    "",
+                )
+            ).casefold(),
+            str(
+                relationship[
+                    "target_entity"
+                ].get(
+                    "canonical_value",
+                    "",
+                )
+            ).casefold(),
         )
+    )
+
+    typed_relationship_count = sum(
+        1
+        for relationship in final_relationships
+        if relationship[
+            "relationship_type"
+        ] != "CO_OCCURS_WITH"
     )
 
     return {
@@ -901,6 +1268,9 @@ def build_relationship_store(
             len(
                 final_relationships
             )
+        ),
+        "typed_relationship_count": (
+            typed_relationship_count
         ),
         "raw_evidence_count": (
             total_raw_evidence
@@ -999,6 +1369,13 @@ def print_summary(
     )
 
     print(
+        "Typed relationships:",
+        store[
+            "typed_relationship_count"
+        ],
+    )
+
+    print(
         "Raw evidence occurrences:",
         store[
             "raw_evidence_count"
@@ -1018,6 +1395,24 @@ def print_summary(
             "duplicate_evidence_count"
         ],
     )
+
+    if store[
+        "unclassified_entity_types"
+    ]:
+        print(
+            "\nUnclassified entity types:"
+        )
+
+        for entity_type, summary in (
+            store[
+                "unclassified_entity_types"
+            ].items()
+        ):
+            print(
+                f"  {entity_type}: "
+                f"{summary['entity_count']} entities, "
+                f"{summary['occurrence_count']} occurrences"
+            )
 
     print(
         "\nRelationship type pairs:"
