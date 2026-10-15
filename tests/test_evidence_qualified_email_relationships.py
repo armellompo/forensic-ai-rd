@@ -235,6 +235,104 @@ class TestEvidenceQualifiedEmailRelationships(
             0,
         )
 
+    def test_contact_email_address_for_person_forms_relationship(
+        self,
+    ):
+        store = self.build_store(
+            (
+                "It also provides a contact email address for "
+                "John Smith -- john@example.com."
+            )
+        )
 
+        result = build_relationship_store(
+            store
+        )
+
+        relationships = (
+            self.get_has_email_relationships(
+                result
+            )
+        )
+
+        self.assertEqual(
+            len(relationships),
+            1,
+        )
+
+    def test_contact_person_with_phone_or_email_forms_relationship(
+        self,
+    ):
+        store = self.build_store(
+            (
+                "For more information, contact John Smith at: "
+                "602.463.5544 or john@example.com."
+            )
+        )
+
+        result = build_relationship_store(
+            store
+        )
+
+        relationships = (
+            self.get_has_email_relationships(
+                result
+            )
+        )
+
+        self.assertEqual(
+            len(relationships),
+            1,
+        )
+
+    def test_person_can_be_reached_by_phone_or_email_forms_relationship(
+        self,
+    ):
+        store = self.build_store(
+            (
+                "John Smith can be reached at "
+                "602-463-5544 or john@example.com."
+            )
+        )
+
+        result = build_relationship_store(
+            store
+        )
+
+        relationships = (
+            self.get_has_email_relationships(
+                result
+            )
+        )
+
+        self.assertEqual(
+            len(relationships),
+            1,
+        )
+
+    def test_corresponding_author_email_forms_relationship(
+        self,
+    ):
+        store = self.build_store(
+            (
+                "Corresponding author: John Smith "
+                "(john@example.com)."
+            )
+        )
+
+        result = build_relationship_store(
+            store
+        )
+
+        relationships = (
+            self.get_has_email_relationships(
+                result
+            )
+        )
+
+        self.assertEqual(
+            len(relationships),
+            1,
+        )
 if __name__ == "__main__":
     unittest.main()

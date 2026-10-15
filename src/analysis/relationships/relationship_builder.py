@@ -669,7 +669,15 @@ def match_person_email_association(
         email_value
     )
 
+    phone_before_email = (
+        r"(?:"
+        r"[()+\d.\-\s]+"
+        r"(?:or|and)\s+"
+        r")?"
+    )
+
     patterns = [
+        # John Smith's email is john@example.com
         (
             rf"{person_pattern}"
             rf"(?:'s|’s)\s+"
@@ -678,25 +686,62 @@ def match_person_email_association(
             rf"\s*(?:is|:|=)\s*"
             rf"{email_pattern}"
         ),
+
+        # Contact John Smith at john@example.com
+        #
+        # Also:
+        # Contact John Smith at:
+        # 602.463.5544 or john@example.com
         (
             rf"(?:contact|email)\s+"
             rf"{person_pattern}"
-            rf"\s+(?:at|via)\s+"
+            rf"\s+(?:at|via)"
+            rf"\s*:?\s*"
+            rf"{phone_before_email}"
             rf"{email_pattern}"
         ),
+
+        # John Smith can be reached at john@example.com
+        #
+        # Also:
+        # John Smith can be reached at
+        # 602-463-5544 or john@example.com
         (
             rf"{person_pattern}"
             rf"\s+can\s+be\s+reached"
-            rf"\s+(?:at|via)\s+"
+            rf"\s+(?:at|via)"
+            rf"\s*:?\s*"
+            rf"{phone_before_email}"
             rf"{email_pattern}"
         ),
+
+        # Email address for John Smith: john@example.com
+        #
+        # Also:
+        # Contact email address for John Smith --
+        # john@example.com
         (
+            rf"(?:contact\s+)?"
             rf"(?:email|e-mail)"
             rf"(?:\s+address)?"
             rf"\s+(?:for|of)\s+"
             rf"{person_pattern}"
-            rf"\s*(?:is|:|=)\s*"
+            rf"\s*"
+            rf"(?:is|:|=|--|[-–—])"
+            rf"\s*"
             rf"{email_pattern}"
+        ),
+
+        # Corresponding author:
+        # John Smith (john@example.com)
+        (
+            rf"corresponding\s+author"
+            rf"\s*:\s*"
+            rf"{person_pattern}"
+            rf"\s*"
+            rf"\(\s*"
+            rf"{email_pattern}"
+            rf"\s*\)"
         ),
     ]
 
