@@ -826,7 +826,7 @@ def main() -> None:
     answer, results = (
         answer_forensic_question(
             question=arguments.question,
-            result_limit=arguments.limit,
+            maximum_results=arguments.limit,
         )
     )
 
