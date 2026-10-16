@@ -1,7 +1,61 @@
-"""Identify evidence-supported person alias candidates."""
+"""Identify and persist evidence-supported person alias candidates."""
+
+import argparse
+import json
 import re
-from collections import defaultdict
+import unicodedata
+from collections import Counter, defaultdict
 from itertools import combinations
+from pathlib import Path
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+DEFAULT_RELATIONSHIP_STORE = (
+    PROJECT_ROOT
+    / "outputs"
+    / "relationship_store.json"
+)
+
+DEFAULT_ALIAS_STORE = (
+    PROJECT_ROOT
+    / "outputs"
+    / "person_alias_candidates.json"
+)
+
+
+NON_DECOMPOSING_LETTERS = str.maketrans(
+    {
+        "ø": "o",
+        "ł": "l",
+        "đ": "d",
+        "ð": "d",
+        "æ": "ae",
+        "œ": "oe",
+        "ı": "i",
+    }
+)
+
+
+def strip_accents(
+    text: str,
+) -> str:
+    """Remove accents so José and Jose compare as equal."""
+
+    text = text.translate(
+        NON_DECOMPOSING_LETTERS
+    )
+
+    return "".join(
+        character
+        for character in unicodedata.normalize(
+            "NFKD",
+            text,
+        )
+        if not unicodedata.combining(
+            character
+        )
+    )
 
 
 def normalize_person_name(
@@ -9,9 +63,11 @@ def normalize_person_name(
 ) -> str:
     """Normalize a person name for conservative comparison."""
 
-    name = str(
-        name or ""
-    ).casefold()
+    name = strip_accents(
+        str(
+            name or ""
+        ).casefold()
+    )
 
     name = re.sub(
         r"[^a-z0-9\s'-]",
@@ -209,9 +265,9 @@ def build_person_alias_candidates(
             }
         )
 
-    candidates = []
-
-    seen_pairs = set()
+    # One entry per person pair, accumulated across EVERY shared email,
+    # so evidence from a second shared email is never dropped.
+    pairs = {}
 
     for normalized_email, records in (
         email_groups.items()
@@ -328,62 +384,61 @@ def build_person_alias_candidates(
                 )
             )
 
-            if pair_key in seen_pairs:
-                continue
+            if pair_key not in pairs:
+                pairs[pair_key] = {
+                    "entity_a": entity_a,
+                    "entity_b": entity_b,
+                    "relationship_ids": set(),
+                    "emails": {},
+                }
 
-            seen_pairs.add(
-                pair_key
-            )
+            pair = pairs[pair_key]
 
-            supporting_relationship_ids = sorted(
-                person_a[
-                    "relationship_ids"
-                ]
-                | person_b[
-                    "relationship_ids"
-                ]
+            pair["relationship_ids"].update(
+                person_a["relationship_ids"]
+                | person_b["relationship_ids"]
             )
 
             display_emails = sorted(
-                person_a[
-                    "email_values"
-                ]
-                | person_b[
-                    "email_values"
-                ]
+                person_a["email_values"]
+                | person_b["email_values"]
             )
 
-            if display_emails:
-                shared_email = (
+            # Keyed by normalized email so the same address in a
+            # different case is listed once.
+            pair["emails"].setdefault(
+                normalized_email,
+                (
                     display_emails[0]
-                )
-            else:
-                shared_email = (
-                    normalized_email
-                )
-
-            candidates.append(
-                {
-                    "entity_a": (
-                        entity_a
-                    ),
-                    "entity_b": (
-                        entity_b
-                    ),
-                    "evidence_type": (
-                        "SHARED_EMAIL"
-                    ),
-                    "shared_email": (
-                        shared_email
-                    ),
-                    "supporting_relationship_ids": (
-                        supporting_relationship_ids
-                    ),
-                    "status": (
-                        "ALIAS_CANDIDATE"
-                    ),
-                }
+                    if display_emails
+                    else normalized_email
+                ),
             )
+
+    candidates = []
+
+    for pair in pairs.values():
+        shared_emails = sorted(
+            pair["emails"].values(),
+            key=lambda value: (
+                value.casefold(),
+                value,
+            ),
+        )
+
+        candidates.append(
+            {
+                "entity_a": pair["entity_a"],
+                "entity_b": pair["entity_b"],
+                "evidence_type": "SHARED_EMAIL",
+                "shared_email": shared_emails[0],
+                "shared_emails": shared_emails,
+                "supporting_relationship_ids": sorted(
+                    pair["relationship_ids"]
+                ),
+                "status": "ALIAS_CANDIDATE",
+            }
+        )
 
     candidates.sort(
         key=lambda candidate: (
@@ -412,3 +467,272 @@ def build_person_alias_candidates(
     )
 
     return candidates
+
+
+def build_person_alias_store(
+    relationship_store: dict[str, object],
+) -> dict[str, object]:
+    """Build the persistent person alias candidate store."""
+
+    candidates = build_person_alias_candidates(
+        relationship_store
+    )
+
+    evidence_type_counts = Counter()
+
+    for candidate in candidates:
+        evidence_type = candidate.get(
+            "evidence_type"
+        )
+
+        if evidence_type:
+            evidence_type_counts[
+                evidence_type
+            ] += 1
+
+    relationships = relationship_store.get(
+        "relationships",
+        [],
+    )
+
+    if not isinstance(
+        relationships,
+        list,
+    ):
+        relationships = []
+
+    source_relationship_count = (
+        relationship_store.get(
+            "relationship_count"
+        )
+    )
+
+    if not isinstance(
+        source_relationship_count,
+        int,
+    ):
+        source_relationship_count = len(
+            relationships
+        )
+
+    return {
+        "source_relationship_count": (
+            source_relationship_count
+        ),
+        "candidate_count": (
+            len(
+                candidates
+            )
+        ),
+        "evidence_type_counts": dict(
+            sorted(
+                evidence_type_counts.items()
+            )
+        ),
+        "candidates": (
+            candidates
+        ),
+    }
+
+
+def load_relationship_store(
+    path: Path,
+) -> dict[str, object]:
+    """Load the relationship store."""
+
+    return json.loads(
+        path.read_text(
+            encoding="utf-8"
+        )
+    )
+
+
+def save_person_alias_store(
+    alias_store: dict[str, object],
+    path: Path,
+) -> None:
+    """Save the person alias candidate store."""
+
+    path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    path.write_text(
+        json.dumps(
+            alias_store,
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
+def print_summary(
+    alias_store: dict[str, object],
+) -> None:
+    """Print alias candidate statistics."""
+
+    print(
+        "\nPERSON ALIAS STORE SUMMARY"
+    )
+
+    print(
+        "=" * 80
+    )
+
+    print(
+        "Source relationships:",
+        alias_store[
+            "source_relationship_count"
+        ],
+    )
+
+    print(
+        "Alias candidates:",
+        alias_store[
+            "candidate_count"
+        ],
+    )
+
+    print(
+        "\nEvidence types:"
+    )
+
+    evidence_type_counts = alias_store.get(
+        "evidence_type_counts",
+        {},
+    )
+
+    if not evidence_type_counts:
+        print(
+            "  None"
+        )
+
+    for evidence_type, count in (
+        evidence_type_counts.items()
+    ):
+        print(
+            f"  {evidence_type}: {count}"
+        )
+
+    candidates = alias_store.get(
+        "candidates",
+        [],
+    )
+
+    if candidates:
+        print(
+            "\nCandidates:"
+        )
+
+        for candidate in candidates:
+            entity_a = candidate.get(
+                "entity_a",
+                {},
+            )
+
+            entity_b = candidate.get(
+                "entity_b",
+                {},
+            )
+
+            print(
+                "  "
+                f"{entity_a.get('canonical_value')} "
+                "↔ "
+                f"{entity_b.get('canonical_value')}"
+            )
+
+            print(
+                "    Evidence:",
+                candidate.get(
+                    "evidence_type"
+                ),
+            )
+
+            print(
+                "    Shared email:",
+                candidate.get(
+                    "shared_email"
+                ),
+            )
+
+            print(
+                "    Status:",
+                candidate.get(
+                    "status"
+                ),
+            )
+
+
+def parse_arguments() -> argparse.Namespace:
+    """Parse command-line arguments."""
+
+    parser = argparse.ArgumentParser(
+        description=(
+            "Build evidence-supported "
+            "person alias candidates."
+        )
+    )
+
+    parser.add_argument(
+        "--relationship-store",
+        type=Path,
+        default=(
+            DEFAULT_RELATIONSHIP_STORE
+        ),
+    )
+
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=(
+            DEFAULT_ALIAS_STORE
+        ),
+    )
+
+    return parser.parse_args()
+
+
+def main() -> None:
+    """Build and save the person alias candidate store."""
+
+    args = parse_arguments()
+
+    print(
+        "Loading relationship store..."
+    )
+
+    relationship_store = (
+        load_relationship_store(
+            args.relationship_store
+        )
+    )
+
+    print(
+        "Building person alias candidates..."
+    )
+
+    alias_store = (
+        build_person_alias_store(
+            relationship_store
+        )
+    )
+
+    save_person_alias_store(
+        alias_store,
+        args.output,
+    )
+
+    print_summary(
+        alias_store
+    )
+
+    print(
+        f"\nOutput: {args.output}"
+    )
+
+
+if __name__ == "__main__":
+    main()
