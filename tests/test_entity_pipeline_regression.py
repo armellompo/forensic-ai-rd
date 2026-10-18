@@ -13,6 +13,7 @@ from src.analysis.entities.entity_relationship_filter import (
 
 # The counts below were recorded on this corpus size. Adding documents
 # legitimately changes them; see assert_baseline_corpus.
+# They include the 9 entity occurrences found in PDF annotation comments.
 BASELINE_DOCUMENT_COUNT = 104
 
 EXPECTED_RULE_COUNTS = {
@@ -39,7 +40,7 @@ EXPECTED_RULE_COUNTS = {
     "LEGAL_PROCEEDING_PATTERN": 50,
     "LEGAL_STANDARD_CONTEXT": 4,
     "RAY_PERSON_CORRECTION": 3,
-    "UNCHANGED": 18131,
+    "UNCHANGED": 18140,
     "ZETX_COMPANY": 54,
     "ZETX_TRAX_SOFTWARE": 3,
 }
@@ -101,42 +102,42 @@ class TestEntityPipelineRegression(
             summary[
                 "source_entity_count"
             ],
-            4599,
+            4600,
         )
 
         self.assertEqual(
             summary[
                 "output_entity_count"
             ],
-            4569,
+            4570,
         )
 
         self.assertEqual(
             summary[
                 "source_occurrence_count"
             ],
-            19318,
+            19327,
         )
 
         self.assertEqual(
             summary[
                 "output_occurrence_count"
             ],
-            19318,
+            19327,
         )
 
         self.assertEqual(
             summary[
                 "source_relationship_safe_count"
             ],
-            17858,
+            17867,
         )
 
         self.assertEqual(
             summary[
                 "output_relationship_safe_count"
             ],
-            17858,
+            17867,
         )
 
         self.assertEqual(
@@ -315,7 +316,7 @@ class TestEntityPipelineRegression(
 
         self.assertEqual(
             occurrence_count,
-            19318,
+            19327,
         )
 
         self.assertEqual(
@@ -343,28 +344,28 @@ class TestEntityPipelineRegression(
             summary[
                 "source_occurrence_count"
             ],
-            19318,
+            19327,
         )
 
         self.assertEqual(
             summary[
                 "output_occurrence_count"
             ],
-            19318,
+            19327,
         )
 
         self.assertEqual(
             summary[
                 "source_relationship_safe_count"
             ],
-            17858,
+            17867,
         )
 
         self.assertEqual(
             summary[
                 "output_relationship_safe_count"
             ],
-            17273,
+            17282,
         )
 
         self.assertEqual(
