@@ -7,6 +7,7 @@ duplicate detection. Source files are only opened for reading.
 import argparse
 import hashlib
 import json
+import math
 import re
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -291,6 +292,10 @@ def convert_gps_coordinate(
         + seconds / 3600
     )
 
+    # Some cameras write 0/0 when they had no fix, which reads as NaN.
+    if not math.isfinite(decimal):
+        return None
+
     if clean_exif_text(reference) in {"S", "W"}:
         decimal = -decimal
 
@@ -330,9 +335,13 @@ def extract_gps(
             if gps_ifd.get(GPS_ALTITUDE_REF) in {1, b"\x01"}:
                 altitude = -altitude
 
-            altitude = round(
-                altitude,
-                3,
+            altitude = (
+                round(
+                    altitude,
+                    3,
+                )
+                if math.isfinite(altitude)
+                else None
             )
 
         except (TypeError, ValueError, ZeroDivisionError):
@@ -622,6 +631,59 @@ def build_output_path(
     )
 
 
+# Fields added by later stages, such as the Stage 2 descriptions.
+LATER_STAGE_FIELDS = (
+    "visual_description",
+    "blocks",
+)
+
+
+def carry_over_later_stages(
+    record: dict[str, object],
+    output_directory: Path,
+) -> dict[str, object]:
+    """Keep descriptions from the existing record if the photo is unchanged.
+
+    Rewriting a record from scratch would otherwise erase work such as
+    model descriptions, which take about a minute per photo.
+    """
+
+    existing_path = build_output_path(
+        record=record,
+        output_directory=output_directory,
+    )
+
+    if not existing_path.is_file():
+        return record
+
+    try:
+        existing = json.loads(
+            existing_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+    except (OSError, json.JSONDecodeError):
+        return record
+
+    if (
+        not isinstance(existing, dict)
+        or existing.get("sha256") != record["sha256"]
+        or "visual_description" not in existing
+    ):
+        return record
+
+    carried = dict(
+        record
+    )
+
+    for field in LATER_STAGE_FIELDS:
+        if field in existing:
+            carried[field] = existing[field]
+
+    return carried
+
+
 def save_photo_record(
     record: dict[str, object],
     output_directory: Path = DEFAULT_OUTPUT_DIRECTORY,
@@ -689,6 +751,11 @@ def process_photo_directory(
             record = extract_photo_record(
                 file_path=file_path,
                 source_root=source_root,
+            )
+
+            record = carry_over_later_stages(
+                record,
+                output_directory,
             )
 
             output_path = save_photo_record(

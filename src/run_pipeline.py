@@ -241,6 +241,14 @@ STAGES = (
         inputs=("outputs/source_images",),
         outputs=("outputs/source_images",),
     ),
+    Stage(
+        name="photo_index",
+        group="photos",
+        module="src.search.photo_search",
+        arguments=("--build",),
+        inputs=("outputs/source_images",),
+        outputs=("outputs/search/photo_semantic",),
+    ),
 )
 
 OPTIONAL_GROUPS = {

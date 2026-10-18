@@ -8,10 +8,12 @@ from pathlib import Path
 from unittest import mock
 
 from PIL import Image, ImageDraw
+from PIL.TiffImagePlugin import IFDRational
 
 from src.ingestion.images import photo_reader
 from src.ingestion.images.photo_reader import (
     classify_software,
+    convert_gps_coordinate,
     extract_photo_record,
     find_duplicate_groups,
     find_image_files,
@@ -373,6 +375,36 @@ class TestPhotoReader(
             gps["altitude_meters"],
             58.5,
             places=3,
+        )
+
+    def test_empty_gps_values_mean_no_gps(
+        self,
+    ):
+        # Some cameras write 0/0 rationals, which read as NaN.
+        self.assertIsNone(
+            convert_gps_coordinate(
+                (float("nan"), 0.0, 0.0),
+                "N",
+            )
+        )
+
+        empty = IFDRational(0, 0)
+
+        file_path = self.save_image(
+            "photo.jpg",
+            self.build_pattern_image(1),
+            exif=self.build_exif(
+                gps={
+                    1: "N",
+                    2: (empty, empty, empty),
+                    3: "W",
+                    4: (empty, empty, empty),
+                },
+            ),
+        )
+
+        self.assertIsNone(
+            self.extract(file_path)["exif"]["gps"]
         )
 
     def test_photo_without_gps_has_no_gps(
@@ -895,6 +927,123 @@ class TestPhotoReader(
         self.assertEqual(
             failed[0]["relative_path"],
             "broken.jpg",
+        )
+
+    def add_description(
+        self,
+        record_path,
+    ):
+        record = json.loads(
+            record_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+        record["visual_description"] = {
+            "description": "A dog on a bed.",
+        }
+        record["blocks"] = [
+            {
+                "block_number": 1,
+                "normalized_text": "A dog on a bed.",
+                "model_generated": True,
+            },
+        ]
+
+        record_path.write_text(
+            json.dumps(record),
+            encoding="utf-8",
+        )
+
+    def test_rerun_keeps_descriptions_of_unchanged_photos(
+        self,
+    ):
+        self.save_image(
+            "photo.jpg",
+            self.build_pattern_image(1),
+        )
+
+        output_directory = Path(
+            self.temporary_directory.name
+        ) / "source_images"
+
+        process_photo_directory(
+            source_root=self.source_root,
+            output_directory=output_directory,
+        )
+
+        record_path = output_directory / "photo.jpg.json"
+
+        self.add_description(
+            record_path
+        )
+
+        process_photo_directory(
+            source_root=self.source_root,
+            output_directory=output_directory,
+        )
+
+        record = json.loads(
+            record_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+        self.assertEqual(
+            record["visual_description"]["description"],
+            "A dog on a bed.",
+        )
+        self.assertEqual(
+            len(record["blocks"]),
+            1,
+        )
+
+    def test_rerun_drops_descriptions_when_the_photo_changed(
+        self,
+    ):
+        file_path = self.save_image(
+            "photo.jpg",
+            self.build_pattern_image(1),
+        )
+
+        output_directory = Path(
+            self.temporary_directory.name
+        ) / "source_images"
+
+        process_photo_directory(
+            source_root=self.source_root,
+            output_directory=output_directory,
+        )
+
+        record_path = output_directory / "photo.jpg.json"
+
+        self.add_description(
+            record_path
+        )
+
+        self.build_pattern_image(2).save(
+            file_path,
+            "JPEG",
+        )
+
+        process_photo_directory(
+            source_root=self.source_root,
+            output_directory=output_directory,
+        )
+
+        record = json.loads(
+            record_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+        self.assertNotIn(
+            "visual_description",
+            record,
+        )
+        self.assertEqual(
+            record["blocks"],
+            [],
         )
 
     def test_saved_records_do_not_collide_across_extensions(
