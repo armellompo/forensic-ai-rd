@@ -234,15 +234,19 @@ class TestRunStages(
             self.temporary_directory.name
         ) / "pipeline_runs"
 
-        patcher = mock.patch.object(
-            run_pipeline,
-            "get_git_commit",
-            return_value="abc1234",
-        )
-        patcher.start()
-        self.addCleanup(
-            patcher.stop
-        )
+        for name, value in (
+            ("get_git_commit", "abc1234"),
+            ("has_uncommitted_changes", False),
+        ):
+            patcher = mock.patch.object(
+                run_pipeline,
+                name,
+                return_value=value,
+            )
+            patcher.start()
+            self.addCleanup(
+                patcher.stop
+            )
 
     def tearDown(
         self,
@@ -378,6 +382,72 @@ class TestRunStages(
         self.assertEqual(
             saved["stages"][0]["exit_code"],
             0,
+        )
+
+    def test_stages_run_offline_by_default(
+        self,
+    ):
+        log, run = self.run_with(
+            select_stages(
+                only=["semantic_index"],
+            ),
+            lambda command, **options: completed(command),
+        )
+
+        environment = run.call_args_list[0].kwargs["env"]
+
+        self.assertEqual(
+            environment["HF_HUB_OFFLINE"],
+            "1",
+        )
+        self.assertEqual(
+            environment["TRANSFORMERS_OFFLINE"],
+            "1",
+        )
+        self.assertTrue(
+            log["offline"]
+        )
+
+    def test_allow_online_does_not_force_offline(
+        self,
+    ):
+        with mock.patch.object(
+            run_pipeline.subprocess,
+            "run",
+            side_effect=lambda command, **options: completed(command),
+        ) as run:
+            log = run_stages(
+                select_stages(
+                    only=["semantic_index"],
+                ),
+                log_directory=self.log_directory,
+                allow_online=True,
+            )
+
+        self.assertIsNone(
+            run.call_args_list[0].kwargs["env"]
+        )
+        self.assertFalse(
+            log["offline"]
+        )
+
+    def test_log_records_uncommitted_changes(
+        self,
+    ):
+        with mock.patch.object(
+            run_pipeline,
+            "has_uncommitted_changes",
+            return_value=True,
+        ):
+            log, run = self.run_with(
+                select_stages(
+                    only=["semantic_index"],
+                ),
+                lambda command, **options: completed(command),
+            )
+
+        self.assertTrue(
+            log["uncommitted_changes"]
         )
 
     def test_dry_run_runs_nothing_and_saves_no_log(

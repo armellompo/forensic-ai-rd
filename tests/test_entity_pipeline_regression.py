@@ -11,32 +11,36 @@ from src.analysis.entities.entity_relationship_filter import (
 )
 
 
+# The counts below were recorded on this corpus size. Adding documents
+# legitimately changes them; see assert_baseline_corpus.
+BASELINE_DOCUMENT_COUNT = 104
+
 EXPECTED_RULE_COUNTS = {
-    "CONFLICT_2010_DATE": 41,
-    "CONFLICT_ARIZONA_LOCATION": 57,
-    "CONFLICT_COLORADO_LOCATION": 44,
+    "CONFLICT_2010_DATE": 43,
+    "CONFLICT_ARIZONA_LOCATION": 63,
+    "CONFLICT_COLORADO_LOCATION": 45,
     "CONFLICT_DECOSTE_PERSON": 82,
     "CONFLICT_FORT_COLLINS_LOCATION": 28,
     "CONFLICT_HASTINGS_PERSON": 27,
     "CONFLICT_IPHONE_DEVICE": 91,
     "CONFLICT_LAWS_REPORTING_ORG": 299,
     "CONFLICT_LTE_TECHNOLOGY": 27,
-    "CONFLICT_PHOENIX_LOCATION": 41,
+    "CONFLICT_PHOENIX_LOCATION": 43,
     "CONFLICT_REID_PERSON": 58,
     "CONFLICT_RINTALA_PERSON": 24,
     "CONFLICT_WIFI_TECHNOLOGY": 121,
     "GILBERT_CONTEXT_LOCATION": 2,
     "GILBERT_CONTEXT_POLICE": 2,
     "GILBERT_PD_ALIAS": 9,
-    "LEGAL_CASE_IDENTIFIER_PATTERN": 1,
+    "LEGAL_CASE_IDENTIFIER_PATTERN": 2,
     "LEGAL_CASE_METADATA_REPAIR": 10,
     "LEGAL_CASE_NAMED_CASE_PATTERN": 4,
-    "LEGAL_CASE_VERSUS_PATTERN": 85,
+    "LEGAL_CASE_VERSUS_PATTERN": 93,
     "LEGAL_PROCEEDING_PATTERN": 50,
     "LEGAL_STANDARD_CONTEXT": 4,
     "RAY_PERSON_CORRECTION": 3,
-    "UNCHANGED": 17422,
-    "ZETX_COMPANY": 51,
+    "UNCHANGED": 18131,
+    "ZETX_COMPANY": 54,
     "ZETX_TRAX_SOFTWARE": 3,
 }
 
@@ -53,6 +57,10 @@ class TestEntityPipelineRegression(
             DEFAULT_INPUT_STORE
         )
 
+        cls.document_count = source_store.get(
+            "document_count"
+        )
+
         cls.disambiguated_store = (
             build_disambiguated_store(
                 source_store
@@ -65,9 +73,24 @@ class TestEntityPipelineRegression(
             )
         )
 
+    def assert_baseline_corpus(
+        self,
+    ):
+        if self.document_count != BASELINE_DOCUMENT_COUNT:
+            self.fail(
+                "Baseline was recorded on "
+                f"{BASELINE_DOCUMENT_COUNT} documents, but the entity "
+                f"store now has {self.document_count}. If documents were "
+                "added on purpose: rerun the pipeline, check that the "
+                "changed counts are explained by the new documents, then "
+                "update the numbers in this file."
+            )
+
     def test_disambiguation_baseline(
         self,
     ):
+        self.assert_baseline_corpus()
+
         summary = (
             self.disambiguated_store[
                 "disambiguation_summary"
@@ -78,63 +101,63 @@ class TestEntityPipelineRegression(
             summary[
                 "source_entity_count"
             ],
-            4410,
+            4599,
         )
 
         self.assertEqual(
             summary[
                 "output_entity_count"
             ],
-            4381,
+            4569,
         )
 
         self.assertEqual(
             summary[
                 "source_occurrence_count"
             ],
-            18586,
+            19318,
         )
 
         self.assertEqual(
             summary[
                 "output_occurrence_count"
             ],
-            18586,
+            19318,
         )
 
         self.assertEqual(
             summary[
                 "source_relationship_safe_count"
             ],
-            17126,
+            17858,
         )
 
         self.assertEqual(
             summary[
                 "output_relationship_safe_count"
             ],
-            17126,
+            17858,
         )
 
         self.assertEqual(
             summary[
                 "changed_occurrence_count"
             ],
-            333,
+            349,
         )
 
         self.assertEqual(
             summary[
                 "changed_type_count"
             ],
-            241,
+            257,
         )
 
         self.assertEqual(
             summary[
                 "changed_canonical_count"
             ],
-            151,
+            154,
         )
 
         self.assertTrue(
@@ -146,6 +169,8 @@ class TestEntityPipelineRegression(
     def test_rule_counts(
         self,
     ):
+        self.assert_baseline_corpus()
+
         summary = (
             self.disambiguated_store[
                 "disambiguation_summary"
@@ -163,7 +188,7 @@ class TestEntityPipelineRegression(
             summary[
                 "deterministic_rule_match_count"
             ],
-            1164,
+            1187,
         )
 
         self.assertEqual(
@@ -172,7 +197,7 @@ class TestEntityPipelineRegression(
                     "rule_scope_counts"
                 ].values()
             ),
-            1164,
+            1187,
         )
 
         self.assertEqual(
@@ -181,7 +206,7 @@ class TestEntityPipelineRegression(
                     "rule_kind_counts"
                 ].values()
             ),
-            1164,
+            1187,
         )
 
         self.assertEqual(
@@ -189,14 +214,16 @@ class TestEntityPipelineRegression(
                 "rule_set_counts"
             ],
             {
-                "domain_rules": 1010,
-                "legal_rules": 154,
+                "domain_rules": 1024,
+                "legal_rules": 163,
             },
         )
 
     def test_rule_provenance(
         self,
     ):
+        self.assert_baseline_corpus()
+
         occurrence_count = 0
         deterministic_count = 0
         changed_count = 0
@@ -288,22 +315,24 @@ class TestEntityPipelineRegression(
 
         self.assertEqual(
             occurrence_count,
-            18586,
+            19318,
         )
 
         self.assertEqual(
             deterministic_count,
-            1164,
+            1187,
         )
 
         self.assertEqual(
             changed_count,
-            333,
+            349,
         )
 
     def test_relationship_filter_baseline(
         self,
     ):
+        self.assert_baseline_corpus()
+
         summary = (
             self.relationship_ready_store[
                 "relationship_filter_summary"
@@ -314,28 +343,28 @@ class TestEntityPipelineRegression(
             summary[
                 "source_occurrence_count"
             ],
-            18586,
+            19318,
         )
 
         self.assertEqual(
             summary[
                 "output_occurrence_count"
             ],
-            18586,
+            19318,
         )
 
         self.assertEqual(
             summary[
                 "source_relationship_safe_count"
             ],
-            17126,
+            17858,
         )
 
         self.assertEqual(
             summary[
                 "output_relationship_safe_count"
             ],
-            16541,
+            17273,
         )
 
         self.assertEqual(

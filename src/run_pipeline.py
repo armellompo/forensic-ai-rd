@@ -4,6 +4,10 @@ Each stage runs as its own process from the project folder, so memory
 is released between stages. The run stops at the first failed stage,
 and every run is logged with the code version that produced it.
 
+Stages run offline: model libraries may not contact Hugging Face, so
+only models already on this computer are used. Pass --allow-online
+only to download a model for the first time.
+
 Examples:
     python -m src.run_pipeline --list
     python -m src.run_pipeline
@@ -14,6 +18,7 @@ Examples:
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -33,6 +38,11 @@ RUN_LOG_DIRECTORY = (
 PHOTO_SOURCE_ROOT = "evidence/Photo data"
 
 DISAMBIGUATED_STORE = "outputs/entity_store_disambiguated.json"
+
+OFFLINE_ENVIRONMENT = {
+    "HF_HUB_OFFLINE": "1",
+    "TRANSFORMERS_OFFLINE": "1",
+}
 
 
 @dataclass(frozen=True)
@@ -339,10 +349,51 @@ def get_git_commit(
     return completed.stdout.strip() or None
 
 
+def has_uncommitted_changes(
+    project_root: Path = PROJECT_ROOT,
+) -> bool | None:
+    """Return whether tracked or new files differ from the last commit.
+
+    If they do, the logged commit does not fully describe the code that
+    ran. Ignored folders such as evidence and outputs do not count.
+    """
+
+    try:
+        completed = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+    return bool(
+        completed.stdout.strip()
+    )
+
+
+def build_environment(
+    allow_online: bool,
+) -> dict[str, str] | None:
+    """Return the stage environment, forcing offline mode by default."""
+
+    if allow_online:
+        return None
+
+    return {
+        **os.environ,
+        **OFFLINE_ENVIRONMENT,
+    }
+
+
 def run_stages(
     stages: list[Stage],
     log_directory: Path = RUN_LOG_DIRECTORY,
     dry_run: bool = False,
+    allow_online: bool = False,
 ) -> dict[str, object]:
     """Run stages in order, stop at the first failure, and log the run."""
 
@@ -353,10 +404,16 @@ def run_stages(
     log = {
         "started_at": started_at.isoformat(timespec="seconds"),
         "git_commit": get_git_commit(),
+        "uncommitted_changes": has_uncommitted_changes(),
+        "offline": not allow_online,
         "python": sys.executable,
         "status": "dry_run" if dry_run else "success",
         "stages": [],
     }
+
+    environment = build_environment(
+        allow_online
+    )
 
     failed = False
 
@@ -397,6 +454,7 @@ def run_stages(
         completed = subprocess.run(
             command,
             cwd=PROJECT_ROOT,
+            env=environment,
         )
 
         seconds = round(
@@ -481,6 +539,13 @@ def print_run_summary(
 
     print()
     print(f"Status: {log['status']}")
+    print(f"Commit: {log['git_commit']}")
+
+    if log["uncommitted_changes"]:
+        print(
+            "Warning: code had uncommitted changes, so this commit "
+            "does not fully describe the code that ran."
+        )
 
     if "log_path" in log:
         print(f"Log:    {log['log_path']}")
@@ -510,6 +575,15 @@ def main() -> None:
         "--with-photos",
         action="store_true",
         help="Also run the photo stages (needs the vision server).",
+    )
+
+    parser.add_argument(
+        "--allow-online",
+        action="store_true",
+        help=(
+            "Let model libraries contact Hugging Face, "
+            "e.g. to download a model the first time."
+        ),
     )
 
     parser.add_argument(
@@ -563,6 +637,7 @@ def main() -> None:
     log = run_stages(
         stages,
         dry_run=arguments.dry_run,
+        allow_online=arguments.allow_online,
     )
 
     print_run_summary(
