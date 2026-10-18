@@ -426,6 +426,130 @@ def save_docx_record(
     return output_path
 
 
+DOCX_SUMMARY_FILE_NAME = "docx_ingestion_summary.json"
+
+
+def find_docx_files(
+    source_root: Path,
+) -> list[Path]:
+    """Find every DOCX file under the source root.
+
+    Word's temporary "~$" lock files are skipped; they are not documents.
+    """
+
+    return sorted(
+        (
+            file_path
+            for file_path in source_root.rglob("*")
+            if (
+                file_path.is_file()
+                and file_path.suffix.lower() == ".docx"
+                and not file_path.name.startswith("~$")
+            )
+        ),
+        key=lambda file_path: str(
+            file_path.relative_to(
+                source_root
+            )
+        ).lower(),
+    )
+
+
+def process_docx_directory(
+    source_root: Path = DEFAULT_SOURCE_ROOT,
+    output_directory: Path = DEFAULT_OUTPUT_DIRECTORY,
+) -> dict[str, object]:
+    """Extract and save records for every DOCX under a folder."""
+
+    if not source_root.is_dir():
+        raise FileNotFoundError(
+            f"Evidence source directory not found: {source_root}"
+        )
+
+    docx_files = find_docx_files(
+        source_root
+    )
+
+    results = []
+    successful_files = 0
+
+    for index, file_path in enumerate(
+        docx_files,
+        start=1,
+    ):
+        relative_path = get_relative_path(
+            file_path=file_path,
+            source_root=source_root,
+        )
+
+        print(
+            f"[{index}/{len(docx_files)}] {relative_path}"
+        )
+
+        try:
+            record = extract_docx_record(
+                file_path=file_path,
+                source_root=source_root,
+            )
+
+            output_path = save_docx_record(
+                record=record,
+                output_directory=output_directory,
+            )
+
+        except Exception as error:
+            results.append(
+                {
+                    "relative_path": relative_path,
+                    "status": "failed",
+                    "error": str(error),
+                }
+            )
+
+            print(
+                f"  FAILED: {error}"
+            )
+
+            continue
+
+        successful_files += 1
+
+        results.append(
+            {
+                "relative_path": relative_path,
+                "sha256": record["sha256"],
+                "status": "success",
+                "content_block_count": record["content_block_count"],
+                "output_path": str(output_path),
+            }
+        )
+
+    summary = {
+        "source_root": str(source_root),
+        "output_directory": str(output_directory),
+        "files_selected": len(docx_files),
+        "successful_files": successful_files,
+        "failed_files": len(docx_files) - successful_files,
+        "results": results,
+    }
+
+    output_directory.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    (output_directory / DOCX_SUMMARY_FILE_NAME).write_text(
+        json.dumps(
+            summary,
+            indent=2,
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    return summary
+
+
 def main() -> None:
     """Run DOCX extraction from the command line."""
 
@@ -439,8 +563,12 @@ def main() -> None:
     parser.add_argument(
         "docx_path",
         type=Path,
+        nargs="?",
+        default=None,
         help=(
-            "Path to the DOCX file."
+            "Path to the DOCX file. "
+            "Omit to process every DOCX "
+            "under the source root."
         ),
     )
 
@@ -467,6 +595,20 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+
+    if args.docx_path is None:
+        summary = process_docx_directory(
+            source_root=args.source_root,
+            output_directory=args.output_directory,
+        )
+
+        print(
+            f"DOCX files: {summary['files_selected']}, "
+            f"successful: {summary['successful_files']}, "
+            f"failed: {summary['failed_files']}"
+        )
+
+        return
 
     record = extract_docx_record(
         file_path=args.docx_path,
