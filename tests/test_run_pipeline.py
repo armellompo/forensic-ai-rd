@@ -94,6 +94,18 @@ class TestPipelineDefinition(
                 f"{stage.name}: {module_path} not found",
             )
 
+    def test_duplicate_audit_runs_with_the_audits(
+        self,
+    ):
+        self.assertIn(
+            "duplicate_audit",
+            stage_names(
+                select_stages(
+                    only=["audits"],
+                )
+            ),
+        )
+
     def test_command_runs_module_with_current_python(
         self,
     ):

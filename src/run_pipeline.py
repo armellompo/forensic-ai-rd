@@ -205,6 +205,14 @@ STAGES = (
         inputs=(DISAMBIGUATED_STORE,),
         outputs=("outputs/legal_entity_audit.json",),
     ),
+    # Also reads outputs/source_images when the photo stages have run.
+    Stage(
+        name="duplicate_audit",
+        group="audits",
+        module="src.analysis.duplicate_audit",
+        inputs=("outputs/source_documents",),
+        outputs=("outputs/duplicate_audit.json",),
+    ),
     # Photos: only with --with-photos or --only photos. Descriptions need
     # the vision model server running and take about a minute per photo.
     Stage(
