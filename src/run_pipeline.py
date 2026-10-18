@@ -84,6 +84,17 @@ STAGES = (
         ),
         outputs=("outputs/source_documents",),
     ),
+    # Adds reviewer comments and highlights to the PDF records.
+    Stage(
+        name="pdf_annotations",
+        group="ingest",
+        module="src.ingestion.documents.pdf_annotation_reader",
+        inputs=(
+            "evidence/source_files",
+            "outputs/source_documents",
+        ),
+        outputs=("outputs/source_documents",),
+    ),
     Stage(
         name="docx_documents",
         group="ingest",

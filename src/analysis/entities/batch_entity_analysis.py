@@ -16,6 +16,10 @@ from src.analysis.entities.entity_validator import (
     DEFAULT_GLINER_MODEL,
     validate_entity_record,
 )
+from src.analysis.entities.source_fingerprint import (
+    can_reuse,
+    source_text_sha256,
+)
 from src.search.semantic_search import (
     load_document_records,
 )
@@ -463,6 +467,13 @@ def process_corpus(
             )
         )
 
+        # Saved results are reused only if built from this exact text.
+        current_text_sha256 = (
+            source_text_sha256(
+                record
+            )
+        )
+
         try:
             validated_record = None
 
@@ -476,9 +487,26 @@ def process_corpus(
                     )
                 )
 
-                if validation_is_current(
+                if not validation_is_current(
                     existing_validated
                 ):
+                    print(
+                        "  Old validation format "
+                        "detected — revalidating."
+                    )
+
+                    revalidated_documents += 1
+
+                elif not can_reuse(
+                    existing_validated,
+                    current_text_sha256,
+                ):
+                    print(
+                        "  Source text changed or not "
+                        "fingerprinted — re-extracting."
+                    )
+
+                else:
                     validated_record = (
                         existing_validated
                     )
@@ -504,25 +532,28 @@ def process_corpus(
                         "result exists — reused."
                     )
 
-                else:
-                    print(
-                        "  Old validation format "
-                        "detected — revalidating."
-                    )
-
-                    revalidated_documents += 1
-
             if validated_record is None:
+                entity_record = None
+
                 if (
                     raw_path.exists()
                     and not force
                 ):
-                    entity_record = (
+                    existing_raw = (
                         load_json(
                             raw_path
                         )
                     )
 
+                    if can_reuse(
+                        existing_raw,
+                        current_text_sha256,
+                    ):
+                        entity_record = (
+                            existing_raw
+                        )
+
+                if entity_record is not None:
                     if not entity_record.get(
                         "file_type"
                     ):
@@ -560,6 +591,10 @@ def process_corpus(
                         "file_type"
                     ]
 
+                    entity_record[
+                        "source_text_sha256"
+                    ] = current_text_sha256
+
                     save_json(
                         raw_path,
                         entity_record,
@@ -590,6 +625,10 @@ def process_corpus(
                 ] = record[
                     "file_type"
                 ]
+
+                validated_record[
+                    "source_text_sha256"
+                ] = current_text_sha256
 
                 save_json(
                     validated_path,

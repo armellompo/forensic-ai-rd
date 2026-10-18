@@ -155,6 +155,8 @@ def describe_file(
         "relative_path": record["relative_path"],
         "file_name": record.get("file_name"),
         "sha256": record["sha256"],
+        # Set by the PDF annotation stage; shows which copy has notes.
+        "annotation_count": record.get("annotation_count"),
         "record_file": entry["record_file"],
     }
 
@@ -357,8 +359,15 @@ def print_report(
 
         for group in report[key]:
             for file in group["files"]:
+                annotations = (
+                    f"  ({file['annotation_count']} annotations)"
+                    if file["annotation_count"]
+                    else ""
+                )
+
                 print(
                     f"  [{file['collection']}] {file['relative_path']}"
+                    f"{annotations}"
                 )
 
             print()

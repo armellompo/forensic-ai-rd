@@ -249,6 +249,47 @@ class TestDuplicateAudit(
             ["case/letter.doc", "case/letter.docx"],
         )
 
+    def test_same_text_groups_show_annotation_counts(
+        self,
+    ):
+        for name, sha256, count in (
+            ("Reynolds.pdf", "e" * 64, 0),
+            ("Reynolds-Reviewed.pdf", "f" * 64, 13),
+        ):
+            record_path = self.write_record(
+                self.document_directory,
+                f"{name}.json",
+                name,
+                sha256,
+                pages=[
+                    {"page_number": 1, "normalized_text": LONG_TEXT},
+                ],
+            )
+
+            record = json.loads(
+                record_path.read_text(
+                    encoding="utf-8"
+                )
+            )
+            record["annotation_count"] = count
+            record_path.write_text(
+                json.dumps(record),
+                encoding="utf-8",
+            )
+
+        files = self.audit()["same_text_groups"][0]["files"]
+
+        self.assertEqual(
+            [
+                (file["relative_path"], file["annotation_count"])
+                for file in files
+            ],
+            [
+                ("Reynolds-Reviewed.pdf", 13),
+                ("Reynolds.pdf", 0),
+            ],
+        )
+
     def test_identical_files_are_not_repeated_as_same_text(
         self,
     ):
