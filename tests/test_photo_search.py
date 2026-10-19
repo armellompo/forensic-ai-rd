@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from src.search.photo_search import (
+    attach_faces,
     build_photo_index,
     build_photo_text,
     load_described_photos,
@@ -350,6 +351,134 @@ class TestPhotoSearch(
                 required_objects=["dog"],
             ),
             ["dog_and_cat.jpg", "dog_alone.jpg"],
+        )
+
+    # Faces
+
+    def with_faces(
+        self,
+        labels=None,
+    ):
+        faces_document = {
+            "faces": [
+                {
+                    "face_id": "aaa-01",
+                    "relative_path": "dog_and_cat.jpg",
+                    "cluster_id": "person_001",
+                },
+                {
+                    "face_id": "bbb-01",
+                    "relative_path": "street.jpg",
+                    "cluster_id": "person_001",
+                },
+                {
+                    "face_id": "bbb-02",
+                    "relative_path": "street.jpg",
+                    "cluster_id": "person_002",
+                },
+            ],
+        }
+
+        return attach_faces(
+            self.metadata,
+            faces_document,
+            labels or {},
+        )
+
+    def search_with_faces(
+        self,
+        labels=None,
+        query="",
+        **filters,
+    ):
+        return [
+            result["relative_path"]
+            for result in search_photos(
+                query,
+                self.embeddings,
+                self.with_faces(labels),
+                fake_encode,
+                **filters,
+            )
+        ]
+
+    def test_faces_are_attached_with_names_or_group_ids(
+        self,
+    ):
+        photos = {
+            photo["relative_path"]: photo
+            for photo in self.with_faces(
+                {"aaa-01": "Alice", "bbb-01": "Alice"}
+            )
+        }
+
+        self.assertEqual(
+            photos["street.jpg"]["face_count"],
+            2,
+        )
+        self.assertEqual(
+            photos["street.jpg"]["persons"],
+            ["Alice", "person_002"],
+        )
+        self.assertEqual(
+            photos["iguana.jpg"]["face_count"],
+            0,
+        )
+
+    def test_without_face_data_face_count_is_unknown(
+        self,
+    ):
+        photos = attach_faces(
+            self.metadata,
+            None,
+            {},
+        )
+
+        self.assertIsNone(
+            photos[0]["face_count"]
+        )
+
+    def test_person_filter_ignores_case(
+        self,
+    ):
+        self.assertEqual(
+            self.search_with_faces(
+                {"aaa-01": "Alice", "bbb-01": "Alice"},
+                required_persons=["alice"],
+            ),
+            ["dog_and_cat.jpg", "street.jpg"],
+        )
+
+    def test_person_and_object_filters_combine(
+        self,
+    ):
+        self.assertEqual(
+            self.search_with_faces(
+                {"aaa-01": "Alice", "bbb-01": "Alice"},
+                required_persons=["Alice"],
+                required_objects=["dog"],
+            ),
+            ["dog_and_cat.jpg"],
+        )
+
+    def test_unnamed_groups_can_be_searched_by_id(
+        self,
+    ):
+        self.assertEqual(
+            self.search_with_faces(
+                required_persons=["person_002"],
+            ),
+            ["street.jpg"],
+        )
+
+    def test_minimum_faces_filter(
+        self,
+    ):
+        self.assertEqual(
+            self.search_with_faces(
+                minimum_faces=2,
+            ),
+            ["street.jpg"],
         )
 
     # Saving

@@ -1,0 +1,30 @@
+{
+  "purpose": "Questions an investigator would ask about a photo collection. Used to evaluate photo search now and a local-LLM question-answering layer later. Expected answers are filled in by a reviewer for each evidence set and kept in outputs/, never in git.",
+  "status_values": {
+    "now": "answerable with existing commands",
+    "partly": "answerable with manual steps or a looser filter",
+    "gap": "needs new work"
+  },
+  "questions": [
+    {"id": "Q01", "category": "subject", "question": "Which photos show a dog?", "status": "now", "answer_with": "photo_search --object dog"},
+    {"id": "Q02", "category": "subject", "question": "Which photos show a cat?", "status": "now", "answer_with": "photo_search --object cat"},
+    {"id": "Q03", "category": "absence", "question": "Is there any photo showing a dog and a cat together?", "status": "now", "answer_with": "photo_search --object dog --object cat (no result is a valid answer)"},
+    {"id": "Q04", "category": "human", "question": "Which photos show at least one person?", "status": "now", "answer_with": "photo_search --min-faces 1, compared with --min-people 1 (two independent signals)"},
+    {"id": "Q05", "category": "human", "question": "Which photos show more than one person?", "status": "now", "answer_with": "photo_search --min-faces 2"},
+    {"id": "Q06", "category": "person", "question": "Which photos show a given person?", "status": "now", "answer_with": "photo_search --person NAME (after naming groups)"},
+    {"id": "Q07", "category": "person_and_subject", "question": "Which photos show a given person with an animal?", "status": "now", "answer_with": "photo_search --person NAME --query \"with an animal\""},
+    {"id": "Q08", "category": "co_occurrence", "question": "In which photos do two given people appear together?", "status": "now", "answer_with": "photo_search --person NAME1 --person NAME2"},
+    {"id": "Q09", "category": "time", "question": "Which photos were taken between two dates?", "status": "now", "answer_with": "photo_search --from-date YYYY-MM-DD --to-date YYYY-MM-DD"},
+    {"id": "Q10", "category": "time_of_day", "question": "Which photos were taken at night?", "status": "gap", "gap": "no time-of-day filter; capture time zone is often missing"},
+    {"id": "Q11", "category": "place", "question": "Which photos were taken near a given location?", "status": "gap", "gap": "no distance-from-point filter"},
+    {"id": "Q12", "category": "pattern_of_life", "question": "Which places appear in photos taken on different dates?", "status": "gap", "gap": "needs GPS clustering across dates"},
+    {"id": "Q13", "category": "person_place_time", "question": "Where and when was a given person photographed?", "status": "partly", "answer_with": "photo_search --person NAME (read time and GPS per result)"},
+    {"id": "Q14", "category": "visible_text", "question": "Which photos contain readable text, and what does it say?", "status": "partly", "answer_with": "photo_search --query \"sign with text\"; visible text is in each record", "gap": "no has-text filter"},
+    {"id": "Q15", "category": "subject", "question": "Which photos show a vehicle?", "status": "now", "answer_with": "photo_search --query \"car or truck\""},
+    {"id": "Q16", "category": "metadata_integrity", "question": "Which photos have no capture time or no EXIF at all?", "status": "partly", "answer_with": "photo_ingestion_summary.json metadata flags"},
+    {"id": "Q17", "category": "metadata_integrity", "question": "Which photos show signs of editing after capture?", "status": "partly", "answer_with": "MODIFIED_AFTER_CAPTURE and EDITING_SOFTWARE_TAG flags", "gap": "flags miss edits that leave no metadata trace"},
+    {"id": "Q18", "category": "duplicates", "question": "Which photos are copies or near-copies of each other?", "status": "now", "answer_with": "duplicate_audit and photo_ingestion_summary.json duplicates"},
+    {"id": "Q19", "category": "device", "question": "Which camera or phone took the most photos, and over what period?", "status": "partly", "answer_with": "camera_model and capture_time in the photo records"},
+    {"id": "Q20", "category": "cross_source", "question": "What was photographed on a date that appears in the case documents?", "status": "gap", "gap": "photo dates are not yet joined to the document timeline"}
+  ]
+}

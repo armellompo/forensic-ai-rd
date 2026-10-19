@@ -40,6 +40,20 @@ DEFAULT_INDEX_DIRECTORY = (
     / "photo_semantic"
 )
 
+DEFAULT_FACES_PATH = (
+    PROJECT_ROOT
+    / "outputs"
+    / "faces"
+    / "faces.json"
+)
+
+DEFAULT_LABELS_PATH = (
+    PROJECT_ROOT
+    / "outputs"
+    / "faces"
+    / "person_labels.csv"
+)
+
 # Same model as document search, so both behave alike.
 DEFAULT_MODEL_NAME = (
     "sentence-transformers/all-MiniLM-L6-v2"
@@ -247,6 +261,58 @@ def load_photo_index(
     return embeddings, metadata
 
 
+def attach_faces(
+    metadata: list[dict[str, object]],
+    faces_document: dict[str, object] | None,
+    labels: dict[str, str],
+) -> list[dict[str, object]]:
+    """Add face counts and person names (or group ids) to each photo.
+
+    Done at search time, so renaming a group needs no index rebuild.
+    Without face data, face_count is None (unknown), not 0.
+    """
+
+    faces_by_photo: dict[str, list[dict]] = {}
+
+    for face in (faces_document or {}).get("faces", []):
+        faces_by_photo.setdefault(
+            face["relative_path"],
+            [],
+        ).append(
+            face
+        )
+
+    enriched = []
+
+    for photo in metadata:
+        photo_faces = faces_by_photo.get(
+            photo["relative_path"],
+            [],
+        )
+
+        enriched.append(
+            {
+                **photo,
+                "face_count": (
+                    len(photo_faces)
+                    if faces_document is not None
+                    else None
+                ),
+                "persons": sorted(
+                    {
+                        labels.get(
+                            face["face_id"],
+                            face["cluster_id"],
+                        )
+                        for face in photo_faces
+                    }
+                ),
+            }
+        )
+
+    return enriched
+
+
 def build_term_pattern(
     term: str,
 ) -> re.Pattern:
@@ -282,8 +348,28 @@ def matches_filters(
     require_gps: bool = False,
     required_objects: list[str] | tuple[str, ...] = (),
     minimum_people: int | None = None,
+    required_persons: list[str] | tuple[str, ...] = (),
+    minimum_faces: int | None = None,
 ) -> bool:
     """Return whether a photo passes every requested filter."""
+
+    if minimum_faces is not None:
+        face_count = photo.get("face_count")
+
+        if face_count is None or face_count < minimum_faces:
+            return False
+
+    if required_persons:
+        persons = {
+            person.lower()
+            for person in photo.get("persons") or []
+        }
+
+        if not all(
+            person.strip().lower() in persons
+            for person in required_persons
+        ):
+            return False
 
     capture_date = (
         str(photo["capture_time"])[:10]
@@ -399,6 +485,8 @@ def search_photos(
                 "objects": photo["objects"],
                 "visible_text": photo["visible_text"],
                 "people_count": photo["people_count"],
+                "face_count": photo.get("face_count"),
+                "persons": photo.get("persons") or [],
                 "model_generated_description": True,
                 "description_model": photo["description_model"],
             }
@@ -472,11 +560,17 @@ def print_results(
                 f"   Objects: {', '.join(result['objects'])}"
             )
 
+        if result["face_count"]:
+            print(
+                f"   Faces: {result['face_count']} "
+                f"({', '.join(result['persons'])})"
+            )
+
         print()
 
     print(
-        "Descriptions are written by a vision model. "
-        "Check anything important against the photo itself."
+        "Descriptions are written by a vision model, and person groups "
+        "by face matching. Check anything important against the photo."
     )
 
 
@@ -504,6 +598,14 @@ def main() -> None:
     parser.add_argument("--to-date", default=None, help="YYYY-MM-DD")
     parser.add_argument("--with-gps", action="store_true")
     parser.add_argument("--min-people", type=int, default=None)
+    parser.add_argument(
+        "--person",
+        dest="persons",
+        action="append",
+        default=[],
+        help="Named person or group id, e.g. person_003; repeat for several.",
+    )
+    parser.add_argument("--min-faces", type=int, default=None)
     parser.add_argument("--limit", type=int, default=DEFAULT_RESULT_LIMIT)
     parser.add_argument(
         "--record-directory",
@@ -547,9 +649,14 @@ def main() -> None:
         "require_gps": arguments.with_gps,
         "required_objects": arguments.objects,
         "minimum_people": arguments.min_people,
+        "required_persons": arguments.persons,
+        "minimum_faces": arguments.min_faces,
     }
 
-    if not arguments.query and not any(filters.values()):
+    if not arguments.query and not any(
+        value not in (None, False, [])
+        for value in filters.values()
+    ):
         parser.error(
             "Give --query, a filter such as --object, or --build."
         )
@@ -557,6 +664,29 @@ def main() -> None:
     embeddings, metadata = load_photo_index(
         arguments.index_directory
     )
+
+    if DEFAULT_FACES_PATH.is_file():
+        from src.ingestion.images.face_analyzer import (
+            load_person_labels,
+        )
+
+        metadata = attach_faces(
+            metadata,
+            json.loads(
+                DEFAULT_FACES_PATH.read_text(
+                    encoding="utf-8"
+                )
+            ),
+            load_person_labels(
+                DEFAULT_LABELS_PATH
+            ),
+        )
+
+    elif arguments.persons or arguments.min_faces is not None:
+        parser.error(
+            "No face data yet. Run: "
+            "python -m src.ingestion.images.face_analyzer"
+        )
 
     print_results(
         search_photos(

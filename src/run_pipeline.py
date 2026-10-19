@@ -241,6 +241,14 @@ STAGES = (
         inputs=("outputs/source_images",),
         outputs=("outputs/source_images",),
     ),
+    # Needs the YuNet and SFace model files; see face_analyzer.py.
+    Stage(
+        name="faces",
+        group="photos",
+        module="src.ingestion.images.face_analyzer",
+        inputs=("outputs/source_images",),
+        outputs=("outputs/faces",),
+    ),
     Stage(
         name="photo_index",
         group="photos",
