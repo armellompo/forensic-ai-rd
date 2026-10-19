@@ -3,12 +3,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pymupdf
 
 from src.analysis.entities.source_fingerprint import (
     source_text_sha256,
 )
+from src.ingestion.documents import pdf_annotation_reader
 from src.ingestion.documents.pdf_annotation_reader import (
     add_annotations_to_record,
     build_annotation_blocks,
@@ -380,6 +382,105 @@ class TestPdfAnnotationReader(
         )
         self.assertEqual(
             twice["annotation_count"],
+            1,
+        )
+
+    def test_page_stamps_are_counted_apart_from_reviewer_marks(
+        self,
+    ):
+        annotations = [
+            {
+                "annotation_number": number,
+                "page_number": number,
+                "type": "Watermark",
+                "author": None,
+                "subject": None,
+                "content": "",
+                "created": None,
+                "modified": None,
+                "marked_text": None,
+            }
+            for number in (1, 2, 3)
+        ] + [
+            {
+                "annotation_number": 4,
+                "page_number": 1,
+                "type": "Highlight",
+                "author": "KE",
+                "subject": None,
+                "content": "",
+                "created": None,
+                "modified": None,
+                "marked_text": "tower sector eleven.",
+            },
+        ]
+
+        record = add_annotations_to_record(
+            {"pages": []},
+            annotations,
+        )
+
+        self.assertEqual(
+            record["annotation_count"],
+            1,
+        )
+        self.assertEqual(
+            record["annotation_types"],
+            {"Highlight": 1},
+        )
+        self.assertEqual(
+            record["page_stamp_count"],
+            3,
+        )
+        self.assertEqual(
+            len(record["annotations"]),
+            4,
+        )
+
+    def test_pdf_with_only_page_stamps_is_not_listed_as_annotated(
+        self,
+    ):
+        self.write_pdf_record(
+            self.create_pdf(
+                "stamped.pdf"
+            )
+        )
+
+        stamps = [
+            {
+                "annotation_number": 1,
+                "page_number": 1,
+                "type": "Watermark",
+                "author": None,
+                "subject": None,
+                "content": "",
+                "created": None,
+                "modified": None,
+                "marked_text": None,
+            },
+        ]
+
+        with mock.patch.object(
+            pdf_annotation_reader,
+            "extract_pdf_annotations",
+            return_value=stamps,
+        ):
+            summary = self.process()
+
+        self.assertEqual(
+            summary["pdfs_with_annotations"],
+            [],
+        )
+        self.assertEqual(
+            summary["annotation_type_counts"],
+            {},
+        )
+        self.assertEqual(
+            summary["page_stamps"],
+            1,
+        )
+        self.assertEqual(
+            summary["pdfs_with_page_stamps"],
             1,
         )
 

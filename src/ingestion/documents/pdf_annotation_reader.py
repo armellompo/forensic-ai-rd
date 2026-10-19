@@ -37,6 +37,12 @@ ANNOTATION_BLOCK_TYPE = "pdf_annotation"
 
 EXTRACTION_METHOD = "pymupdf-annotations"
 
+# Stamped on every page by software (court reporters, "confidential"),
+# not added by a reviewer. Kept in the annotation list but not counted.
+PAGE_STAMP_TYPES = {
+    "Watermark",
+}
+
 # Annotations that mark existing words on the page.
 TEXT_MARKUP_TYPES = {
     "Highlight",
@@ -250,20 +256,30 @@ def add_annotations_to_record(
         default=0,
     ) + 1
 
+    reviewer_annotations = [
+        annotation
+        for annotation in annotations
+        if annotation["type"] not in PAGE_STAMP_TYPES
+    ]
+
     updated["blocks"] = other_blocks + build_annotation_blocks(
-        annotations,
+        reviewer_annotations,
         first_block_number=next_block_number,
     )
 
     updated["annotations"] = annotations
-    updated["annotation_count"] = len(annotations)
+    updated["annotation_count"] = len(reviewer_annotations)
     updated["annotation_types"] = dict(
         sorted(
             Counter(
                 annotation["type"]
-                for annotation in annotations
+                for annotation in reviewer_annotations
             ).items()
         )
+    )
+    updated["page_stamp_count"] = (
+        len(annotations)
+        - len(reviewer_annotations)
     )
     updated["annotation_extraction_method"] = EXTRACTION_METHOD
 
@@ -300,6 +316,8 @@ def process_pdf_annotations(
     failures = []
     type_counts = Counter()
     comment_blocks = 0
+    page_stamps = 0
+    pdfs_with_page_stamps = 0
 
     for record_path in sorted(
         record_directory.rglob("*.json")
@@ -364,7 +382,11 @@ def process_pdf_annotations(
             encoding="utf-8",
         )
 
-        if not annotations:
+        if updated["page_stamp_count"]:
+            page_stamps += updated["page_stamp_count"]
+            pdfs_with_page_stamps += 1
+
+        if not updated["annotation_count"]:
             continue
 
         record_comment_blocks = sum(
@@ -401,6 +423,8 @@ def process_pdf_annotations(
             sorted(type_counts.items())
         ),
         "comment_blocks": comment_blocks,
+        "page_stamps": page_stamps,
+        "pdfs_with_page_stamps": pdfs_with_page_stamps,
         "failed_files": len(failures),
         "failures": failures,
     }
@@ -457,9 +481,13 @@ def main() -> None:
     print(f"PDFs checked:            {summary['pdfs_checked']}")
     print(f"PDFs with annotations:   {len(summary['pdfs_with_annotations'])}")
     print(f"Comment blocks added:    {summary['comment_blocks']}")
+    print(
+        f"Page stamps (not counted): {summary['page_stamps']} "
+        f"in {summary['pdfs_with_page_stamps']} PDFs"
+    )
     print(f"Failed files:            {summary['failed_files']}")
     print()
-    print("Annotation types:")
+    print("Reviewer annotation types:")
 
     for annotation_type, count in summary["annotation_type_counts"].items():
         print(f"  {annotation_type}: {count}")
