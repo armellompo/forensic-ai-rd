@@ -440,6 +440,7 @@ def process_copy_move_checks(
                     "relative_path": relative_path,
                     "inliers": check["inliers"],
                     "transform": check["transform"],
+                    "boxes": check["boxes"],
                 }
             )
 
@@ -512,6 +513,11 @@ def print_summary(
                 f"shift {transform['shift']}  "
                 f"rotation {transform['rotation_degrees']}  "
                 f"scale {transform['scale']}"
+            )
+
+            # Pixel boxes (left, top, right, bottom) on the upright photo.
+            print(
+                f"    look at {item['boxes']['a']} and {item['boxes']['b']}"
             )
 
 

@@ -300,6 +300,19 @@ class TestCopyMoveCollection(
             ["forged.png"],
         )
 
+        # Where to look: one region near (40, 50), its copy near (300, 200).
+        boxes = summary["suspected"][0]["boxes"]
+        corners = sorted([boxes["a"][:2], boxes["b"][:2]])
+
+        self.assertLess(
+            abs(corners[0][0] - 40) + abs(corners[0][1] - 50),
+            40,
+        )
+        self.assertLess(
+            abs(corners[1][0] - 300) + abs(corners[1][1] - 200),
+            40,
+        )
+
     def test_changed_photo_is_refused(
         self,
     ):
