@@ -406,7 +406,14 @@ def process_object_detections(
 
             continue
 
-        record["object_detections"] = {
+        # Re-read so fields another stage saved meanwhile are kept.
+        current = json.loads(
+            record_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+        current["object_detections"] = {
             "model": MODEL_FILE,
             "channel_order": channel_order,
             "minimum_stored_score": minimum_score,
@@ -415,7 +422,7 @@ def process_object_detections(
 
         record_path.write_text(
             json.dumps(
-                record,
+                current,
                 indent=2,
                 ensure_ascii=False,
             ),

@@ -381,6 +381,41 @@ def describe_photo_record(
     return described
 
 
+DESCRIPTION_FIELDS = (
+    "visual_description",
+    "blocks",
+)
+
+
+def save_description(
+    record_path: Path,
+    described: dict[str, object],
+) -> None:
+    """Add the description to the record as it is on disk now.
+
+    Describing takes about a minute; another stage may have saved its own
+    fields to the same record meanwhile. Re-reading first keeps them.
+    """
+
+    current = json.loads(
+        record_path.read_text(
+            encoding="utf-8"
+        )
+    )
+
+    for field in DESCRIPTION_FIELDS:
+        current[field] = described[field]
+
+    record_path.write_text(
+        json.dumps(
+            current,
+            indent=2,
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+
 def load_source_root(
     record_directory: Path,
 ) -> Path:
@@ -505,13 +540,9 @@ def process_photo_descriptions(
 
             continue
 
-        record_path.write_text(
-            json.dumps(
-                described,
-                indent=2,
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+        save_description(
+            record_path,
+            described,
         )
 
         described_files += 1

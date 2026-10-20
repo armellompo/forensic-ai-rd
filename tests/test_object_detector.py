@@ -344,6 +344,51 @@ class TestPhotos(
             {"dog": 1},
         )
 
+    def test_changes_made_while_detecting_are_kept(
+        self,
+    ):
+        _, record_path = self.add_photo(
+            "a.png"
+        )
+
+        def describer_writes_meanwhile(
+            blob,
+        ):
+            record = json.loads(
+                record_path.read_text(
+                    encoding="utf-8"
+                )
+            )
+            record["visual_description"] = {"description": "Updated."}
+            record_path.write_text(
+                json.dumps(record),
+                encoding="utf-8",
+            )
+
+            return self.forward(
+                blob
+            )
+
+        process_object_detections(
+            record_directory=self.record_directory,
+            forward=describer_writes_meanwhile,
+        )
+
+        saved = json.loads(
+            record_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+        self.assertEqual(
+            saved["visual_description"]["description"],
+            "Updated.",
+        )
+        self.assertEqual(
+            saved["object_detections"]["detections"][0]["label"],
+            "dog",
+        )
+
     def test_changed_photo_is_refused(
         self,
     ):

@@ -529,6 +529,60 @@ class TestPhotoDescriber(
             1,
         )
 
+    def test_changes_made_while_describing_are_kept(
+        self,
+    ):
+        self.save_record(
+            self.save_photo("photo.jpg")
+        )
+        self.save_stage_one_summary()
+
+        record_path = self.record_directory / "photo.jpg.json"
+
+        def detector_writes_meanwhile(
+            request,
+            server_url=None,
+        ):
+            # Another program saves detections while the model works.
+            record = json.loads(
+                record_path.read_text(
+                    encoding="utf-8"
+                )
+            )
+            record["object_detections"] = {
+                "detections": [{"label": "car", "score": 0.9}],
+            }
+            record_path.write_text(
+                json.dumps(record),
+                encoding="utf-8",
+            )
+
+            return build_server_response(
+                build_model_reply()
+            )
+
+        with mock.patch.object(
+            photo_describer,
+            "send_chat_request",
+            side_effect=detector_writes_meanwhile,
+        ):
+            process_photo_descriptions(
+                record_directory=self.record_directory,
+            )
+
+        saved = self.load_saved_record(
+            "photo.jpg"
+        )
+
+        self.assertEqual(
+            saved["object_detections"]["detections"][0]["label"],
+            "car",
+        )
+        self.assertEqual(
+            saved["visual_description"]["description"],
+            "A red car parked on a street.",
+        )
+
     def test_process_reports_bad_reply_and_continues(
         self,
     ):
