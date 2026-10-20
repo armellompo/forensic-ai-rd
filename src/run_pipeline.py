@@ -234,6 +234,14 @@ STAGES = (
         inputs=(PHOTO_SOURCE_ROOT,),
         outputs=("outputs/source_images",),
     ),
+    # Reads only file headers; takes seconds.
+    Stage(
+        name="resave_check",
+        group="photos",
+        module="src.ingestion.images.resave_check",
+        inputs=("outputs/source_images",),
+        outputs=("outputs/source_images",),
+    ),
     Stage(
         name="photo_descriptions",
         group="photos",

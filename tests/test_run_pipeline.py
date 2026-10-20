@@ -155,8 +155,8 @@ class TestStageSelection(
         )
 
         self.assertEqual(
-            stage_names(selected)[-5:],
-            ["photo_metadata", "photo_descriptions", "faces", "objects", "photo_index"],
+            stage_names(selected)[-6:],
+            ["photo_metadata", "resave_check", "photo_descriptions", "faces", "objects", "photo_index"],
         )
 
     def test_start_from_group_skips_earlier_stages(
@@ -216,7 +216,7 @@ class TestStageSelection(
 
         self.assertEqual(
             stage_names(selected),
-            ["photo_metadata", "photo_descriptions", "faces", "objects", "photo_index"],
+            ["photo_metadata", "resave_check", "photo_descriptions", "faces", "objects", "photo_index"],
         )
 
     def test_unknown_name_lists_valid_names(

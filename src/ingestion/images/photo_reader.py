@@ -636,6 +636,7 @@ LATER_STAGE_FIELDS = (
     "visual_description",
     "blocks",
     "object_detections",
+    "resave_check",
 )
 
 

@@ -62,6 +62,13 @@ SEGMENT_PREFIXES = (
     (b"Ducky", "Ducky"),
 )
 
+# Pillow reports JPEGs that carry extra pictures (iPhone depth maps,
+# previews) as MPO; the main picture is an ordinary JPEG.
+JPEG_FORMATS = {
+    "JPEG",
+    "MPO",
+}
+
 FLAG_TABLES = "TABLES_NOT_FROM_CAMERA"
 FLAG_STRUCTURE = "STRUCTURE_DIFFERS"
 FLAG_EDITOR = "EDITOR_IN_XMP"
@@ -156,11 +163,13 @@ def read_jpeg_structure(
     """Compression tables, sections and quality of a JPEG file."""
 
     with Image.open(file_path) as image:
-        if image.format != "JPEG":
+        if image.format not in JPEG_FORMATS:
             return {
                 "is_jpeg": False,
                 "format": image.format,
             }
+
+        container = image.format
 
         tables = {
             int(table_id): list(values)
@@ -187,6 +196,7 @@ def read_jpeg_structure(
 
     return {
         "is_jpeg": True,
+        "container": container,
         "table_count": len(tables),
         "table_signature": hashlib.sha256(
             json.dumps(sorted(tables.items())).encode("ascii")
