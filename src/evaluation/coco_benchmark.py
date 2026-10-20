@@ -232,14 +232,17 @@ def predict_subject(
     use_people_count: bool = False,
     use_descriptions: bool = True,
     detection_score: float | None = None,
+    require_agreement: bool = False,
 ) -> bool:
     """Would a search for this subject return the photo?
 
     Descriptions and detector labels are separate sources, switched on
-    independently, so each can be measured alone and combined.
+    independently, so each can be measured alone, as either-or, or as
+    both-must-agree.
     """
 
-    found = False
+    described = False
+    detected = False
 
     if use_descriptions:
         terms = [subject]
@@ -249,7 +252,7 @@ def predict_subject(
                 SYNONYMS.get(subject, [])
             )
 
-        found = any(
+        described = any(
             matches_filters(
                 photo,
                 required_objects=[term],
@@ -260,11 +263,17 @@ def predict_subject(
 
     if detection_score is not None:
         # Detector labels are COCO category names.
-        found = found or any(
+        detected = any(
             detection["label"] == subject
             and detection["score"] >= detection_score
             for detection in photo.get("detected_objects") or []
         )
+
+    found = (
+        described and detected
+        if require_agreement
+        else described or detected
+    )
 
     if use_people_count and subject == "person":
         found = found or (photo.get("people_count") or 0) > 0
@@ -440,6 +449,11 @@ def score_benchmark(
             variants["combined"] = dict(
                 use_synonyms=True,
                 detection_score=DETECTOR_SEARCH_SCORE,
+            )
+            variants["both_agree"] = dict(
+                use_synonyms=True,
+                detection_score=DETECTOR_SEARCH_SCORE,
+                require_agreement=True,
             )
 
         def score_variant(
@@ -771,14 +785,16 @@ def print_report(
     print(
         f"{'Subject':<12} {'Photos':>6}   "
         f"{'Detector only (score >= 0.35)':<36}   "
-        "Description + detector"
+        f"{'Description or detector':<36}   "
+        "Both must agree"
     )
 
     for subject, result in report["subjects"].items():
         print(
             f"{subject:<12} {result['photos_with_subject']:>6}   "
             f"{format_measure(result['detector']):<36}   "
-            f"{format_measure(result['combined'])}"
+            f"{format_measure(result['combined']):<36}   "
+            f"{format_measure(result['both_agree'])}"
         )
 
     print()

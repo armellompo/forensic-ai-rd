@@ -10,6 +10,7 @@ from PIL import Image
 
 from src.ingestion.images.object_detector import (
     COCO_CLASSES,
+    DEFAULT_CHANNEL_ORDER,
     INPUT_SIZE,
     analyze_photo_objects,
     decode_yolox_output,
@@ -363,6 +364,15 @@ class TestPhotos(
         self.assertNotIn(
             "object_detections",
             json.loads(record_path.read_text(encoding="utf-8")),
+        )
+
+    def test_default_colour_order_is_the_one_coco_confirmed(
+        self,
+    ):
+        # The COCO benchmark's colour check chose BGR for this model.
+        self.assertEqual(
+            DEFAULT_CHANNEL_ORDER,
+            "bgr",
         )
 
     def test_missing_model_explains_how_to_download(

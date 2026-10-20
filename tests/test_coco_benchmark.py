@@ -265,6 +265,29 @@ class TestPrediction(
                 predict_subject(item, "dog", True, detection_score=0.35)
             )
 
+    def test_agreement_needs_description_and_detector(
+        self,
+    ):
+        raccoon = photo(
+            "r.jpg",
+            "Two raccoons in foliage.",
+            ["raccoon"],
+            detections=[("cat", 0.71)],
+        )
+        cat = photo(
+            "c.jpg",
+            "A cat on a sofa.",
+            ["cat", "sofa"],
+            detections=[("cat", 0.9)],
+        )
+
+        self.assertFalse(
+            predict_subject(raccoon, "cat", True, detection_score=0.35, require_agreement=True)
+        )
+        self.assertTrue(
+            predict_subject(cat, "cat", True, detection_score=0.35, require_agreement=True)
+        )
+
     def test_people_count_predictor(
         self,
     ):
@@ -466,6 +489,11 @@ class TestScoring(
         self.assertEqual(
             person["combined"]["true_positives"],
             1,
+        )
+        # The description never mentions the person, so they disagree.
+        self.assertEqual(
+            person["both_agree"]["true_positives"],
+            0,
         )
         self.assertEqual(
             person["detector_by_score"]["0.5"]["true_positives"],

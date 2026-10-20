@@ -53,6 +53,10 @@ DEFAULT_SEARCH_SCORE = 0.35
 
 NMS_THRESHOLD = 0.5
 
+# The COCO benchmark's colour check found this model expects BGR input
+# (BGR agreed with COCO's labels more often than RGB).
+DEFAULT_CHANNEL_ORDER = "bgr"
+
 COCO_CLASSES = [
     "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train",
     "truck", "boat", "traffic light", "fire hydrant", "stop sign",
@@ -299,7 +303,7 @@ def load_object_detector(
 def analyze_photo_objects(
     file_path: Path,
     forward,
-    channel_order: str = "rgb",
+    channel_order: str = DEFAULT_CHANNEL_ORDER,
     minimum_score: float = MINIMUM_STORED_SCORE,
 ) -> list[dict[str, object]]:
     """Detect objects in one photo, upright as it is displayed."""
@@ -336,7 +340,7 @@ def process_object_detections(
     record_directory: Path = DEFAULT_RECORD_DIRECTORY,
     source_root: Path | None = None,
     forward=None,
-    channel_order: str = "rgb",
+    channel_order: str = DEFAULT_CHANNEL_ORDER,
     minimum_score: float = MINIMUM_STORED_SCORE,
 ) -> dict[str, object]:
     """Add object detections to every photo record."""
@@ -485,7 +489,7 @@ def main() -> None:
     parser.add_argument(
         "--channel-order",
         choices=["rgb", "bgr"],
-        default="rgb",
+        default=DEFAULT_CHANNEL_ORDER,
     )
 
     arguments = parser.parse_args()

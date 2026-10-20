@@ -567,6 +567,47 @@ def build_term_pattern(
     )
 
 
+def object_match_source(
+    photo: dict[str, object],
+    term: str,
+    detection_score: float | None = DEFAULT_DETECTION_SCORE,
+    use_descriptions: bool = True,
+) -> str | None:
+    """Say which source found an object: both, one of them, or None."""
+
+    pattern = build_term_pattern(
+        term
+    )
+
+    described = use_descriptions and bool(
+        pattern.search(
+            " ".join(
+                [
+                    *photo.get("objects", []),
+                    str(photo.get("description") or ""),
+                ]
+            ).lower()
+        )
+    )
+
+    detected = detection_score is not None and any(
+        pattern.search(detection["label"].lower())
+        and detection["score"] >= detection_score
+        for detection in photo.get("detected_objects") or []
+    )
+
+    if described and detected:
+        return "both"
+
+    if described:
+        return "description only"
+
+    if detected:
+        return "detector only"
+
+    return None
+
+
 def matches_filters(
     photo: dict[str, object],
     start_date: str | None = None,
@@ -581,12 +622,13 @@ def matches_filters(
     radius_km: float = 1.0,
     detection_score: float | None = DEFAULT_DETECTION_SCORE,
     use_descriptions: bool = True,
+    require_agreement: bool = False,
 ) -> bool:
     """Return whether a photo passes every requested filter.
 
     A required object counts as present if the description mentions it
     or, unless detection_score is None, the object detector found it
-    with at least that confidence.
+    with at least that confidence. With require_agreement, both must.
     """
 
     if hours is not None:
@@ -653,38 +695,19 @@ def matches_filters(
         if people_count is None or people_count < minimum_people:
             return False
 
-    if required_objects:
-        searchable = (
-            " ".join(
-                [
-                    *photo.get("objects", []),
-                    str(photo.get("description") or ""),
-                ]
-            ).lower()
-            if use_descriptions
-            else ""
+    for term in required_objects:
+        source = object_match_source(
+            photo,
+            term,
+            detection_score,
+            use_descriptions,
         )
 
-        detected = (
-            [
-                detection["label"].lower()
-                for detection in photo.get("detected_objects") or []
-                if detection["score"] >= detection_score
-            ]
-            if detection_score is not None
-            else []
-        )
+        if source is None:
+            return False
 
-        for term in required_objects:
-            pattern = build_term_pattern(
-                term
-            )
-
-            if not (
-                pattern.search(searchable)
-                or any(pattern.search(label) for label in detected)
-            ):
-                return False
+        if require_agreement and source != "both":
+            return False
 
     return True
 
@@ -766,6 +789,21 @@ def search_photos(
                 "face_count": photo.get("face_count"),
                 "persons": photo.get("persons") or [],
                 "detected_objects": photo.get("detected_objects") or [],
+                "object_matches": {
+                    term: object_match_source(
+                        photo,
+                        term,
+                        filters.get(
+                            "detection_score",
+                            DEFAULT_DETECTION_SCORE,
+                        ),
+                        filters.get(
+                            "use_descriptions",
+                            True,
+                        ),
+                    )
+                    for term in filters.get("required_objects") or []
+                },
                 "model_generated_description": True,
                 "description_model": photo["description_model"],
             }
@@ -860,6 +898,22 @@ def print_results(
                 f"({', '.join(result['persons'])})"
             )
 
+        if result["object_matches"]:
+            print(
+                "   Match:  "
+                + ", ".join(
+                    f"{term} ({source})"
+                    for term, source in result["object_matches"].items()
+                )
+            )
+
+            if "detector only" in result["object_matches"].values():
+                print(
+                    "   Check:  the description does not mention it; the "
+                    "detector only knows 80 object types and may be "
+                    "naming something else."
+                )
+
         print()
 
     print(
@@ -953,6 +1007,11 @@ def main() -> None:
         "--detections-only",
         action="store_true",
         help="Match --object against detector labels only.",
+    )
+    parser.add_argument(
+        "--require-agreement",
+        action="store_true",
+        help="Keep a photo only if description and detector both find --object.",
     )
     parser.add_argument(
         "--recurring-places",
@@ -1052,6 +1111,7 @@ def main() -> None:
             else arguments.detection_score
         ),
         "use_descriptions": not arguments.detections_only,
+        "require_agreement": arguments.require_agreement,
         "start_date": arguments.from_date,
         "end_date": arguments.to_date,
         "require_gps": arguments.with_gps,
@@ -1066,6 +1126,7 @@ def main() -> None:
         "radius_km",
         "detection_score",
         "use_descriptions",
+        "require_agreement",
     }
 
     if not arguments.query and not any(

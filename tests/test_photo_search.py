@@ -736,6 +736,102 @@ class TestPhotoSearch(
             )
         )
 
+    def raccoon_photo(
+        self,
+    ):
+        (self.record_directory / "raccoons.jpg.json").write_text(
+            json.dumps(
+                photo_record(
+                    "raccoons.jpg",
+                    "Two raccoons in green foliage.",
+                    ["raccoon", "foliage"],
+                    detections=[("cat", 0.71), ("dog", 0.38)],
+                )
+            ),
+            encoding="utf-8",
+        )
+
+        (self.record_directory / "dog_seen.jpg.json").write_text(
+            json.dumps(
+                photo_record(
+                    "dog_seen.jpg",
+                    "A dog on a couch.",
+                    ["dog", "couch"],
+                    detections=[("dog", 0.9)],
+                )
+            ),
+            encoding="utf-8",
+        )
+
+        return {
+            photo["relative_path"]: photo
+            for photo in load_described_photos(
+                self.record_directory
+            )
+        }
+
+    def test_agreement_mode_needs_both_sources(
+        self,
+    ):
+        photos = self.raccoon_photo()
+
+        self.assertTrue(
+            matches_filters(
+                photos["raccoons.jpg"],
+                required_objects=["cat"],
+            )
+        )
+        self.assertFalse(
+            matches_filters(
+                photos["raccoons.jpg"],
+                required_objects=["cat"],
+                require_agreement=True,
+            )
+        )
+        self.assertTrue(
+            matches_filters(
+                photos["dog_seen.jpg"],
+                required_objects=["dog"],
+                require_agreement=True,
+            )
+        )
+
+    def test_results_say_where_each_match_came_from(
+        self,
+    ):
+        photos = list(
+            self.raccoon_photo().values()
+        )
+
+        embeddings, metadata = build_photo_index(
+            photos,
+            fake_encode,
+        )
+
+        results = {
+            result["relative_path"]: result
+            for result in search_photos(
+                "",
+                embeddings,
+                metadata,
+                fake_encode,
+                required_objects=["dog"],
+            )
+        }
+
+        self.assertEqual(
+            results["raccoons.jpg"]["object_matches"],
+            {"dog": "detector only"},
+        )
+        self.assertEqual(
+            results["dog_seen.jpg"]["object_matches"],
+            {"dog": "both"},
+        )
+        self.assertEqual(
+            results["dog_and_cat.jpg"]["object_matches"],
+            {"dog": "description only"},
+        )
+
     def test_confident_detections_are_indexed_as_text(
         self,
     ):
