@@ -256,6 +256,34 @@ class TestResaveCheck(
                 check["resave_suspected"]
             )
 
+    def test_summary_shows_how_varied_each_camera_is(
+        self,
+    ):
+        for number in range(3):
+            self.add_photo(f"a{number}.jpg", "Phone A")
+
+        self.add_photo("a_low.jpg", "Phone A", quality=80)
+        self.add_photo("i.heic", "Phone A", image_format="HEIF")
+
+        summary = process_resave_checks(
+            self.record_directory
+        )
+
+        camera = summary["cameras"]["maker phone a"]
+
+        self.assertEqual(
+            (camera["jpegs"], camera["heif"], camera["table_variants"], camera["flagged"]),
+            (4, 1, 2, 1),
+        )
+        self.assertEqual(
+            camera["qualities"],
+            {95: 3, 80: 1},
+        )
+        self.assertEqual(
+            [(item["relative_path"], item["quality"]) for item in summary["flagged"]],
+            [("a_low.jpg", 80)],
+        )
+
     def test_other_fields_of_the_record_are_kept(
         self,
     ):

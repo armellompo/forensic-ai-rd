@@ -230,6 +230,36 @@ def process_resave_checks(
         if key is not None:
             by_camera[key].append(record)
 
+    # How varied each camera is: many table sets in its own photos mean
+    # a table seen only once is weak evidence on its own.
+    cameras = {}
+
+    for key, siblings in sorted(by_camera.items()):
+        jpegs = [
+            structures[sibling["relative_path"]]
+            for sibling in siblings
+            if sibling["relative_path"] in structures
+        ]
+
+        cameras[key] = {
+            "photos": len(siblings),
+            "jpegs": len(jpegs),
+            "heif": sum(
+                sibling.get("image_format") in HEIF_FORMATS
+                for sibling in siblings
+            ),
+            "table_variants": len(
+                {structure["table_signature"] for structure in jpegs}
+            ),
+            "qualities": dict(
+                Counter(
+                    structure["estimated_quality"]
+                    for structure in jpegs
+                ).most_common()
+            ),
+            "flagged": 0,
+        }
+
     status_counts = Counter()
     flag_counts = Counter()
     flagged = []
@@ -266,11 +296,14 @@ def process_resave_checks(
         flag_counts.update(check["flags"])
 
         if check["resave_suspected"]:
+            cameras[key]["flagged"] += 1
+
             flagged.append(
                 {
                     "relative_path": relative_path,
                     "camera": key,
                     "status": check["status"],
+                    "quality": check["estimated_quality"],
                     "flags": check["flags"],
                 }
             )
@@ -301,6 +334,7 @@ def process_resave_checks(
         "flag_counts": dict(
             flag_counts.most_common()
         ),
+        "cameras": cameras,
         "flagged": flagged,
         "failed_files": len(failures),
         "failures": failures,
@@ -331,12 +365,27 @@ def print_summary(
         print(f"  {flag}: {count}")
 
     print()
+    print("Per camera (JPEGs, HEIC, distinct table sets, JPEG qualities, flagged):")
+
+    for key, camera in summary["cameras"].items():
+        qualities = ", ".join(
+            f"{quality}x{count}"
+            for quality, count in camera["qualities"].items()
+        )
+
+        print(
+            f"  {key:<32} JPEG {camera['jpegs']:>3}  HEIC {camera['heif']:>3}  "
+            f"tables {camera['table_variants']:>2}  quality [{qualities}]  "
+            f"flagged {camera['flagged']}"
+        )
+
+    print()
     print(f"Flagged as probably re-saved: {len(summary['flagged'])}")
 
     for item in summary["flagged"]:
         print(
             f"  {item['relative_path']}  [{item['status']}]  "
-            f"{', '.join(item['flags'])}"
+            f"quality {item['quality']}  {', '.join(item['flags'])}"
         )
 
 
