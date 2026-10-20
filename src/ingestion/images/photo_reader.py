@@ -637,6 +637,7 @@ LATER_STAGE_FIELDS = (
     "blocks",
     "object_detections",
     "resave_check",
+    "copy_move_check",
 )
 
 

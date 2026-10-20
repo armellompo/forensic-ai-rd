@@ -1,11 +1,17 @@
+import hashlib
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image
 
 from src.ingestion.images.copy_move import (
+    copy_move_status,
     detect_copy_move,
+    process_copy_move_checks,
 )
 
 
@@ -185,6 +191,138 @@ class TestCopyMove(
         self.assertEqual(
             detect_copy_move(forged)["inliers"],
             detect_copy_move(forged)["inliers"],
+        )
+
+
+class TestCopyMoveCollection(
+    unittest.TestCase
+):
+
+    def setUp(
+        self,
+    ):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+
+        root = Path(self.temporary_directory.name)
+
+        self.source_root = root / "Photo data"
+        self.record_directory = root / "source_images"
+        self.source_root.mkdir()
+        self.record_directory.mkdir()
+
+        (self.record_directory / "photo_ingestion_summary.json").write_text(
+            json.dumps({"source_root": str(self.source_root)}),
+            encoding="utf-8",
+        )
+
+    def tearDown(
+        self,
+    ):
+        self.temporary_directory.cleanup()
+
+    def add_photo(
+        self,
+        name,
+        pixels,
+    ):
+        path = self.source_root / name
+        Image.fromarray(pixels).save(path, "PNG")
+
+        record = {
+            "file_name": name,
+            "relative_path": name,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "visual_description": {"description": "kept"},
+        }
+
+        record_path = self.record_directory / f"{name}.json"
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+
+        return record_path
+
+    def load(
+        self,
+        record_path,
+    ):
+        return json.loads(record_path.read_text(encoding="utf-8"))
+
+    def test_status_levels(
+        self,
+    ):
+        self.assertEqual(
+            [copy_move_status(count) for count in (0, 5, 6, 9, 10, 40)],
+            ["none", "none", "weak", "weak", "suspected", "suspected"],
+        )
+
+    def test_forged_photo_is_suspected_and_clean_photo_is_not(
+        self,
+    ):
+        forged = self.add_photo(
+            "forged.png",
+            copy_patch(texture(), (40, 50), (300, 200)),
+        )
+        clean = self.add_photo(
+            "clean.png",
+            texture(seed=3),
+        )
+
+        summary = process_copy_move_checks(
+            self.record_directory
+        )
+
+        check = self.load(forged)["copy_move_check"]
+
+        self.assertEqual(
+            check["status"],
+            "suspected",
+        )
+        self.assertIsNotNone(
+            check["boxes"]
+        )
+        self.assertNotIn(
+            "points",
+            check,
+        )
+        self.assertEqual(
+            self.load(clean)["copy_move_check"]["status"],
+            "none",
+        )
+        self.assertEqual(
+            self.load(forged)["visual_description"]["description"],
+            "kept",
+        )
+        self.assertEqual(
+            summary["status_counts"],
+            {"none": 1, "suspected": 1},
+        )
+        self.assertEqual(
+            [item["relative_path"] for item in summary["suspected"]],
+            ["forged.png"],
+        )
+
+    def test_changed_photo_is_refused(
+        self,
+    ):
+        path = self.add_photo(
+            "a.png",
+            texture(),
+        )
+
+        record = self.load(path)
+        record["sha256"] = "1" * 64
+        path.write_text(json.dumps(record), encoding="utf-8")
+
+        summary = process_copy_move_checks(
+            self.record_directory
+        )
+
+        self.assertEqual(
+            summary["failed_files"],
+            1,
+        )
+        self.assertNotIn(
+            "copy_move_check",
+            self.load(path),
         )
 
 

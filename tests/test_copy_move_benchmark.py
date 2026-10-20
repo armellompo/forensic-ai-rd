@@ -329,6 +329,18 @@ class TestBenchmark(
             len(FORGED_VARIANTS),
         )
 
+        # The test object covers 3600 / (320 x 240) = 4.7% of the photo.
+        bands = {row["band"]: row for row in report["by_object_size"]}
+
+        self.assertEqual(
+            (bands["2.5-5%"]["detected"], bands["2.5-5%"]["forged"]),
+            (2, 4),
+        )
+        self.assertEqual(
+            bands["5-10%"]["forged"],
+            0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

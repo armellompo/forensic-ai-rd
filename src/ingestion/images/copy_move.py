@@ -20,14 +20,29 @@ reported in the photo's own pixels.
 
 Not covered: mirrored or heavily blurred copies, and regions pasted
 from another photo (splicing).
+
+Example (adds a copy-move check to every photo record):
+    python -m src.ingestion.images.copy_move
 """
 
+import argparse
+import json
 import math
+from collections import Counter
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
+
+from src.ingestion.images.photo_describer import (
+    find_record_paths,
+    load_source_root,
+)
+from src.ingestion.images.photo_reader import (
+    DEFAULT_OUTPUT_DIRECTORY as DEFAULT_RECORD_DIRECTORY,
+    calculate_sha256,
+)
 
 
 METHOD = "SIFT, g2NN matching, RANSAC (Amerini et al. 2011)"
@@ -40,8 +55,16 @@ MINIMUM_DISTANCE = 10.0
 RANSAC_THRESHOLD = 3.0
 RANDOM_SEED = 0
 
-# Pairs that must share one transform before a photo is flagged.
+# Pairs that must share one transform before a photo is flagged. On the
+# COCO forgery benchmark (the development set), 10 flagged 0 of 440
+# untouched photos and caught half the forgeries; 6 caught 66% but
+# flagged 1.8% of untouched photos, so 6-9 only marks a photo for review.
 MINIMUM_INLIERS = 10
+WEAK_INLIERS = 6
+
+STATUS_SUSPECTED = "suspected"
+STATUS_WEAK = "weak"
+STATUS_NONE = "none"
 
 
 def to_grey(
@@ -313,3 +336,210 @@ def analyze_photo_copy_move(
             max_side,
             minimum_inliers,
         )
+
+
+def copy_move_status(
+    inliers: int,
+    minimum_inliers: int = MINIMUM_INLIERS,
+    weak_inliers: int = WEAK_INLIERS,
+) -> str:
+    """'suspected', 'weak' (worth a look) or 'none'."""
+
+    if inliers >= minimum_inliers:
+        return STATUS_SUSPECTED
+
+    if inliers >= weak_inliers:
+        return STATUS_WEAK
+
+    return STATUS_NONE
+
+
+def process_copy_move_checks(
+    record_directory: Path = DEFAULT_RECORD_DIRECTORY,
+    source_root: Path | None = None,
+    max_side: int = MAX_SIDE,
+) -> dict[str, object]:
+    """Add a copy-move check to every photo record."""
+
+    if source_root is None:
+        source_root = load_source_root(
+            record_directory
+        )
+
+    photos_checked = 0
+    status_counts = Counter()
+    listed = {
+        STATUS_SUSPECTED: [],
+        STATUS_WEAK: [],
+    }
+    failures = []
+
+    for record_path in find_record_paths(
+        record_directory
+    ):
+        record = json.loads(
+            record_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+        if not (
+            isinstance(record.get("sha256"), str)
+            and isinstance(record.get("relative_path"), str)
+        ):
+            continue
+
+        photos_checked += 1
+        relative_path = record["relative_path"]
+
+        try:
+            file_path = source_root / relative_path
+
+            if calculate_sha256(file_path) != record["sha256"]:
+                raise ValueError(
+                    "Photo has changed since metadata extraction: "
+                    f"{relative_path}"
+                )
+
+            result = analyze_photo_copy_move(
+                file_path,
+                max_side,
+            )
+
+        except (ValueError, OSError) as error:
+            failures.append(
+                {
+                    "relative_path": relative_path,
+                    "error": str(error),
+                }
+            )
+
+            print(
+                f"FAILED: {relative_path}: {error}"
+            )
+
+            continue
+
+        # The matched points can run to hundreds; the boxes say where.
+        check = {
+            key: value
+            for key, value in result.items()
+            if key != "points"
+        }
+
+        check["status"] = copy_move_status(
+            result["inliers"]
+        )
+        check["weak_inliers"] = WEAK_INLIERS
+
+        status_counts[check["status"]] += 1
+
+        if check["status"] in listed:
+            listed[check["status"]].append(
+                {
+                    "relative_path": relative_path,
+                    "inliers": check["inliers"],
+                    "transform": check["transform"],
+                }
+            )
+
+        # Re-read so fields another stage saved meanwhile are kept.
+        current = json.loads(
+            record_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+        current["copy_move_check"] = check
+
+        record_path.write_text(
+            json.dumps(
+                current,
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        if photos_checked % 25 == 0:
+            print(f"  {photos_checked} photos")
+
+    return {
+        "photos_checked": photos_checked,
+        "minimum_inliers": MINIMUM_INLIERS,
+        "weak_inliers": WEAK_INLIERS,
+        "status_counts": dict(
+            sorted(status_counts.items())
+        ),
+        "suspected": listed[STATUS_SUSPECTED],
+        "weak": listed[STATUS_WEAK],
+        "failed_files": len(failures),
+        "failures": failures,
+    }
+
+
+def print_summary(
+    summary: dict[str, object],
+) -> None:
+    """Print counts and the names of photos to look at (no content)."""
+
+    print()
+    print("=" * 80)
+    print("COPY-MOVE CHECK SUMMARY")
+    print("=" * 80)
+    print(f"Photos checked:  {summary['photos_checked']}")
+    print(f"Failed files:    {summary['failed_files']}")
+    print(
+        f"Rule: suspected at {summary['minimum_inliers']}+ matches sharing "
+        f"one transform; weak at {summary['weak_inliers']}-"
+        f"{summary['minimum_inliers'] - 1}"
+    )
+    print()
+    print("Status:")
+
+    for status, count in summary["status_counts"].items():
+        print(f"  {status}: {count}")
+
+    for status in (STATUS_SUSPECTED, STATUS_WEAK):
+        print()
+        print(f"{status.capitalize()}: {len(summary[status])}")
+
+        for item in summary[status]:
+            transform = item["transform"]
+
+            print(
+                f"  {item['relative_path']}  {item['inliers']} matches  "
+                f"shift {transform['shift']}  "
+                f"rotation {transform['rotation_degrees']}  "
+                f"scale {transform['scale']}"
+            )
+
+
+def main() -> None:
+    """Run the copy-move check on photo records from the command line."""
+
+    parser = argparse.ArgumentParser(
+        description="Look for regions copied within the same photo.",
+    )
+
+    parser.add_argument(
+        "--record-directory",
+        type=Path,
+        default=DEFAULT_RECORD_DIRECTORY,
+    )
+    parser.add_argument("--source-root", type=Path, default=None)
+    parser.add_argument("--max-side", type=int, default=MAX_SIDE)
+
+    arguments = parser.parse_args()
+
+    print_summary(
+        process_copy_move_checks(
+            record_directory=arguments.record_directory,
+            source_root=arguments.source_root,
+            max_side=arguments.max_side,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

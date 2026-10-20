@@ -242,6 +242,14 @@ STAGES = (
         inputs=("outputs/source_images",),
         outputs=("outputs/source_images",),
     ),
+    # SIFT keypoint matching on the CPU; about a second per photo or less.
+    Stage(
+        name="copy_move",
+        group="photos",
+        module="src.ingestion.images.copy_move",
+        inputs=("outputs/source_images",),
+        outputs=("outputs/source_images",),
+    ),
     Stage(
         name="photo_descriptions",
         group="photos",

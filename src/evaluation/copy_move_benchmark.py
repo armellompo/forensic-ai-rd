@@ -86,6 +86,13 @@ LOCATED_SHARE = 0.5
 
 THRESHOLDS = (4, 6, 8, 10, 15, 20, 30)
 
+# Object size as a share of the photo; the last band includes its top.
+SIZE_BANDS = (
+    (0.01, 0.025, "1-2.5%"),
+    (0.025, 0.05, "2.5-5%"),
+    (0.05, 0.10, "5-10%"),
+)
+
 
 def polygon_mask(
     segmentation: list[list[float]],
@@ -482,6 +489,7 @@ def score(
                 "variant": entry["variant"],
                 "file_name": entry["file_name"],
                 "forged": entry["forged"],
+                "object_share": entry["object_share"],
                 "inliers": result["inliers"],
                 "located_share": share,
             }
@@ -545,6 +553,27 @@ def score(
             }
         )
 
+    by_size = []
+
+    for low, high, band in SIZE_BANDS:
+        band_rows = [
+            row
+            for row in forged
+            if low <= row["object_share"] < high
+            or (high == SIZE_BANDS[-1][1] and row["object_share"] == high)
+        ]
+
+        by_size.append(
+            {
+                "band": band,
+                "forged": len(band_rows),
+                "detected": sum(
+                    row["inliers"] >= minimum_inliers
+                    for row in band_rows
+                ),
+            }
+        )
+
     true_positives = sum(row["inliers"] >= minimum_inliers for row in forged)
     false_positives = sum(row["inliers"] >= minimum_inliers for row in originals)
 
@@ -562,6 +591,7 @@ def score(
         "skipped": forgeries["skipped"],
         "variants": variants,
         "thresholds": sweep,
+        "by_object_size": by_size,
         "precision": precision,
         "recall": recall,
         "f1": (
@@ -618,6 +648,18 @@ def print_report(
         f"All versions: precision {report['precision'] or 0:.1%}, "
         f"recall {report['recall'] or 0:.1%}, F1 {report['f1'] or 0:.1%}"
     )
+    print()
+    print("Forgeries caught by object size (share of the photo):")
+
+    for row in report["by_object_size"]:
+        rate = (
+            f"{row['detected'] / row['forged']:.0%}"
+            if row["forged"]
+            else "-"
+        )
+
+        print(f"  {row['band']:<7} {row['detected']:>3}/{row['forged']:<3} {rate}")
+
     print()
     print("Flag rule sweep (minimum matches: detected, false alarms):")
 
