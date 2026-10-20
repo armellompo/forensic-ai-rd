@@ -245,6 +245,60 @@ def summarise(
     }
 
 
+def false_alarm_spread(
+    rows: list[dict[str, object]],
+    level: int = MINIMUM_INLIERS,
+) -> dict[str, int]:
+    """Whether false alarms come from a few originals flagged again and again.
+
+    Each original appears in 25 versions (plain and 24 processed); one
+    whose content repeats will be flagged in most of them.
+    """
+
+    versions = Counter()
+    flagged = Counter()
+
+    for row in rows:
+        if row["forged"]:
+            continue
+
+        versions[row["number"]] += 1
+
+        if row["inliers"] >= level:
+            flagged[row["number"]] += 1
+
+    repeat = [
+        number
+        for number, count in flagged.items()
+        if count > versions[number] / 2
+    ]
+
+    return {
+        "originals": len(versions),
+        "flags": sum(flagged.values()),
+        "flagged_ever": len(flagged),
+        "flagged_in_most_versions": len(repeat),
+        "flags_from_those": sum(flagged[number] for number in repeat),
+    }
+
+
+def print_spread(
+    spread: dict[str, int],
+) -> None:
+    """Print where the false alarms come from."""
+
+    print()
+    print("False alarms by original photo:")
+    print(f"  Originals:                          {spread['originals']}")
+    print(f"  False alarms, all versions:         {spread['flags']}")
+    print(f"  Originals flagged at least once:    {spread['flagged_ever']}")
+    print(
+        f"  Originals flagged in most versions: "
+        f"{spread['flagged_in_most_versions']} "
+        f"(giving {spread['flags_from_those']} of the {spread['flags']} false alarms)"
+    )
+
+
 def score(
     directory: Path = DEFAULT_DIRECTORY,
     detector=analyze_photo_copy_move,
@@ -315,6 +369,7 @@ def score(
         "minimum_inliers": MINIMUM_INLIERS,
         "weak_inliers": WEAK_INLIERS,
         "overall": summarise(rows),
+        "false_alarm_spread": false_alarm_spread(rows),
         "families": {
             family: summarise(
                 [
@@ -390,6 +445,10 @@ def print_report(
     for processing, result in report["processing"].items():
         print(format_line(processing, result))
 
+    print_spread(
+        report["false_alarm_spread"]
+    )
+
 
 def main() -> None:
     """Prepare or score the CoMoFoD test from the command line."""
@@ -398,10 +457,38 @@ def main() -> None:
         description="Test copy-move detection on CoMoFoD.",
     )
 
-    parser.add_argument("step", choices=["prepare", "score"])
+    parser.add_argument("step", choices=["prepare", "score", "recount"])
     parser.add_argument("--directory", type=Path, default=DEFAULT_DIRECTORY)
 
     arguments = parser.parse_args()
+
+    if arguments.step == "recount":
+        # Recount from saved results, without running the detector again.
+        results_path = arguments.directory / RESULTS_FILE
+
+        report = json.loads(
+            results_path.read_text(
+                encoding="utf-8"
+            )
+        )
+
+        report["false_alarm_spread"] = false_alarm_spread(
+            report["rows"]
+        )
+
+        results_path.write_text(
+            json.dumps(
+                report,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+        print_spread(
+            report["false_alarm_spread"]
+        )
+
+        return
 
     if arguments.step == "prepare":
         prepared = prepare(

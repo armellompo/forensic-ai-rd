@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image
 
 from src.evaluation.comofod_benchmark import (
+    false_alarm_spread,
     parse_name,
     prepare,
     score,
@@ -144,6 +145,50 @@ class TestComofodBenchmark(
         self.assertEqual(
             report["overall"]["detected"]["count"],
             1,
+        )
+        self.assertEqual(
+            report["false_alarm_spread"]["flagged_ever"],
+            1,
+        )
+
+    def test_false_alarms_are_traced_to_their_originals(
+        self,
+    ):
+        def row(
+            number,
+            processing,
+            inliers,
+            forged=False,
+        ):
+            return {
+                "number": number,
+                "processing": processing,
+                "forged": forged,
+                "inliers": inliers,
+                "located_share": None,
+            }
+
+        spread = false_alarm_spread(
+            [
+                row("001", "none", 12),
+                row("001", "JC1", 15),
+                row("001", "JC2", 0),
+                row("002", "none", 11),
+                row("002", "JC1", 0),
+                row("003", "none", 0),
+                row("001", "none", 30, forged=True),
+            ]
+        )
+
+        self.assertEqual(
+            spread,
+            {
+                "originals": 3,
+                "flags": 3,
+                "flagged_ever": 2,
+                "flagged_in_most_versions": 1,
+                "flags_from_those": 2,
+            },
         )
 
 
