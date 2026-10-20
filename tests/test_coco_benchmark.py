@@ -7,6 +7,7 @@ from pathlib import Path
 from src.evaluation.coco_benchmark import (
     MINIMUM_OBJECT_AREA,
     build_ground_truth,
+    compare_channel_orders,
     extract_zip_member,
     predict_subject,
     sample_images,
@@ -48,6 +49,7 @@ def photo(
     description,
     objects,
     people_count=0,
+    detections=(),
 ):
     return {
         "relative_path": file_name,
@@ -55,6 +57,10 @@ def photo(
         "description": description,
         "objects": objects,
         "people_count": people_count,
+        "detected_objects": [
+            {"label": label, "score": score}
+            for label, score in detections
+        ],
     }
 
 
@@ -208,6 +214,57 @@ class TestPrediction(
             predict_subject(phone, "cell phone", use_synonyms=False)
         )
 
+    def test_description_variants_ignore_detections(
+        self,
+    ):
+        kitchen = photo(
+            "k.jpg",
+            "A kitchen counter.",
+            ["counter"],
+            detections=[("knife", 0.9)],
+        )
+
+        self.assertFalse(
+            predict_subject(kitchen, "knife", use_synonyms=True)
+        )
+        self.assertTrue(
+            predict_subject(
+                kitchen,
+                "knife",
+                use_synonyms=False,
+                use_descriptions=False,
+                detection_score=0.35,
+            )
+        )
+
+    def test_detector_score_cut_off(
+        self,
+    ):
+        kitchen = photo(
+            "k.jpg",
+            "A kitchen counter.",
+            ["counter"],
+            detections=[("knife", 0.4)],
+        )
+
+        self.assertTrue(
+            predict_subject(kitchen, "knife", False, use_descriptions=False, detection_score=0.35)
+        )
+        self.assertFalse(
+            predict_subject(kitchen, "knife", False, use_descriptions=False, detection_score=0.5)
+        )
+
+    def test_combined_uses_either_source(
+        self,
+    ):
+        described = photo("d.jpg", "A dog on grass.", ["dog"])
+        detected = photo("e.jpg", "Grass.", ["grass"], detections=[("dog", 0.8)])
+
+        for item in (described, detected):
+            self.assertTrue(
+                predict_subject(item, "dog", True, detection_score=0.35)
+            )
+
     def test_people_count_predictor(
         self,
     ):
@@ -344,6 +401,133 @@ class TestScoring(
         self.assertEqual(
             person_synonyms["false_negatives"],
             1,
+        )
+        self.assertNotIn(
+            "detector",
+            report["subjects"]["dog"],
+        )
+
+    def test_detector_columns_appear_when_photos_have_detections(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            records = root / "records"
+            records.mkdir()
+
+            (records / "000000000003.jpg.json").write_text(
+                json.dumps(
+                    {
+                        "file_name": "000000000003.jpg",
+                        "relative_path": "000000000003.jpg",
+                        "sha256": "3" * 64,
+                        "exif": {},
+                        "visual_description": {
+                            "description": "A red car on a street.",
+                            "objects": ["car", "street"],
+                            "people_count": 0,
+                        },
+                        "object_detections": {
+                            "detections": [
+                                {"label": "person", "score": 0.6, "box": [0, 0, 1, 1]},
+                            ],
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            sample_path = root / "sample.json"
+            sample_path.write_text(
+                json.dumps(
+                    {
+                        "subjects": ["person"],
+                        "images": [
+                            {"image_id": 3, "file_name": "000000000003.jpg", "truth": {"person": True}},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            person = score_benchmark(
+                sample_path,
+                records,
+            )["subjects"]["person"]
+
+        self.assertEqual(
+            person["with_synonyms"]["true_positives"],
+            0,
+        )
+        self.assertEqual(
+            person["detector"]["true_positives"],
+            1,
+        )
+        self.assertEqual(
+            person["combined"]["true_positives"],
+            1,
+        )
+        self.assertEqual(
+            person["detector_by_score"]["0.5"]["true_positives"],
+            1,
+        )
+        self.assertEqual(
+            person["detector_by_score"]["0.7"]["true_positives"],
+            0,
+        )
+
+
+class TestChannelOrderCheck(
+    unittest.TestCase
+):
+
+    def test_order_agreeing_with_labels_is_chosen(
+        self,
+    ):
+        images = [
+            {"file_name": "a.jpg", "truth": {"dog": True, "cat": False}},
+            {"file_name": "b.jpg", "truth": {"dog": False, "cat": True}},
+            {"file_name": "c.jpg", "truth": {"dog": None, "cat": False}},
+        ]
+
+        truth_labels = {
+            "a.jpg": ["dog"],
+            "b.jpg": ["cat"],
+            "c.jpg": [],
+        }
+
+        def analyze(
+            file_path,
+            channel_order,
+        ):
+            labels = (
+                truth_labels[file_path.name]
+                if channel_order == "bgr"
+                else ["cat"]
+            )
+
+            return [
+                {"label": label, "score": 0.9}
+                for label in labels
+            ]
+
+        best, agreement = compare_channel_orders(
+            images,
+            Path("images"),
+            analyze,
+        )
+
+        self.assertEqual(
+            best,
+            "bgr",
+        )
+        self.assertEqual(
+            agreement["bgr"],
+            1.0,
+        )
+        self.assertLess(
+            agreement["rgb"],
+            1.0,
         )
 
 

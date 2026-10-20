@@ -631,10 +631,11 @@ def build_output_path(
     )
 
 
-# Fields added by later stages, such as the Stage 2 descriptions.
+# Fields added by later stages: descriptions and object detections.
 LATER_STAGE_FIELDS = (
     "visual_description",
     "blocks",
+    "object_detections",
 )
 
 
@@ -642,7 +643,7 @@ def carry_over_later_stages(
     record: dict[str, object],
     output_directory: Path,
 ) -> dict[str, object]:
-    """Keep descriptions from the existing record if the photo is unchanged.
+    """Keep later-stage results from the existing record if the photo is unchanged.
 
     Rewriting a record from scratch would otherwise erase work such as
     model descriptions, which take about a minute per photo.
@@ -669,7 +670,11 @@ def carry_over_later_stages(
     if (
         not isinstance(existing, dict)
         or existing.get("sha256") != record["sha256"]
-        or "visual_description" not in existing
+        or not any(
+            field in existing
+            for field in LATER_STAGE_FIELDS
+            if field != "blocks"
+        )
     ):
         return record
 

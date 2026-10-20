@@ -998,6 +998,52 @@ class TestPhotoReader(
             1,
         )
 
+    def test_rerun_keeps_object_detections_without_a_description(
+        self,
+    ):
+        self.save_image(
+            "photo.jpg",
+            self.build_pattern_image(1),
+        )
+
+        output_directory = Path(
+            self.temporary_directory.name
+        ) / "source_images"
+
+        process_photo_directory(
+            source_root=self.source_root,
+            output_directory=output_directory,
+        )
+
+        record_path = output_directory / "photo.jpg.json"
+
+        record = json.loads(
+            record_path.read_text(
+                encoding="utf-8"
+            )
+        )
+        record["object_detections"] = {
+            "detections": [{"label": "dog", "score": 0.9}],
+        }
+        record_path.write_text(
+            json.dumps(record),
+            encoding="utf-8",
+        )
+
+        process_photo_directory(
+            source_root=self.source_root,
+            output_directory=output_directory,
+        )
+
+        self.assertEqual(
+            json.loads(
+                record_path.read_text(
+                    encoding="utf-8"
+                )
+            )["object_detections"]["detections"][0]["label"],
+            "dog",
+        )
+
     def test_rerun_drops_descriptions_when_the_photo_changed(
         self,
     ):

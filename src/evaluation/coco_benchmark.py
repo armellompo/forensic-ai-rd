@@ -5,10 +5,15 @@ This runs the real photo pipeline on a sample and checks, per subject,
 how often a search finds the photos that contain it (recall) and how
 often what it finds is right (precision).
 
-Three steps, each restartable:
+Steps, each restartable:
     python -m src.evaluation.coco_benchmark prepare    # download, sample
     python -m src.evaluation.coco_benchmark describe   # vision server on
+    python -m src.evaluation.coco_benchmark detect     # object detector
     python -m src.evaluation.coco_benchmark score
+
+The object detector (YOLOX) was trained on COCO's training photos and
+never saw these validation photos, which is the standard way to test
+it; on real evidence it will do somewhat worse.
 
 Fairness rules:
 - Objects smaller than COCO's "small" size (32x32 pixels) do not count
@@ -215,33 +220,108 @@ def sample_images(
     )
 
 
+DETECTOR_SEARCH_SCORE = 0.35
+DETECTOR_SCORE_SWEEP = (0.25, 0.35, 0.5, 0.7)
+CHANNEL_CHECK_PHOTOS = 20
+
+
 def predict_subject(
     photo: dict[str, object],
     subject: str,
     use_synonyms: bool,
     use_people_count: bool = False,
+    use_descriptions: bool = True,
+    detection_score: float | None = None,
 ) -> bool:
-    """Would a search for this subject return the photo?"""
+    """Would a search for this subject return the photo?
 
-    terms = [subject]
+    Descriptions and detector labels are separate sources, switched on
+    independently, so each can be measured alone and combined.
+    """
 
-    if use_synonyms:
-        terms.extend(
-            SYNONYMS.get(subject, [])
+    found = False
+
+    if use_descriptions:
+        terms = [subject]
+
+        if use_synonyms:
+            terms.extend(
+                SYNONYMS.get(subject, [])
+            )
+
+        found = any(
+            matches_filters(
+                photo,
+                required_objects=[term],
+                detection_score=None,
+            )
+            for term in terms
         )
 
-    found = any(
-        matches_filters(
-            photo,
-            required_objects=[term],
+    if detection_score is not None:
+        # Detector labels are COCO category names.
+        found = found or any(
+            detection["label"] == subject
+            and detection["score"] >= detection_score
+            for detection in photo.get("detected_objects") or []
         )
-        for term in terms
-    )
 
     if use_people_count and subject == "person":
         found = found or (photo.get("people_count") or 0) > 0
 
     return found
+
+
+def compare_channel_orders(
+    images: list[dict[str, object]],
+    images_directory: Path,
+    analyze,
+    check_photos: int = CHANNEL_CHECK_PHOTOS,
+    score: float = DETECTOR_SEARCH_SCORE,
+) -> tuple[str, dict[str, float]]:
+    """Find which colour order makes the detector agree with COCO labels.
+
+    analyze(file_path, channel_order) returns detections. Agreement is
+    the share of (photo, subject) checks where "detected" matches the
+    label; ties go to RGB.
+    """
+
+    agreement = {}
+
+    for channel_order in ("rgb", "bgr"):
+        matches = 0
+        checks = 0
+
+        for image in images[:check_photos]:
+            labels = {
+                detection["label"]
+                for detection in analyze(
+                    images_directory / image["file_name"],
+                    channel_order,
+                )
+                if detection["score"] >= score
+            }
+
+            for subject, truth in image["truth"].items():
+                if truth is None:
+                    continue
+
+                checks += 1
+                matches += (subject in labels) == truth
+
+        agreement[channel_order] = (
+            matches / checks
+            if checks
+            else 0.0
+        )
+
+    best = (
+        "bgr"
+        if agreement["bgr"] > agreement["rgb"]
+        else "rgb"
+    )
+
+    return best, agreement
 
 
 def subject_metrics(
@@ -327,6 +407,11 @@ def score_benchmark(
         if image["file_name"] in photos
     ]
 
+    has_detections = any(
+        photo.get("detected_objects")
+        for _, photo in described
+    )
+
     subjects = {}
 
     for subject in sample["subjects"]:
@@ -346,25 +431,57 @@ def score_benchmark(
                 use_people_count=True,
             )
 
-        subjects[subject] = {
+        if has_detections:
+            variants["detector"] = dict(
+                use_synonyms=False,
+                use_descriptions=False,
+                detection_score=DETECTOR_SEARCH_SCORE,
+            )
+            variants["combined"] = dict(
+                use_synonyms=True,
+                detection_score=DETECTOR_SEARCH_SCORE,
+            )
+
+        def score_variant(
+            options,
+        ):
+            return subject_metrics(
+                [
+                    predict_subject(photo, subject, **options)
+                    for _, photo in described
+                ],
+                truths,
+            )
+
+        result = {
             "photos_with_subject": sum(
                 1
                 for truth in truths
                 if truth is True
             ),
             **{
-                name: subject_metrics(
-                    [
-                        predict_subject(photo, subject, **options)
-                        for _, photo in described
-                    ],
-                    truths,
-                )
+                name: score_variant(options)
                 for name, options in variants.items()
             },
         }
 
+        if has_detections:
+            result["detector_by_score"] = {
+                str(score): score_variant(
+                    dict(
+                        use_synonyms=False,
+                        use_descriptions=False,
+                        detection_score=score,
+                    )
+                )
+                for score in DETECTOR_SCORE_SWEEP
+            }
+
+        subjects[subject] = result
+
     return {
+        "has_detections": has_detections,
+        "detector_search_score": DETECTOR_SEARCH_SCORE,
         "sample_images": len(sample["images"]),
         "described_images": len(described),
         "not_described": len(sample["images"]) - len(described),
@@ -542,6 +659,47 @@ def describe(
     )
 
 
+def detect(
+    directory: Path,
+) -> None:
+    """Check the detector's colour order, then detect objects in the sample."""
+
+    from src.ingestion.images import object_detector
+
+    sample = json.loads(
+        (directory / SAMPLE_FILE).read_text(
+            encoding="utf-8"
+        )
+    )
+
+    forward = object_detector.load_object_detector()
+    images_directory = directory / IMAGES_DIRECTORY
+
+    best, agreement = compare_channel_orders(
+        sample["images"],
+        images_directory,
+        lambda file_path, channel_order: object_detector.analyze_photo_objects(
+            file_path,
+            forward,
+            channel_order,
+        ),
+    )
+
+    print(
+        f"Colour order check on {CHANNEL_CHECK_PHOTOS} photos: "
+        f"RGB agrees {agreement['rgb']:.0%}, BGR agrees "
+        f"{agreement['bgr']:.0%} -> using {best.upper()}"
+    )
+
+    object_detector.print_summary(
+        object_detector.process_object_detections(
+            record_directory=directory / RECORDS_DIRECTORY,
+            forward=forward,
+            channel_order=best,
+        )
+    )
+
+
 def format_measure(
     metrics: dict[str, object],
 ) -> str:
@@ -606,6 +764,58 @@ def print_report(
             f"{format_measure(person['synonyms_or_people_count'])}"
         )
 
+    if not report.get("has_detections"):
+        return
+
+    print()
+    print(
+        f"{'Subject':<12} {'Photos':>6}   "
+        f"{'Detector only (score >= 0.35)':<36}   "
+        "Description + detector"
+    )
+
+    for subject, result in report["subjects"].items():
+        print(
+            f"{subject:<12} {result['photos_with_subject']:>6}   "
+            f"{format_measure(result['detector']):<36}   "
+            f"{format_measure(result['combined'])}"
+        )
+
+    print()
+    print("Detector only, by confidence cut-off (precision / recall):")
+    print(
+        f"{'Subject':<12} "
+        + "".join(
+            f"{'>= ' + str(score):>14}"
+            for score in DETECTOR_SCORE_SWEEP
+        )
+    )
+
+    def short(
+        metrics: dict[str, object],
+    ) -> str:
+        precision = (
+            f"{metrics['precision']:.0%}"
+            if metrics["precision"] is not None
+            else "n/a"
+        )
+        recall = (
+            f"{metrics['recall']:.0%}"
+            if metrics["recall"] is not None
+            else "n/a"
+        )
+
+        return f"{precision} / {recall}"
+
+    for subject, result in report["subjects"].items():
+        print(
+            f"{subject:<12} "
+            + "".join(
+                f"{short(result['detector_by_score'][str(score)]):>14}"
+                for score in DETECTOR_SCORE_SWEEP
+            )
+        )
+
 
 def main() -> None:
     """Prepare, describe or score the COCO benchmark."""
@@ -616,7 +826,7 @@ def main() -> None:
 
     parser.add_argument(
         "command",
-        choices=["prepare", "describe", "score"],
+        choices=["prepare", "describe", "detect", "score"],
     )
     parser.add_argument("--directory", type=Path, default=DEFAULT_DIRECTORY)
     parser.add_argument("--per-subject", type=int, default=DEFAULT_PER_SUBJECT)
@@ -656,6 +866,12 @@ def main() -> None:
 
     if arguments.command == "describe":
         describe(
+            directory
+        )
+        return
+
+    if arguments.command == "detect":
+        detect(
             directory
         )
         return

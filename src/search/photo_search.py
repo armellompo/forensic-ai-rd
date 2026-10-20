@@ -75,6 +75,28 @@ EARTH_RADIUS_KM = 6371.0088
 # Photos within this distance count as the same place.
 DEFAULT_PLACE_RADIUS_KM = 0.15
 
+# Object detector confidence a detection needs to count in search; same
+# default as object_detector.DEFAULT_SEARCH_SCORE.
+DEFAULT_DETECTION_SCORE = 0.35
+
+
+def read_detections(
+    record: dict[str, object],
+) -> list[dict[str, object]]:
+    """Object detector labels and scores stored on a photo record."""
+
+    detections = (
+        record.get("object_detections") or {}
+    ).get("detections") or []
+
+    return [
+        {
+            "label": str(detection["label"]),
+            "score": float(detection["score"]),
+        }
+        for detection in detections
+    ]
+
 
 def build_photo_text(
     record: dict[str, object],
@@ -109,6 +131,19 @@ def build_photo_text(
     if description.get("setting"):
         parts.append(
             f"Setting: {description['setting']}"
+        )
+
+    detected = sorted(
+        {
+            detection["label"]
+            for detection in read_detections(record)
+            if detection["score"] >= DEFAULT_DETECTION_SCORE
+        }
+    )
+
+    if detected:
+        parts.append(
+            "Detected: " + ", ".join(detected)
         )
 
     return "\n".join(
@@ -190,6 +225,7 @@ def load_described_photos(
                 "setting": description.get("setting"),
                 "people_count": description.get("people_count"),
                 "description_model": description.get("model"),
+                "detected_objects": read_detections(record),
                 "text": text,
             }
         )
@@ -543,8 +579,15 @@ def matches_filters(
     hours: tuple[int, int] | None = None,
     near: tuple[float, float] | None = None,
     radius_km: float = 1.0,
+    detection_score: float | None = DEFAULT_DETECTION_SCORE,
+    use_descriptions: bool = True,
 ) -> bool:
-    """Return whether a photo passes every requested filter."""
+    """Return whether a photo passes every requested filter.
+
+    A required object counts as present if the description mentions it
+    or, unless detection_score is None, the object detector found it
+    with at least that confidence.
+    """
 
     if hours is not None:
         hour = capture_hour(
@@ -611,15 +654,36 @@ def matches_filters(
             return False
 
     if required_objects:
-        searchable = " ".join(
+        searchable = (
+            " ".join(
+                [
+                    *photo.get("objects", []),
+                    str(photo.get("description") or ""),
+                ]
+            ).lower()
+            if use_descriptions
+            else ""
+        )
+
+        detected = (
             [
-                *photo.get("objects", []),
-                str(photo.get("description") or ""),
+                detection["label"].lower()
+                for detection in photo.get("detected_objects") or []
+                if detection["score"] >= detection_score
             ]
-        ).lower()
+            if detection_score is not None
+            else []
+        )
 
         for term in required_objects:
-            if not build_term_pattern(term).search(searchable):
+            pattern = build_term_pattern(
+                term
+            )
+
+            if not (
+                pattern.search(searchable)
+                or any(pattern.search(label) for label in detected)
+            ):
                 return False
 
     return True
@@ -701,6 +765,7 @@ def search_photos(
                 "people_count": photo["people_count"],
                 "face_count": photo.get("face_count"),
                 "persons": photo.get("persons") or [],
+                "detected_objects": photo.get("detected_objects") or [],
                 "model_generated_description": True,
                 "description_model": photo["description_model"],
             }
@@ -772,6 +837,21 @@ def print_results(
         if result["objects"]:
             print(
                 f"   Objects: {', '.join(result['objects'])}"
+            )
+
+        confident = [
+            detection
+            for detection in result["detected_objects"]
+            if detection["score"] >= DEFAULT_DETECTION_SCORE
+        ]
+
+        if confident:
+            print(
+                "   Detected: "
+                + ", ".join(
+                    f"{detection['label']} ({detection['score']:.2f})"
+                    for detection in confident[:8]
+                )
             )
 
         if result["face_count"]:
@@ -858,6 +938,22 @@ def main() -> None:
         help="LATITUDE,LONGITUDE; use with --radius-km.",
     )
     parser.add_argument("--radius-km", type=float, default=1.0)
+    parser.add_argument(
+        "--detection-score",
+        type=float,
+        default=DEFAULT_DETECTION_SCORE,
+        help="Detector confidence needed for --object (default 0.35).",
+    )
+    parser.add_argument(
+        "--descriptions-only",
+        action="store_true",
+        help="Match --object against descriptions only.",
+    )
+    parser.add_argument(
+        "--detections-only",
+        action="store_true",
+        help="Match --object against detector labels only.",
+    )
     parser.add_argument(
         "--recurring-places",
         action="store_true",
@@ -950,6 +1046,12 @@ def main() -> None:
         "hours": hours,
         "near": near,
         "radius_km": arguments.radius_km,
+        "detection_score": (
+            None
+            if arguments.descriptions_only
+            else arguments.detection_score
+        ),
+        "use_descriptions": not arguments.detections_only,
         "start_date": arguments.from_date,
         "end_date": arguments.to_date,
         "require_gps": arguments.with_gps,
@@ -959,10 +1061,17 @@ def main() -> None:
         "minimum_faces": arguments.min_faces,
     }
 
+    # Settings that adjust filters but do not select photos on their own.
+    settings = {
+        "radius_km",
+        "detection_score",
+        "use_descriptions",
+    }
+
     if not arguments.query and not any(
         value not in (None, False, [])
         for key, value in filters.items()
-        if key != "radius_km"
+        if key not in settings
     ):
         parser.error(
             "Give --query, a filter such as --object, or --build."

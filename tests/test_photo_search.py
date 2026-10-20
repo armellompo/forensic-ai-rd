@@ -64,8 +64,9 @@ def photo_record(
     gps=None,
     people_count=0,
     visible_text="",
+    detections=None,
 ):
-    return {
+    record = {
         "file_name": Path(relative_path).name,
         "relative_path": relative_path,
         "sha256": relative_path.ljust(64, "0")[:64],
@@ -83,6 +84,16 @@ def photo_record(
             "model": "qwen2.5-vl-7b",
         },
     }
+
+    if detections is not None:
+        record["object_detections"] = {
+            "detections": [
+                {"label": label, "score": score, "box": [0, 0, 1, 1]}
+                for label, score in detections
+            ],
+        }
+
+    return record
 
 
 PHOTOS = [
@@ -625,6 +636,125 @@ class TestPhotoSearch(
         self.assertEqual(
             places[0]["dates"],
             ["2019-11-03", "2024-12-25", "2026-03-11"],
+        )
+
+    # Object detections
+
+    def detected_photo(
+        self,
+    ):
+        (self.record_directory / "kitchen.jpg.json").write_text(
+            json.dumps(
+                photo_record(
+                    "kitchen.jpg",
+                    "A kitchen counter with a cutting board.",
+                    ["counter", "cutting board"],
+                    detections=[
+                        ("knife", 0.81),
+                        ("cell phone", 0.52),
+                        ("backpack", 0.2),
+                    ],
+                )
+            ),
+            encoding="utf-8",
+        )
+
+        return {
+            photo["relative_path"]: photo
+            for photo in load_described_photos(
+                self.record_directory
+            )
+        }["kitchen.jpg"]
+
+    def test_detected_object_is_found_when_the_description_misses_it(
+        self,
+    ):
+        self.assertTrue(
+            matches_filters(
+                self.detected_photo(),
+                required_objects=["knife"],
+            )
+        )
+
+    def test_weak_detections_are_ignored(
+        self,
+    ):
+        photo = self.detected_photo()
+
+        self.assertFalse(
+            matches_filters(
+                photo,
+                required_objects=["backpack"],
+            )
+        )
+        self.assertTrue(
+            matches_filters(
+                photo,
+                required_objects=["backpack"],
+                detection_score=0.1,
+            )
+        )
+
+    def test_detections_can_be_switched_off(
+        self,
+    ):
+        self.assertFalse(
+            matches_filters(
+                self.detected_photo(),
+                required_objects=["knife"],
+                detection_score=None,
+            )
+        )
+
+    def test_descriptions_can_be_switched_off(
+        self,
+    ):
+        photo = self.detected_photo()
+
+        self.assertFalse(
+            matches_filters(
+                photo,
+                required_objects=["counter"],
+                use_descriptions=False,
+            )
+        )
+        self.assertTrue(
+            matches_filters(
+                photo,
+                required_objects=["knife"],
+                use_descriptions=False,
+            )
+        )
+
+    def test_short_words_match_detector_labels(
+        self,
+    ):
+        self.assertTrue(
+            matches_filters(
+                self.detected_photo(),
+                required_objects=["phone"],
+            )
+        )
+
+    def test_confident_detections_are_indexed_as_text(
+        self,
+    ):
+        text = build_photo_text(
+            photo_record(
+                "kitchen.jpg",
+                "A kitchen counter.",
+                ["counter"],
+                detections=[("knife", 0.81), ("backpack", 0.2)],
+            )
+        )
+
+        self.assertIn(
+            "Detected: knife",
+            text,
+        )
+        self.assertNotIn(
+            "backpack",
+            text,
         )
 
     # Saving

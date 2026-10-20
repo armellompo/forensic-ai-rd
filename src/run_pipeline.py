@@ -249,6 +249,14 @@ STAGES = (
         inputs=("outputs/source_images",),
         outputs=("outputs/faces",),
     ),
+    # Needs the YOLOX model file; see object_detector.py.
+    Stage(
+        name="objects",
+        group="photos",
+        module="src.ingestion.images.object_detector",
+        inputs=("outputs/source_images",),
+        outputs=("outputs/source_images",),
+    ),
     Stage(
         name="photo_index",
         group="photos",
