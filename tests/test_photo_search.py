@@ -10,8 +10,12 @@ from src.search.photo_search import (
     attach_faces,
     build_photo_index,
     build_photo_text,
+    distance_km,
+    find_recurring_places,
     load_described_photos,
     load_photo_index,
+    matches_filters,
+    parse_time_of_day,
     save_photo_index,
     search_photos,
 )
@@ -479,6 +483,148 @@ class TestPhotoSearch(
                 minimum_faces=2,
             ),
             ["street.jpg"],
+        )
+
+    # Time of day
+
+    def test_time_of_day_presets_and_ranges(
+        self,
+    ):
+        self.assertEqual(
+            parse_time_of_day("night"),
+            (20, 6),
+        )
+        self.assertEqual(
+            parse_time_of_day("9-17"),
+            (9, 17),
+        )
+
+        with self.assertRaises(
+            ValueError
+        ):
+            parse_time_of_day("lunchtime")
+
+    def test_time_of_day_filter_wraps_past_midnight(
+        self,
+    ):
+        def photo_at(
+            capture_time,
+        ):
+            return {
+                "capture_time": capture_time,
+                "objects": [],
+                "description": "",
+            }
+
+        night = (20, 6)
+
+        self.assertTrue(
+            matches_filters(photo_at("2023-05-14T22:10:00"), hours=night)
+        )
+        self.assertTrue(
+            matches_filters(photo_at("2023-05-14T03:00:00-07:00"), hours=night)
+        )
+        self.assertFalse(
+            matches_filters(photo_at("2023-05-14T13:22:05"), hours=night)
+        )
+        self.assertFalse(
+            matches_filters(photo_at(None), hours=night)
+        )
+        self.assertTrue(
+            matches_filters(photo_at("2023-05-14T09:00:00"), hours=(9, 17))
+        )
+        self.assertFalse(
+            matches_filters(photo_at("2023-05-14T17:00:00"), hours=(9, 17))
+        )
+
+    # Places
+
+    def test_distance_between_points(
+        self,
+    ):
+        # 0.01 degrees of latitude is about 1.11 km.
+        self.assertAlmostEqual(
+            distance_km(35.0, -111.0, 35.01, -111.0),
+            1.112,
+            places=2,
+        )
+
+    def test_near_filter(
+        self,
+    ):
+        photos = {
+            photo["relative_path"]: photo
+            for photo in self.metadata
+        }
+
+        near_point = (33.4, -112.0)
+
+        self.assertTrue(
+            matches_filters(
+                photos["dog_and_cat.jpg"],
+                near=near_point,
+                radius_km=1.0,
+            )
+        )
+        self.assertFalse(
+            matches_filters(
+                photos["dog_and_cat.jpg"],
+                near=(33.5, -112.0),
+                radius_km=1.0,
+            )
+        )
+        self.assertFalse(
+            matches_filters(
+                photos["dog_alone.jpg"],
+                near=near_point,
+                radius_km=1.0,
+            )
+        )
+
+    def test_recurring_places_need_several_dates(
+        self,
+    ):
+        def located(
+            name,
+            capture_time,
+            latitude,
+            longitude,
+        ):
+            return {
+                "relative_path": name,
+                "capture_time": capture_time,
+                "gps": {"latitude": latitude, "longitude": longitude},
+            }
+
+        photos = [
+            # The deck: three dates, a few metres apart.
+            located("deck_2019.jpg", "2019-11-03T15:38:56", 35.185036, -111.583603),
+            located("deck_2024.jpg", "2024-12-25T13:16:54-07:00", 35.184978, -111.584267),
+            located("deck_2026.jpg", "2026-03-11T16:34:14-07:00", 35.185019, -111.584253),
+            # A trip: two photos, same day.
+            located("trip_a.jpg", "2025-12-09T08:05:50", -0.089217, -78.599992),
+            located("trip_b.jpg", "2025-12-09T16:26:14", -0.089300, -78.600100),
+            # No GPS.
+            {"relative_path": "no_gps.jpg", "capture_time": "2020-01-01T00:00:00", "gps": None},
+        ]
+
+        places = find_recurring_places(
+            photos,
+            radius_km=0.15,
+            minimum_dates=2,
+        )
+
+        self.assertEqual(
+            len(places),
+            1,
+        )
+        self.assertEqual(
+            places[0]["photos"],
+            ["deck_2019.jpg", "deck_2024.jpg", "deck_2026.jpg"],
+        )
+        self.assertEqual(
+            places[0]["dates"],
+            ["2019-11-03", "2024-12-25", "2026-03-11"],
         )
 
     # Saving

@@ -61,6 +61,20 @@ DEFAULT_MODEL_NAME = (
 
 DEFAULT_RESULT_LIMIT = 10
 
+# Local clock time as the camera recorded it; (start, end) hours,
+# end exclusive, wrapping past midnight when start > end.
+TIME_OF_DAY_PRESETS = {
+    "night": (20, 6),
+    "morning": (6, 12),
+    "afternoon": (12, 17),
+    "evening": (17, 20),
+}
+
+EARTH_RADIUS_KM = 6371.0088
+
+# Photos within this distance count as the same place.
+DEFAULT_PLACE_RADIUS_KM = 0.15
+
 
 def build_photo_text(
     record: dict[str, object],
@@ -313,6 +327,182 @@ def attach_faces(
     return enriched
 
 
+def parse_time_of_day(
+    value: str,
+) -> tuple[int, int]:
+    """Turn 'night' or '20-06' into an (start, end) hour range."""
+
+    preset = TIME_OF_DAY_PRESETS.get(
+        value.strip().lower()
+    )
+
+    if preset is not None:
+        return preset
+
+    match = re.fullmatch(
+        r"(\d{1,2})-(\d{1,2})",
+        value.strip(),
+    )
+
+    if match:
+        start, end = (
+            int(part)
+            for part in match.groups()
+        )
+
+        if 0 <= start <= 24 and 0 <= end <= 24:
+            return start, end
+
+    raise ValueError(
+        f"Time of day must be one of {', '.join(TIME_OF_DAY_PRESETS)} "
+        f"or a range like 20-06, not '{value}'."
+    )
+
+
+def capture_hour(
+    photo: dict[str, object],
+) -> int | None:
+    """Hour of the camera's local capture time, if known."""
+
+    capture_time = str(
+        photo.get("capture_time") or ""
+    )
+
+    if len(capture_time) >= 13 and capture_time[10] == "T":
+        return int(capture_time[11:13])
+
+    return None
+
+
+def hour_in_range(
+    hour: int,
+    hours: tuple[int, int],
+) -> bool:
+    """Whether an hour falls in a range that may wrap past midnight."""
+
+    start, end = hours
+
+    if start == end:
+        return True
+
+    if start < end:
+        return start <= hour < end
+
+    return hour >= start or hour < end
+
+
+def distance_km(
+    first_latitude: float,
+    first_longitude: float,
+    second_latitude: float,
+    second_longitude: float,
+) -> float:
+    """Great-circle distance between two GPS points (haversine)."""
+
+    first_latitude, first_longitude, second_latitude, second_longitude = (
+        math.radians(value)
+        for value in (
+            first_latitude,
+            first_longitude,
+            second_latitude,
+            second_longitude,
+        )
+    )
+
+    a = (
+        math.sin((second_latitude - first_latitude) / 2) ** 2
+        + math.cos(first_latitude)
+        * math.cos(second_latitude)
+        * math.sin((second_longitude - first_longitude) / 2) ** 2
+    )
+
+    return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
+
+
+def find_recurring_places(
+    photos: list[dict[str, object]],
+    radius_km: float = DEFAULT_PLACE_RADIUS_KM,
+    minimum_dates: int = 2,
+) -> list[dict[str, object]]:
+    """Group photos by place and keep places seen on several dates."""
+
+    located = sorted(
+        (
+            photo
+            for photo in photos
+            if usable_gps(photo.get("gps"))
+        ),
+        key=lambda photo: (
+            photo.get("capture_time") is None,
+            str(photo.get("capture_time") or ""),
+            str(photo["relative_path"]),
+        ),
+    )
+
+    places: list[dict[str, object]] = []
+
+    for photo in located:
+        latitude = photo["gps"]["latitude"]
+        longitude = photo["gps"]["longitude"]
+
+        for place in places:
+            if distance_km(
+                place["latitude"],
+                place["longitude"],
+                latitude,
+                longitude,
+            ) <= radius_km:
+                place["members"].append(photo)
+                count = len(place["members"])
+                place["latitude"] += (latitude - place["latitude"]) / count
+                place["longitude"] += (longitude - place["longitude"]) / count
+                break
+
+        else:
+            places.append(
+                {
+                    "latitude": latitude,
+                    "longitude": longitude,
+                    "members": [photo],
+                }
+            )
+
+    recurring = []
+
+    for place in places:
+        dates = sorted(
+            {
+                str(member["capture_time"])[:10]
+                for member in place["members"]
+                if member.get("capture_time")
+            }
+        )
+
+        if len(dates) < minimum_dates:
+            continue
+
+        recurring.append(
+            {
+                "latitude": round(place["latitude"], 6),
+                "longitude": round(place["longitude"], 6),
+                "photo_count": len(place["members"]),
+                "photos": sorted(
+                    str(member["relative_path"])
+                    for member in place["members"]
+                ),
+                "dates": dates,
+            }
+        )
+
+    return sorted(
+        recurring,
+        key=lambda place: (
+            -len(place["dates"]),
+            -place["photo_count"],
+        ),
+    )
+
+
 def build_term_pattern(
     term: str,
 ) -> re.Pattern:
@@ -350,8 +540,32 @@ def matches_filters(
     minimum_people: int | None = None,
     required_persons: list[str] | tuple[str, ...] = (),
     minimum_faces: int | None = None,
+    hours: tuple[int, int] | None = None,
+    near: tuple[float, float] | None = None,
+    radius_km: float = 1.0,
 ) -> bool:
     """Return whether a photo passes every requested filter."""
+
+    if hours is not None:
+        hour = capture_hour(
+            photo
+        )
+
+        if hour is None or not hour_in_range(hour, hours):
+            return False
+
+    if near is not None:
+        gps = usable_gps(
+            photo.get("gps")
+        )
+
+        if gps is None or distance_km(
+            near[0],
+            near[1],
+            gps["latitude"],
+            gps["longitude"],
+        ) > radius_km:
+            return False
 
     if minimum_faces is not None:
         face_count = photo.get("face_count")
@@ -574,6 +788,33 @@ def print_results(
     )
 
 
+def print_recurring_places(
+    places: list[dict[str, object]],
+) -> None:
+    """Print places photographed on several dates."""
+
+    if not places:
+        print("No place appears on more than one date.")
+        return
+
+    for number, place in enumerate(places, start=1):
+        dates = place["dates"]
+
+        print(
+            f"{number}. {place['latitude']}, {place['longitude']}   "
+            f"{len(dates)} dates, {place['photo_count']} photos   "
+            f"({dates[0]} to {dates[-1]})"
+        )
+        print(
+            f"   Dates:  {', '.join(dates)}"
+        )
+        print(
+            f"   Photos: {', '.join(place['photos'][:10])}"
+            + (" ..." if len(place["photos"]) > 10 else "")
+        )
+        print()
+
+
 def main() -> None:
     """Build the photo index or search it from the command line."""
 
@@ -606,6 +847,28 @@ def main() -> None:
         help="Named person or group id, e.g. person_003; repeat for several.",
     )
     parser.add_argument("--min-faces", type=int, default=None)
+    parser.add_argument(
+        "--time-of-day",
+        default=None,
+        help="night, morning, afternoon, evening, or a range like 20-06.",
+    )
+    parser.add_argument(
+        "--near",
+        default=None,
+        help="LATITUDE,LONGITUDE; use with --radius-km.",
+    )
+    parser.add_argument("--radius-km", type=float, default=1.0)
+    parser.add_argument(
+        "--recurring-places",
+        action="store_true",
+        help="List places photographed on several different dates.",
+    )
+    parser.add_argument(
+        "--place-radius-km",
+        type=float,
+        default=DEFAULT_PLACE_RADIUS_KM,
+        help="Photos this close together count as one place.",
+    )
     parser.add_argument("--limit", type=int, default=DEFAULT_RESULT_LIMIT)
     parser.add_argument(
         "--record-directory",
@@ -643,7 +906,50 @@ def main() -> None:
 
         return
 
+    if arguments.recurring_places:
+        _, metadata = load_photo_index(
+            arguments.index_directory
+        )
+
+        print_recurring_places(
+            find_recurring_places(
+                metadata,
+                radius_km=arguments.place_radius_km,
+            )
+        )
+
+        return
+
+    try:
+        hours = (
+            parse_time_of_day(arguments.time_of_day)
+            if arguments.time_of_day
+            else None
+        )
+
+        near = (
+            tuple(
+                float(part)
+                for part in arguments.near.split(",")
+            )
+            if arguments.near
+            else None
+        )
+
+    except ValueError as error:
+        parser.error(
+            str(error)
+        )
+
+    if near is not None and len(near) != 2:
+        parser.error(
+            "--near needs LATITUDE,LONGITUDE, e.g. 35.18,-111.58"
+        )
+
     filters = {
+        "hours": hours,
+        "near": near,
+        "radius_km": arguments.radius_km,
         "start_date": arguments.from_date,
         "end_date": arguments.to_date,
         "require_gps": arguments.with_gps,
@@ -655,7 +961,8 @@ def main() -> None:
 
     if not arguments.query and not any(
         value not in (None, False, [])
-        for value in filters.values()
+        for key, value in filters.items()
+        if key != "radius_km"
     ):
         parser.error(
             "Give --query, a filter such as --object, or --build."
