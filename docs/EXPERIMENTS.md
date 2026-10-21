@@ -843,9 +843,11 @@ JPEG files only: AUC 0.498; splices caught 23 / 455 (5%); untouched flagged 21 /
 
 Copy-moves flagged: 38 / 750 (5%)
 
-### Location
+### Location (5,123 corrected masks)
 
-Not scored: no flag was matched to a mask, which points to the masks not being matched to the photos (under investigation).
+Copy-move flags with most matches on the tampered region: 223 / 236 (94%, 91-97%), close to CoMoFoD's 92%.
+
+Splice network flags touching the pasted region: 26 / 46 (57%, 42-70%). No by-luck rate was computed, and CASIA's pasted regions are often large, so this says little.
 
 ### Conclusion
 

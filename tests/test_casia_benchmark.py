@@ -134,6 +134,28 @@ class TestCasiaBenchmark(
             1,
         )
 
+    def test_missing_masks_are_warned_about(
+        self,
+    ):
+        for mask in (self.directory / "data").rglob("*_gt.png"):
+            mask.unlink()
+
+        prepared = prepare(
+            self.directory,
+            seed=0,
+            authentic=2,
+            per_type=2,
+        )
+
+        self.assertEqual(
+            len(prepared["warnings"]),
+            1,
+        )
+        self.assertIn(
+            "location",
+            prepared["warnings"][0],
+        )
+
     def test_score_measures_both_detectors(
         self,
     ):

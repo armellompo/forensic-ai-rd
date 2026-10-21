@@ -173,9 +173,19 @@ def prepare(
                 }
             )
 
+    warnings = []
+
+    # The corrected masks come as a zip inside their repository's zip.
+    if not masks:
+        warnings.append(
+            "No masks (*_gt.png) found, so location will not be scored; "
+            "unzip CASIA2.0_Groundtruth.zip into data/"
+        )
+
     prepared = {
         "dataset": "CASIA v2 (Dong, Wang and Tan, 2013)",
         "seed": seed,
+        "warnings": warnings,
         "available": {
             **{kind: len(found[kind]) for kind in KINDS},
             "masks": len(masks),
@@ -539,6 +549,9 @@ def main() -> None:
 
         for name in prepared["unmatched_examples"]:
             print(f"  {name}")
+
+        for warning in prepared["warnings"]:
+            print(f"Warning: {warning}")
 
         return
 

@@ -666,3 +666,23 @@ The network is reported as experimental (Decision 35). Next: train on realistic 
 ### Lesson
 
 A held-out set made by the same generator as the training set is not an independent test.
+
+---
+
+## Issue 32 - CASIA Masks Were Never Found
+
+### Problem
+
+The first CASIA v2 run scored no location: every flag showed as not located.
+
+### Root Cause
+
+The corrected masks come as a zip (CASIA2.0_Groundtruth.zip) inside their repository's zip, so unpacking the repository did not produce the mask images. The reader found 0 masks and carried on.
+
+### Resolution
+
+The inner zip was downloaded directly and unpacked (5,123 masks). The reader now warns when it finds no masks.
+
+### Lesson
+
+Check what a reader found before trusting a score of zero; a missing input should be reported, not counted as a result.
