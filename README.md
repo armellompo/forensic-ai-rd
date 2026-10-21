@@ -54,8 +54,9 @@ Every photo component is measured on public datasets with known answers (LFW, CO
    python -m venv .venv
    .venv\Scripts\activate
    python -m pip install -r requirements.txt
-   python -m spacy download en_core_web_sm
    ```
+
+   This also installs spaCy's `en_core_web_sm` language model.
 
 2. Programs that must be on the system PATH:
 

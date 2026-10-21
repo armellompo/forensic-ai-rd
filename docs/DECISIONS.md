@@ -418,7 +418,7 @@ Each dataset is cited when its results are reported.
 
 ## Decision 34 - Keep Case Content Away From the Cloud Coding Assistant
 
-Development is assisted by a cloud AI coding assistant, while evidence processing runs entirely on the local computer.
+Development is assisted by a cloud AI coding assistant (ChatGPT until mid-October 2026, Claude since 2026-10-16), while evidence processing runs entirely on the local computer.
 
 The assistant works only in the code and documentation folders, and asks for counts, metrics and error messages rather than document text, photos or names from the case.
 

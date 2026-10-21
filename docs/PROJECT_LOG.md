@@ -388,7 +388,19 @@ Current examples requiring further investigation include ambiguity between:
 
 ---
 
-## 15. Pipeline Runner and Corpus Expansion (2026-10-17 to 2026-10-18)
+## 15. Development Assistant Moved From ChatGPT to Claude (2026-10-16)
+
+Up to mid-October, development was assisted by ChatGPT.
+
+On 2026-10-16 it moved to Claude, working through Claude Code in the Claude desktop app. The earlier context was carried over from a shared conversation, and work continued from where it stood.
+
+Claude Code works directly in the code (src, tests) and documentation (docs) folders. It writes tests before code, and the developer runs the commands on the laptop and reports counts and metrics back. Evidence and outputs stay on the laptop and are not shared with the assistant (Decision 34).
+
+Everything from section 16 onward was developed this way.
+
+---
+
+## 16. Pipeline Runner and Corpus Expansion (2026-10-17 to 2026-10-18)
 
 A single pipeline runner (`python -m src.run_pipeline`) now runs every stage in order, in groups: ingest, entities, relationships, timeline, search, audits, and the optional photo stages.
 
@@ -417,7 +429,7 @@ The full entity re-extraction for the larger corpus took 21,232 seconds (about 5
 
 ---
 
-## 16. Email Ingestion (2026-10-20)
+## 17. Email Ingestion (2026-10-20)
 
 A PST reader writes one record per message (sender, recipients, subject, sent and received times, folder, message class, message ID and reply chain), linked to the PST file's SHA-256, and saves attachments separately.
 
@@ -427,7 +439,7 @@ The mentor's mailbox has not been received yet; email analysis waits for it.
 
 ---
 
-## 17. Image Phase: Photo Ingestion and Description (2026-10-16 to 2026-10-18)
+## 18. Image Phase: Photo Ingestion and Description (2026-10-16 to 2026-10-18)
 
 The mentor's direction for the image phase: identify faces, or search for specific subjects such as dog, cat or person.
 
@@ -444,7 +456,7 @@ Descriptions are stored as structured JSON (description, visible text, setting, 
 
 ---
 
-## 18. Image Phase: Faces, Objects and Photo Search (2026-10-19 to 2026-10-20)
+## 19. Image Phase: Faces, Objects and Photo Search (2026-10-19 to 2026-10-20)
 
 Faces: OpenCV YuNet (detection) and SFace (matching). Faces are grouped into likely persons; a reviewer names groups in a CSV, and names attach to individual faces.
 
@@ -456,7 +468,7 @@ Photo search filters by subject (description, detector or both agreeing), person
 
 ---
 
-## 19. Image Phase: Benchmarks on Public Data (2026-10-19 to 2026-10-20)
+## 20. Image Phase: Benchmarks on Public Data (2026-10-19 to 2026-10-20)
 
 Every photo component was measured on public datasets with known answers:
 
@@ -471,7 +483,7 @@ Camera identification from the sensor noise fingerprint (PRNU) was added: a phot
 
 ---
 
-## 20. Image Phase: Altered-Photo Detection (2026-10-20 to 2026-10-21)
+## 21. Image Phase: Altered-Photo Detection (2026-10-20 to 2026-10-21)
 
 Three kinds of alteration are now checked:
 
@@ -500,7 +512,7 @@ The splice network is therefore reported as experimental. The next step for spli
 
 ---
 
-## 21. Offline Question Answering on a Single File (2026-10-20)
+## 22. Offline Question Answering on a Single File (2026-10-20)
 
 An ask command answers questions about one PDF, DOCX or photo:
 
@@ -513,7 +525,7 @@ It is the basis of the offline demonstration planned for 2026-10-22.
 
 ---
 
-## 22. Current Stage
+## 23. Current Stage
 
 The project currently supports:
 
