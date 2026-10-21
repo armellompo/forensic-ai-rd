@@ -1,9 +1,28 @@
+# Python 3.12 on Windows. Install with:
+#   python -m pip install -r requirements.txt
+# PyTorch comes from its CPU-only package index (no NVIDIA GPU needed).
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# Email (PST)
 libpff-python-windows==20231205
+
+# Documents
 PyMuPDF==1.28.2
-numpy==2.5.3
-sentence-transformers==6.1.0
 python-docx==1.2.0
+
+# Search, entities and question answering
+sentence-transformers==6.1.0
 spacy==3.8.16
 gliner-py==0.2.27
-pillow-heif-1.8.1
+
+# Photos: reading, faces and objects, camera fingerprints, forgery checks
+Pillow
+pillow-heif==1.8.1
 opencv-python-headless
+numpy==2.5.3
+scipy
+PyWavelets
+torch
+
+# Benchmarks (LFW face pairs)
+scikit-learn
