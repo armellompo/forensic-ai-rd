@@ -233,6 +233,45 @@ class TestSpliceBenchmark(
             3 * len(SPLICED_VARIANTS),
         )
 
+    def test_a_trained_model_is_scored_like_the_other_checks(
+        self,
+    ):
+        prepare(
+            self.coco,
+            self.output,
+            seed=0,
+        )
+
+        def fake_detector(
+            path,
+        ):
+            spliced = Path(path).parent.name in SPLICED_VARIANTS
+            plain = {"score": 1.0, "peak": [-100, -100, -68, -68]}
+
+            return {
+                "grid": plain,
+                "noise": plain,
+                "model": {
+                    "score": 0.9 if spliced else 0.1,
+                    "peak": [-100, -100, -36, -36],
+                },
+            }
+
+        report = score(
+            self.output,
+            detector=fake_detector,
+            checks=("grid", "noise", "model"),
+        )
+
+        self.assertEqual(
+            report["checks"]["model"]["spliced_q75"]["auc"],
+            1.0,
+        )
+        self.assertEqual(
+            report["checks"]["grid"]["spliced"]["auc"],
+            0.5,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

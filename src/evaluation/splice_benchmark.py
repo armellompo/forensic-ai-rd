@@ -73,6 +73,7 @@ DEFAULT_DIRECTORY = (
 
 SPLICES_FILE = "splices.json"
 RESULTS_FILE = "results.json"
+RESULTS_WITH_MODEL_FILE = "results_with_model.json"
 
 ORIGINAL_VARIANTS = ["original", "original_q75"]
 SPLICED_VARIANTS = ["spliced", "spliced_low_donor", "spliced_q75"]
@@ -400,6 +401,7 @@ def score(
     directory: Path = DEFAULT_DIRECTORY,
     detector=analyze_photo_splicing,
     false_alarm_rate: float = FALSE_ALARM_RATE,
+    checks: tuple[str, ...] = CHECKS,
 ) -> dict[str, object]:
     """Run the splice checks on every version and measure each check."""
 
@@ -431,7 +433,7 @@ def score(
             "grid_shift": entry.get("grid_shift"),
         }
 
-        for check in CHECKS:
+        for check in checks:
             row[f"{check}_score"] = result[check]["score"]
 
         if entry["forged"]:
@@ -442,7 +444,7 @@ def score(
 
             region = regions[entry["mask"]]
 
-            for check in CHECKS:
+            for check in checks:
                 peak = result[check]["peak"]
 
                 row[f"{check}_located"] = box_hits(region, peak)
@@ -457,10 +459,10 @@ def score(
         if index % 200 == 0:
             print(f"  {index}/{len(splices['entries'])} photos")
 
-    checks = {}
+    measured = {}
 
-    for check in CHECKS:
-        checks[check] = {}
+    for check in checks:
+        measured[check] = {}
 
         for variant in SPLICED_VARIANTS:
             spliced = [row for row in rows if row["variant"] == variant]
@@ -480,7 +482,7 @@ def score(
                 np.quantile(original_scores, 1 - false_alarm_rate)
             )
 
-            checks[check][variant] = {
+            measured[check][variant] = {
                 "photos": len(spliced),
                 "auc": round(
                     roc_auc(
@@ -514,7 +516,7 @@ def score(
         "original_photos": sum(not row["forged"] for row in rows),
         "skipped": splices["skipped"],
         "false_alarm_rate": false_alarm_rate,
-        "checks": checks,
+        "checks": measured,
         "median_seconds": (
             round(statistics.median(seconds), 3)
             if seconds
@@ -580,6 +582,12 @@ def main() -> None:
     parser.add_argument("--directory", type=Path, default=DEFAULT_DIRECTORY)
     parser.add_argument("--coco-directory", type=Path, default=COCO_DIRECTORY)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument(
+        "--model",
+        type=Path,
+        default=None,
+        help="also score a trained splice model (see splice_training)",
+    )
 
     arguments = parser.parse_args()
 
@@ -596,11 +604,43 @@ def main() -> None:
 
         return
 
+    detector = analyze_photo_splicing
+    checks = CHECKS
+    results_path = arguments.directory / RESULTS_FILE
+
+    if arguments.model is not None:
+        # Imported only here, so the classical checks run without PyTorch.
+        from src.ingestion.images.splice_model import (
+            load_model,
+            score_photo,
+        )
+
+        model, _ = load_model(
+            arguments.model
+        )
+
+        def with_model(
+            path: Path,
+        ) -> dict[str, dict[str, object]]:
+            result = analyze_photo_splicing(path)
+
+            with Image.open(path) as image:
+                image.load()
+                result["model"] = score_photo(model, image)
+
+            return result
+
+        detector = with_model
+        checks = CHECKS + ("model",)
+        results_path = arguments.directory / RESULTS_WITH_MODEL_FILE
+
     report = score(
-        arguments.directory
+        arguments.directory,
+        detector=detector,
+        checks=checks,
     )
 
-    (arguments.directory / RESULTS_FILE).write_text(
+    results_path.write_text(
         json.dumps(
             report,
             indent=2,
@@ -613,7 +653,7 @@ def main() -> None:
     )
 
     print()
-    print(f"Results: {arguments.directory / RESULTS_FILE}")
+    print(f"Results: {results_path}")
 
 
 if __name__ == "__main__":
