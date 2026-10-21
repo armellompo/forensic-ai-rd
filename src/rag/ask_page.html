@@ -275,6 +275,8 @@
 
   .error-text { color: var(--bad); }
 
+  .note-line { font-size: 12.5px; color: var(--muted); margin: -6px 0 8px; font-style: italic; }
+
   .thinking { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; padding-top: 4px; }
 
   .dots { display: inline-flex; gap: 4px; }
@@ -608,6 +610,10 @@ function fillReply(container, reply) {
     sourcesCard = details;
   }
   answerText(container, reply.answer, sourcesCard);
+
+  for (const note of reply.notes || []) {
+    container.appendChild(el("p", "note-line", note));
+  }
 
   if (reply.kind === "photo") {
     const lines = (reply.findings_text || "").split(/\r?\n/).filter(Boolean);

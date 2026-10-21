@@ -63,6 +63,7 @@ def fake_answerer(
     return (
         "Dr. Alice Moreau signed it [Source 1].",
         [{"file_name": record["file_name"], "evidence": text, **location}],
+        [],
     )
 
 

@@ -431,3 +431,11 @@ The splice network found splices made like its training ones (AUC 0.94-0.98) but
 It stays in the pipeline as an experiment. Its results are shown with that warning, and the question-answering model is told to give them little weight.
 
 It is not presented as a working splice detector until it passes a held-out test on hand-made forgeries.
+
+---
+
+## Decision 36 - Single-File Questions Get Their Own Answering Step
+
+Questions about one file use a prompt and passage selection suited to one document and to the vision-language model; the corpus RAG and its evaluation are left unchanged.
+
+Every answer still cites its passages. Where the model gives no citations, sentences are matched to their closest passage, only above a similarity threshold, and the answer says so; a sentence with no close passage stays uncited rather than being given a source it does not have.

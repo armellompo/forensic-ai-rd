@@ -686,3 +686,31 @@ The inner zip was downloaded directly and unpacked (5,123 masks). The reader now
 ### Lesson
 
 Check what a reader found before trusting a score of zero; a missing input should be reported, not counted as a result.
+
+---
+
+## Issue 33 - Single-File Questions Were All Refused
+
+### Problem
+
+In the demo rehearsal, every question about a public court opinion (Katz v. United States) was answered "The retrieved evidence does not provide enough information", including a specific question whose answer was in the retrieved passages.
+
+### Investigation
+
+Each step was traced on the running model. The text extraction was clean and the search found the right passage (the concurrence stating the holding), but the model's first draft already refused. The corpus RAG prompt, tuned for Qwen3-4B, requires an exact refusal unless a passage directly states the answer; Qwen2.5-VL-7B applies it far more strictly. Summary questions had a second problem: searching for "summarise this document" returns three arbitrary passages.
+
+### Resolution
+
+Single-file questions now use their own answering step (src/rag/file_answers.py); the corpus RAG is unchanged:
+
+- passages chosen by question type: the five best matches for specific questions; the opening passages, a spread and the best matches for overview questions; for people questions, also the names spaCy finds across the whole document, with pages;
+- a short prompt asking for three to five sentences, each ending with its source, and a partial answer rather than a refusal;
+- when the model gives no citations, each sentence is matched to its closest passage with the search model, and the answer says the citations were matched.
+
+### Result
+
+On the same opinion, all four questions were answered with citations (31-67 s), and an off-topic question was still declined. On a 120-page NIST guide, specific questions took 11-12 s.
+
+### Lesson
+
+A prompt is tuned to a model; changing the model means testing the prompt again.

@@ -55,6 +55,10 @@ from src.ingestion.images.splice_check import (
     SPLICE_MODEL_PATH,
     load_splice_flag_level,
 )
+from src.rag.file_answers import (
+    answer_file_question,
+    location,
+)
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -220,16 +224,10 @@ def ask_document(
 
     reading_seconds = time.perf_counter() - started
 
-    # Imported here: it loads the search model, which photos do not need.
-    from src.rag.forensic_rag import (
-        answer_forensic_question,
-        get_source_location,
-    )
-
     if answerer is None:
-        answerer = answer_forensic_question
+        answerer = answer_file_question
 
-    answer, results = answerer(
+    answer, results, notes = answerer(
         question=question,
         corpus_directory=corpus_directory,
         index_directory=index_directory,
@@ -241,10 +239,11 @@ def ask_document(
         "kind": kind,
         "question": question,
         "answer": answer,
+        "notes": notes,
         "sources": [
             {
                 "source": number,
-                "location": get_source_location(result),
+                "location": location(result),
                 "excerpt": str(result.get("evidence", "")).strip()[
                     :EXCERPT_CHARACTERS
                 ],
@@ -761,6 +760,10 @@ def print_result(
     print(f"{result['file_name']}: {result['question']}")
     print("=" * 80)
     print(result["answer"])
+
+    for note in result.get("notes") or []:
+        print(f"({note})")
+
     print()
 
     if result["kind"] == "photo":
