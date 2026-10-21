@@ -57,6 +57,7 @@ from src.ingestion.images.splice_check import (
     load_splice_flag_level,
 )
 from src.rag.file_answers import (
+    HISTORY_TURNS,
     answer_file_question,
     location,
 )
@@ -172,8 +173,12 @@ def ask_document(
     work_directory: Path = WORK_DIRECTORY,
     index_builder=build_index,
     answerer=None,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
-    """Read and index the document once, then answer with cited passages."""
+    """Read and index the document once, then answer with cited passages.
+
+    history holds the earlier questions and answers about this file.
+    """
 
     kind = file_kind(path)
     started = time.perf_counter()
@@ -233,6 +238,8 @@ def ask_document(
         corpus_directory=corpus_directory,
         index_directory=index_directory,
         server_url=server_url,
+        history=history,
+        file_name=path.name,
     )
 
     return {
@@ -658,8 +665,13 @@ def ask_photo(
     tools: dict[str, object] | None = None,
     sender=send_chat_request,
     findings: dict[str, object] | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
-    """Run the checks (unless given), then ask the vision model."""
+    """Run the checks (unless given), then ask the vision model.
+
+    The last earlier questions and answers go before the new question,
+    so "is she smiling?" follows on from "who is in it?".
+    """
 
     started = time.perf_counter()
 
@@ -672,12 +684,21 @@ def ask_photo(
     checks_seconds = time.perf_counter() - started
     summary = findings_text(findings)
 
+    earlier = []
+
+    for turn in (history or [])[-HISTORY_TURNS:]:
+        earlier += [
+            {"role": "user", "content": turn["question"]},
+            {"role": "assistant", "content": turn["answer"]},
+        ]
+
     request = {
         "messages": [
             {
                 "role": "system",
                 "content": PHOTO_INSTRUCTIONS,
             },
+            *earlier,
             {
                 "role": "user",
                 "content": [
@@ -797,8 +818,13 @@ def ask(
     question: str,
     server_url: str = DEMO_SERVER_URL,
     findings: dict[str, object] | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
-    """Answer a question about any supported file."""
+    """Answer a question about any supported file.
+
+    history holds the earlier questions and answers about this file,
+    oldest first, so follow-up questions can be understood.
+    """
 
     reply = small_talk_reply(
         question,
@@ -822,12 +848,14 @@ def ask(
             question,
             server_url,
             findings=findings,
+            history=history,
         )
 
     return ask_document(
         path,
         question,
         server_url,
+        history=history,
     )
 
 
@@ -900,6 +928,7 @@ def main() -> None:
         return
 
     findings = None
+    history = []
 
     while True:
         question = input("\nQuestion (Enter to stop): ").strip()
@@ -912,10 +941,14 @@ def main() -> None:
             question,
             arguments.server_url,
             findings=findings,
+            history=history,
         )
 
         # A photo's checks are the same for every question.
-        findings = result.get("findings")
+        findings = result.get("findings") or findings
+
+        if result["kind"] != "chat":
+            history.append({"question": question, "answer": result["answer"]})
 
         print_result(result)
 

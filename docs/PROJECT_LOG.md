@@ -512,7 +512,7 @@ The splice network is therefore reported as experimental. The next step for spli
 
 ---
 
-## 22. Offline Question Answering on a Single File (2026-10-20)
+## 22. Offline Question Answering on a Single File (2026-10-20 to 2026-10-21)
 
 An ask command answers questions about one PDF, DOCX or photo:
 
@@ -526,6 +526,14 @@ It is the basis of the offline demonstration planned for 2026-10-22.
 An offline readiness check (`python -m src.rag.offline_check`) confirms that every package, model file and program is present, that the search models load from the local cache alone, and that the model server answers. It also prints the exact server command with the local model paths.
 
 A local web page (`python -m src.rag.ask_page`, http://127.0.0.1:8765) puts the ask command in a chat-style browser interface: open files (button or drag and drop), ask questions, and see each answer with its citations as clickable chips and the cited passages, or, for a photo, the check results and the photo with boxes where they found something. It follows the system's light or dark theme. It is built on Python's standard library, listens on this computer only and loads nothing from the internet. Follow-up questions about the same file reuse its index or photo checks.
+
+Rehearsals on public files found problems that were fixed one at a time: every question refused (Issue 33), role questions such as "who is the main perpetrator" missed, misspellings and everyday wordings missed, and "Thank you" answered as a question (Issue 34). Because each fix covered only the wording that failed (Issue 35), the page was changed on 2026-10-21 so that any question can be handled:
+
+- the model reads each question first, with the file's document card and the last two turns, and rewrites it as one standalone question with search words (Decision 37); word rules remain as the fallback;
+- each file gets a document card (its opening, and the names and dates across the whole document, with pages), sent with every answer;
+- each open file keeps its conversation, so follow-ups such as "what was he convicted of?" are understood.
+
+On a fixed set of 30 everyday questions about the three public demo files, 30 passed (95% range 89-100%), with a median of 42 s per question (Experiment 26). It is a development set, so the score shows that everyday questions work, not that any question will (Decision 38).
 
 ---
 

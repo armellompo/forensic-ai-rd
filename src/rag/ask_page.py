@@ -33,6 +33,7 @@ from src.rag.ask_file import (
     file_kind,
     get_photo_tools,
 )
+from src.rag.file_answers import HISTORY_TURNS
 
 
 DEFAULT_PORT = 8765
@@ -210,6 +211,7 @@ class AskState:
             "findings": None,
             "size": None,
             "display": None,
+            "history": [],
         }
 
         if kind == "photo":
@@ -238,7 +240,12 @@ class AskState:
         file_id: str,
         question: str,
     ) -> dict[str, object]:
-        """Ask about an opened file; a photo's checks are reused."""
+        """Ask about an opened file; a photo's checks are reused.
+
+        Each file keeps its own conversation; the last turns go with the
+        next question so follow-ups such as "what was he convicted of?"
+        are understood.
+        """
 
         if file_id not in self.files:
             raise ValueError("Open a file first.")
@@ -251,6 +258,13 @@ class AskState:
                 question,
                 self.server_url,
                 findings=entry["findings"],
+                history=entry["history"][-HISTORY_TURNS:],
+            )
+
+        # Thanks and greetings are not part of the conversation.
+        if result.get("kind") != "chat":
+            entry["history"].append(
+                {"question": question, "answer": str(result.get("answer", ""))}
             )
 
         # A reply to "thank you" has no checks; keep the photo's own.

@@ -439,3 +439,30 @@ It is not presented as a working splice detector until it passes a held-out test
 Questions about one file use a prompt and passage selection suited to one document and to the vision-language model; the corpus RAG and its evaluation are left unchanged.
 
 Every answer still cites its passages. Where the model gives no citations, sentences are matched to their closest passage, only above a similarity threshold, and the answer says so; a sentence with no close passage stays uncited rather than being given a source it does not have.
+
+---
+
+## Decision 37 - The Model Reads Each Question Before the Search
+
+Word rules alone could not keep up with how people ask: every rehearsal turned up a new wording, misspelling or follow-up that the rules missed, and each fix covered only that wording.
+
+So before searching, the model now reads each question together with the document card and the last two questions and answers. It returns three things as JSON: the kind of question, one standalone rewrite of it (spelling fixed, "he" or "it" resolved from the conversation), and search words phrased the way a document would phrase them.
+
+The word rules stay, for two reasons:
+
+- they still decide clear cases (a summary or a who-is-named question);
+- if the model's reply cannot be read, they take over and the question as typed is searched, so a question is always answered.
+
+When the rewrite differs from what was typed, the page shows "Understood as: ..." so a wrong reading can be seen.
+
+This costs a second, short model call on every question (a JSON reply of at most 150 tokens).
+
+---
+
+## Decision 38 - A Fixed Question Set Judges Changes to the Question Page
+
+Changes to the question page are judged on a fixed set of 30 everyday questions about the three public demo files, not on the question that last failed.
+
+The words a right answer must contain were written down before the first run.
+
+The set was written for the demo and is used to improve it, so it is a development set: a high score shows that everyday questions work, not that any question will. The test of unseen questions is the demo itself, and later a second set that is not used for changes.

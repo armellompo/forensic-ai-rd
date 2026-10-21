@@ -6,11 +6,14 @@ from pathlib import Path
 import numpy as np
 
 from src.rag.file_answers import (
+    answer_file_question,
     attribute_citations,
-    names_passage,
+    build_document_card,
+    card_passage,
+    interpret_question,
+    load_or_build_card,
     question_mode,
     select_passages,
-    answer_file_question,
 )
 
 
@@ -23,9 +26,12 @@ def chunk(
 
 CHUNKS = [chunk(number, f"Passage {number} text.") for number in range(1, 21)]
 
+URL = "http://127.0.0.1:8081/v1/chat/completions"
+
 
 def fake_search(
     hits,
+    queries=None,
 ):
     def search(
         query,
@@ -33,9 +39,48 @@ def fake_search(
         index_directory,
         maximum_results,
     ):
+        if queries is not None:
+            queries.append(query)
+
         return hits[:maximum_results]
 
     return search
+
+
+def scripted_caller(
+    interpretation,
+    answer,
+    sent,
+):
+    """The interpretation reply for JSON requests, the answer otherwise."""
+
+    def caller(
+        messages,
+        server_url,
+        maximum_tokens,
+        response_format=None,
+    ):
+        sent.append((messages, response_format))
+
+        return interpretation if response_format else answer
+
+    return caller
+
+
+def answer_prompts(
+    sent,
+):
+    return [
+        messages[-1]["content"]
+        for messages, response_format in sent
+        if not response_format
+    ]
+
+
+def no_entities(
+    text,
+):
+    return []
 
 
 class FakeEmbedder:
@@ -64,6 +109,19 @@ class FakeEmbedder:
             rows.append(vector)
 
         return np.array(rows)
+
+
+def index_directory(
+    directory,
+):
+    index = Path(directory) / "index"
+    index.mkdir()
+    (index / "index.json").write_text(
+        json.dumps({"chunks": CHUNKS}),
+        encoding="utf-8",
+    )
+
+    return index
 
 
 class TestQuestionMode(
@@ -164,25 +222,267 @@ class TestPassages(
             5,
         )
 
-    def test_names_are_listed_with_their_pages(
+
+class TestDocumentCard(
+    unittest.TestCase
+):
+
+    def finder(
+        self,
+        text,
+    ):
+        return {
+            "Passage 1 text.": [("Dana Okafor", "PERSON"), ("4 May 2021", "DATE")],
+            "Passage 2 text.": [("Dana Okafor", "PERSON"), ("Gilbert Police", "ORG")],
+            "Passage 3 text.": [("6 May 2021", "DATE")],
+        }.get(text, [])
+
+    def test_card_lists_names_dates_and_opening(
         self,
     ):
-        def finder(
-            text,
-        ):
-            return {
-                "Passage 1 text.": [("Dana Okafor", "PERSON")],
-                "Passage 2 text.": [("Dana Okafor", "PERSON"), ("Gilbert Police", "ORG")],
-            }.get(text, [])
-
-        passage = names_passage(
-            CHUNKS,
-            finder,
+        passage = card_passage(
+            build_document_card(CHUNKS, "report.pdf", self.finder)
         )
 
-        self.assertIn("Dana Okafor (person, pages 1, 2)", passage["evidence"])
-        self.assertIn("Gilbert Police (organisation, page 2)", passage["evidence"])
-        self.assertEqual(passage["location_label"], "Names found across the document")
+        evidence = passage["evidence"]
+
+        self.assertIn("report.pdf, 20 pages", evidence)
+        self.assertIn("Passage 1 text.", evidence)
+        self.assertIn("Dana Okafor (person, pages 1, 2)", evidence)
+        self.assertIn("Gilbert Police (organisation, page 2)", evidence)
+        self.assertIn("6 May 2021 (page 3)", evidence)
+        self.assertEqual(passage["location_label"], "Document card")
+
+    def test_card_is_built_once_and_saved(
+        self,
+    ):
+        calls = []
+
+        def counting(
+            text,
+        ):
+            calls.append(text)
+            return self.finder(text)
+
+        with tempfile.TemporaryDirectory() as directory:
+            index = index_directory(directory)
+
+            first = load_or_build_card(index, CHUNKS, "report.pdf", counting)
+            second = load_or_build_card(index, CHUNKS, "report.pdf", counting)
+
+            self.assertTrue((index / "card.json").is_file())
+
+        self.assertEqual(first, second)
+        self.assertEqual(len(calls), len(CHUNKS))
+
+
+class TestInterpretation(
+    unittest.TestCase
+):
+
+    def setUp(
+        self,
+    ):
+        self.card = build_document_card(CHUNKS, "katz.pdf", no_entities)
+
+    def test_reply_is_read(
+        self,
+    ):
+        sent = []
+
+        reading = interpret_question(
+            "is there a perpetror",
+            [],
+            self.card,
+            scripted_caller(
+                '{"intent": "role", "question": "Who was convicted in this case?", '
+                '"search": "petitioner convicted charged"}',
+                "",
+                sent,
+            ),
+            URL,
+        )
+
+        self.assertEqual(
+            reading,
+            {
+                "intent": "role",
+                "question": "Who was convicted in this case?",
+                "search": "petitioner convicted charged",
+                "interpreted": True,
+            },
+        )
+        self.assertEqual(sent[0][1], {"type": "json_object"})
+
+    def test_unusable_reply_falls_back_to_the_rules(
+        self,
+    ):
+        reading = interpret_question(
+            "Is there a perpetror?",
+            [],
+            self.card,
+            scripted_caller("Sorry, I cannot help.", "", []),
+            URL,
+        )
+
+        self.assertEqual(
+            reading,
+            {
+                "intent": "role",
+                "question": "Is there a perpetror?",
+                "search": "Is there a perpetror?",
+                "interpreted": False,
+            },
+        )
+
+    def test_unknown_intent_uses_the_rules_but_keeps_the_rewrite(
+        self,
+    ):
+        reading = interpret_question(
+            "Summarise this document",
+            [],
+            self.card,
+            scripted_caller(
+                '{"intent": "banana", "question": "Summarise the document.", "search": "summary"}',
+                "",
+                [],
+            ),
+            URL,
+        )
+
+        self.assertEqual(reading["intent"], "overview")
+        self.assertEqual(reading["question"], "Summarise the document.")
+
+    def test_the_conversation_is_shown(
+        self,
+    ):
+        sent = []
+
+        interpret_question(
+            "and what was he convicted of?",
+            [{"question": "Who is the petitioner?", "answer": "Katz [Source 1]."}],
+            self.card,
+            scripted_caller("{}", "", sent),
+            URL,
+        )
+
+        content = sent[0][0][-1]["content"]
+
+        self.assertIn("Who is the petitioner?", content)
+        self.assertIn("Katz", content)
+        self.assertIn("and what was he convicted of?", content)
+
+
+class TestAnswerFileQuestion(
+    unittest.TestCase
+):
+
+    def ask(
+        self,
+        question,
+        interpretation,
+        answer="Passage 3 says it [Source 1].",
+        history=None,
+        hits=None,
+    ):
+        self.sent = []
+        self.queries = []
+
+        with tempfile.TemporaryDirectory() as directory:
+            return answer_file_question(
+                question,
+                Path(directory) / "corpus",
+                index_directory(directory),
+                URL,
+                caller=scripted_caller(interpretation, answer, self.sent),
+                searcher=fake_search(
+                    hits if hits is not None
+                    else [{"evidence": "Passage 3 text.", "location_label": "Page 3"}],
+                    self.queries,
+                ),
+                embedder=FakeEmbedder({}),
+                entity_finder=no_entities,
+                history=history,
+            )
+
+    def test_question_is_answered_from_selected_passages(
+        self,
+    ):
+        answer, passages, notes = self.ask(
+            "When was it signed?",
+            '{"intent": "specific", "question": "When was it signed?", "search": "signed date"}',
+        )
+
+        prompt = answer_prompts(self.sent)[0]
+
+        self.assertEqual(answer, "Passage 3 says it [Source 1].")
+        self.assertEqual(self.queries[0], "signed date")
+        self.assertEqual(passages[0]["location_label"], "Page 3")
+        self.assertEqual(passages[-1]["location_label"], "Document card")
+        self.assertEqual(notes, [])
+        self.assertIn("[Source 1] (Page 3)", prompt)
+        self.assertNotIn("SHA-256", prompt)
+        self.assertNotIn("rarely use words", prompt)
+
+    def test_follow_up_is_rewritten_and_noted(
+        self,
+    ):
+        _, _, notes = self.ask(
+            "and what was he convicted of?",
+            '{"intent": "role", "question": "What was the petitioner Katz convicted of?", '
+            '"search": "petitioner convicted"}',
+            history=[{"question": "Who is the petitioner?", "answer": "Katz [Source 1]."}],
+        )
+
+        self.assertIn(
+            "What was the petitioner Katz convicted of?",
+            answer_prompts(self.sent)[0],
+        )
+        self.assertIn(
+            "Understood as: What was the petitioner Katz convicted of?",
+            notes,
+        )
+
+    def test_role_questions_explain_roles_but_lists_of_names_do_not(
+        self,
+    ):
+        self.ask(
+            "Is there a perpetror?",
+            '{"intent": "role", "question": "Is there a perpetrator?", "search": "convicted"}',
+        )
+        role_prompt = answer_prompts(self.sent)[0]
+
+        self.ask(
+            "Who is mentioned, and in what role?",
+            '{"intent": "people", "question": "Who is mentioned, and in what role?", "search": "names"}',
+        )
+        names_prompt = answer_prompts(self.sent)[0]
+
+        self.assertIn("rarely use words", role_prompt)
+        self.assertNotIn("rarely use words", names_prompt)
+
+    def test_small_talk_reading_never_drops_a_request(
+        self,
+    ):
+        reading = '{"intent": "small_talk", "question": "x", "search": "x"}'
+
+        answer, _, _ = self.ask("Summarise this document", reading)
+        self.assertEqual(answer, "Passage 3 says it [Source 1].")
+
+        answer, passages, _ = self.ask("great work, cheers", reading)
+        self.assertEqual(passages, [])
+        self.assertNotIn("Source", answer)
+
+    def test_a_failed_interpretation_still_answers(
+        self,
+    ):
+        answer, passages, _ = self.ask(
+            "When was it signed?",
+            "not json at all",
+        )
+
+        self.assertEqual(answer, "Passage 3 says it [Source 1].")
+        self.assertEqual(self.queries[0], "When was it signed?")
 
 
 class TestCitations(
@@ -254,96 +554,6 @@ class TestCitations(
 
         self.assertFalse(matched)
         self.assertEqual(answer, "The alpha case was heard [Source 1].")
-
-
-class TestAnswerFileQuestion(
-    unittest.TestCase
-):
-
-    def test_question_is_answered_from_selected_passages(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            index = Path(directory) / "index"
-            index.mkdir()
-            (index / "index.json").write_text(
-                json.dumps({"chunks": CHUNKS}),
-                encoding="utf-8",
-            )
-
-            sent = []
-
-            def caller(
-                messages,
-                server_url,
-                maximum_tokens,
-            ):
-                sent.append(messages)
-                return "Passage 3 says it [Source 1]."
-
-            answer, passages, notes = answer_file_question(
-                "When was it signed?",
-                Path(directory) / "corpus",
-                index,
-                "http://127.0.0.1:8081/v1/chat/completions",
-                caller=caller,
-                searcher=fake_search(
-                    [{"evidence": "Passage 3 text.", "location_label": "Page 3"}]
-                ),
-                embedder=FakeEmbedder({}),
-            )
-
-        self.assertEqual(answer, "Passage 3 says it [Source 1].")
-        self.assertEqual(passages[0]["location_label"], "Page 3")
-        self.assertEqual(notes, [])
-        self.assertIn("[Source 1] (Page 3)", sent[0][-1]["content"])
-        self.assertNotIn("SHA-256", sent[0][-1]["content"])
-        self.assertNotIn("rarely use words", sent[0][-1]["content"])
-
-    def test_people_questions_explain_roles_to_the_model(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            index = Path(directory) / "index"
-            index.mkdir()
-            (index / "index.json").write_text(
-                json.dumps({"chunks": CHUNKS}),
-                encoding="utf-8",
-            )
-
-            sent = []
-
-            answer_file_question(
-                "Is there a perpetrator?",
-                Path(directory) / "corpus",
-                index,
-                "http://127.0.0.1:8081/v1/chat/completions",
-                caller=lambda messages, server_url, maximum_tokens: sent.append(messages) or "Katz [Source 1].",
-                searcher=fake_search([]),
-                embedder=FakeEmbedder({}),
-                name_finder=lambda text: [],
-            )
-
-            answer_file_question(
-                "Who is mentioned, and in what role?",
-                Path(directory) / "corpus",
-                index,
-                "http://127.0.0.1:8081/v1/chat/completions",
-                caller=lambda messages, server_url, maximum_tokens: sent.append(messages) or "Katz [Source 1].",
-                searcher=fake_search([]),
-                embedder=FakeEmbedder({}),
-                name_finder=lambda text: [],
-            )
-
-        self.assertIn(
-            "rarely use words",
-            sent[0][-1]["content"],
-        )
-        # Listing everyone named is not a question about one role.
-        self.assertNotIn(
-            "rarely use words",
-            sent[1][-1]["content"],
-        )
 
 
 if __name__ == "__main__":

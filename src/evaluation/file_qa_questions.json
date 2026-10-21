@@ -1,0 +1,218 @@
+{
+  "description": "Questions about the three public demo files, with the words a right answer must contain. Written before the first run and not changed to fit answers: a development set for the offline demo, not a held-out test. Files: Katz v. United States (1967), NIST SP 800-86 and the Apollo 11 crew portrait.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case. expect_at_least needs that many of its words. must_decline needs the answer to say the file does not cover it. kind chat needs a small-talk reply.",
+  "questions": [
+    {
+      "id": "katz-01",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "overview",
+      "question": "What is this document about?",
+      "expect": [["katz"], ["fourth amendment"], ["booth"]]
+    },
+    {
+      "id": "katz-02",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "overview",
+      "question": "Summarise this document",
+      "expect": [["fourth amendment"], ["eavesdrop", "surveillance", "listening", "recording", "record"]]
+    },
+    {
+      "id": "katz-03",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "overview",
+      "question": "what is document about",
+      "expect": [["katz"], ["fourth amendment"]]
+    },
+    {
+      "id": "katz-04",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "people",
+      "question": "Who is the petitioner?",
+      "expect": [["katz"]]
+    },
+    {
+      "id": "katz-05",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "role",
+      "question": "Who is the main perpetrator?",
+      "expect": [["katz", "petitioner"], ["wagering", "gambling", "betting"]]
+    },
+    {
+      "id": "katz-06",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "role",
+      "question": "Is there a perpetror?",
+      "expect": [["petitioner", "katz"]]
+    },
+    {
+      "id": "katz-07",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "follow_up",
+      "history": ["Who is the petitioner?"],
+      "question": "What was he convicted of?",
+      "expect": [["wagering", "gambling", "betting"], ["telephone", "phone", "wire"]]
+    },
+    {
+      "id": "katz-08",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "specific",
+      "question": "Where was the listening device attached?",
+      "expect": [["outside"], ["booth"]]
+    },
+    {
+      "id": "katz-09",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "specific",
+      "question": "Which agency recorded the calls?",
+      "expect": [["fbi", "federal bureau"]]
+    },
+    {
+      "id": "katz-10",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "specific",
+      "question": "Who delivered the opinion of the Court?",
+      "expect": [["stewart"]]
+    },
+    {
+      "id": "katz-11",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "specific",
+      "question": "Who dissented?",
+      "expect": [["black"]]
+    },
+    {
+      "id": "katz-12",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "specific",
+      "question": "Did the Court find a Fourth Amendment violation?",
+      "expect": [["violat"], ["reverse", "yes"]]
+    },
+    {
+      "id": "katz-13",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "specific",
+      "question": "Which earlier cases did the Court discuss?",
+      "expect": [["olmstead"], ["goldman"]]
+    },
+    {
+      "id": "katz-14",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "specific",
+      "question": "Who argued the case for the United States?",
+      "expect": [["martin"]]
+    },
+    {
+      "id": "katz-15",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "decline",
+      "question": "What is the recipe for chocolate cake?",
+      "must_decline": true
+    },
+    {
+      "id": "katz-16",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "small_talk",
+      "question": "Thank you",
+      "kind": "chat"
+    },
+    {
+      "id": "katz-17",
+      "file": "katz_v_united_states_1967.pdf",
+      "category": "people",
+      "question": "Who is mentioned in this case?",
+      "expect_at_least": {"words": ["katz", "fbi", "stewart", "black", "martin"], "count": 2}
+    },
+    {
+      "id": "nist-01",
+      "file": "nist_forensics_guide.pdf",
+      "category": "overview",
+      "question": "Summarise this document",
+      "expect": [["forensic"], ["incident"]]
+    },
+    {
+      "id": "nist-02",
+      "file": "nist_forensics_guide.pdf",
+      "category": "specific",
+      "question": "What are the four phases of the forensic process?",
+      "expect": [["collection"], ["examination"], ["analysis"], ["reporting"]]
+    },
+    {
+      "id": "nist-03",
+      "file": "nist_forensics_guide.pdf",
+      "category": "people",
+      "question": "Who are the authors?",
+      "expect_at_least": {"words": ["kent", "chevalier", "grance", "dang"], "count": 2}
+    },
+    {
+      "id": "nist-04",
+      "file": "nist_forensics_guide.pdf",
+      "category": "specific",
+      "question": "Who published this guide?",
+      "expect": [["nist", "national institute of standards"]]
+    },
+    {
+      "id": "nist-05",
+      "file": "nist_forensics_guide.pdf",
+      "category": "specific",
+      "question": "What does the guide say about volatile data?",
+      "expect": [["volatil"], ["memory", "network", "process", "order"]]
+    },
+    {
+      "id": "nist-06",
+      "file": "nist_forensics_guide.pdf",
+      "category": "specific",
+      "question": "Should examiners work on the original media?",
+      "expect": [["cop", "duplicate", "image"]]
+    },
+    {
+      "id": "nist-07",
+      "file": "nist_forensics_guide.pdf",
+      "category": "specific",
+      "question": "What is a write-blocker used for?",
+      "expect": [["prevent", "block"], ["writ"]]
+    },
+    {
+      "id": "nist-08",
+      "file": "nist_forensics_guide.pdf",
+      "category": "decline",
+      "question": "Is a suspect named in this document?",
+      "must_decline": true
+    },
+    {
+      "id": "nist-09",
+      "file": "nist_forensics_guide.pdf",
+      "category": "overview",
+      "question": "Can you sumarize the key points?",
+      "expect": [["forensic"]]
+    },
+    {
+      "id": "nist-10",
+      "file": "nist_forensics_guide.pdf",
+      "category": "follow_up",
+      "history": ["What are the four phases of the forensic process?"],
+      "question": "and what comes after examination?",
+      "expect": [["analysis"]]
+    },
+    {
+      "id": "photo-01",
+      "file": "apollo11_crew.jpg",
+      "category": "photo",
+      "question": "How many people are in this photo?",
+      "expect": [["three", "3"]]
+    },
+    {
+      "id": "photo-02",
+      "file": "apollo11_crew.jpg",
+      "category": "photo",
+      "question": "What are they wearing?",
+      "expect": [["suit", "spacesuit", "space suit", "uniform"]]
+    },
+    {
+      "id": "photo-03",
+      "file": "apollo11_crew.jpg",
+      "category": "photo",
+      "question": "Describe this photo",
+      "expect": [["astronaut", "spacesuit", "space suit", "suit", "crew"]]
+    }
+  ]
+}

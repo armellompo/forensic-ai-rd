@@ -5,11 +5,20 @@ directly states the answer. Over a single file, with the
 vision-language model that also answers photo questions, that refused
 almost everything, so single-file questions use their own steps:
 
+- The question is first read by the model itself, with the last two
+  questions and answers and the file's document card: it says what kind
+  of question it is, rewrites it as one standalone question (spelling
+  fixed, "he" or "it" replaced by what they refer to) and gives search
+  words worded as a document would word them. If that reply is unusable,
+  word rules decide instead, so a question is always answered.
 - Passages depend on the kind of question. Specific questions get the
   five best search matches. Overview questions ("summarise", "what is
   this about") get the document's opening passages, a spread through it
-  and the best matches. People questions ("who is mentioned") also get
-  the names found across the whole document by spaCy, with their pages.
+  and the best matches. People questions ("who is mentioned") get the
+  opening and matches found with role words added.
+- Every answer also gets the document card, built once per file and
+  saved next to its index: what the file is, how it opens, and the
+  names and dates spaCy finds across the whole of it, with their pages.
 - A short prompt asks for three to five sentences, each ending with the
   passage it comes from, and a partial answer rather than a refusal
   when the passages cover part of the question.
@@ -34,7 +43,20 @@ ANSWER_TOKENS = 400
 # Cosine similarity a sentence needs with a passage to be cited to it.
 CITATION_MATCH = 0.45
 
-MAXIMUM_NAMES = 25
+# The document card: at most this many names and dates, and the first
+# characters of the document.
+MAXIMUM_NAMES = 20
+MAXIMUM_DATES = 10
+OPENING_CHARACTERS = 500
+CARD_FILE = "card.json"
+
+# The question reading: a short JSON reply, and how much of the
+# conversation it sees.
+READING_TOKENS = 150
+HISTORY_TURNS = 2
+HISTORY_ANSWER_CHARACTERS = 300
+
+INTENTS = ("overview", "people", "role", "specific", "small_talk")
 
 # Questions about everyone named in the document.
 NAMES_PATTERN = re.compile(
@@ -122,6 +144,33 @@ ENTITY_KINDS = {
     "ORG": "organisation",
 }
 
+READING_PROMPT = (
+    "You prepare an investigator's question about one document for a search "
+    "of that document. Reply with JSON only, with three keys. "
+    "\"intent\": one of \"overview\" (what the document is or says overall, a "
+    "summary), \"people\" (who is named or involved), \"role\" (who did "
+    "something or is in a role: perpetrator, suspect, accused, victim, "
+    "witness, who was charged or convicted), \"specific\" (any other "
+    "question about the content) or \"small_talk\" (thanks or greetings, "
+    "nothing to look up). "
+    "\"question\": the question as one standalone question, with spelling "
+    "corrected and words such as he, she, it or that replaced by what they "
+    "refer to in the conversation. "
+    "\"search\": 5 to 12 words likely to appear in the passages that answer "
+    "it, worded as the document would word them."
+)
+
+SMALL_TALK_ANSWER = "Glad to help. Ask me anything else about this file."
+
+# A message with any of these words is a request, whatever the reading
+# says: "Summarise this document" must never get the small-talk reply.
+REQUEST_WORDS = re.compile(
+    r"\?|\b(who|whom|whose|what|when|where|why|how|which|is|are|was|were|do|does|"
+    r"did|can|could|would|should|will|has|have|any|summar\w*|describe|list|tell|"
+    r"explain|show|give|find|name)\b",
+    re.IGNORECASE,
+)
+
 
 def asks_about_role(
     question: str,
@@ -143,6 +192,138 @@ def question_mode(
         return "overview"
 
     return "search"
+
+
+def rule_intent(
+    question: str,
+) -> str:
+    """The intent the word rules give, used when the model's reading fails."""
+
+    if asks_about_role(question):
+        return "role"
+
+    return {"people": "people", "overview": "overview"}.get(
+        question_mode(question),
+        "specific",
+    )
+
+
+def conversation_text(
+    history: list[dict[str, str]] | None,
+) -> str:
+    """The last questions and the start of their answers."""
+
+    turns = (history or [])[-HISTORY_TURNS:]
+
+    if not turns:
+        return "Conversation so far: none."
+
+    lines = []
+
+    for turn in turns:
+        answer = " ".join(str(turn.get("answer", "")).split())
+
+        if len(answer) > HISTORY_ANSWER_CHARACTERS:
+            answer = answer[:HISTORY_ANSWER_CHARACTERS].rsplit(" ", 1)[0] + " ..."
+
+        lines.append(f"Q: {turn.get('question', '')}\nA: {answer}")
+
+    return "Conversation so far:\n" + "\n".join(lines)
+
+
+def read_reply(
+    reply: str,
+) -> dict[str, object] | None:
+    """The JSON object in the model's reply, or None."""
+
+    match = re.search(r"\{.*\}", reply or "", re.DOTALL)
+
+    if match is None:
+        return None
+
+    try:
+        data = json.loads(match.group(0))
+
+    except json.JSONDecodeError:
+        return None
+
+    return data if isinstance(data, dict) else None
+
+
+def interpret_question(
+    question: str,
+    history: list[dict[str, str]] | None,
+    card: dict[str, object],
+    caller,
+    server_url: str,
+) -> dict[str, object]:
+    """What the question asks: intent, a standalone rewrite and search words.
+
+    The model reads the question with the document card and the last
+    turns of the conversation. Whatever it gets wrong falls back to the
+    word rules and the question as typed, so the answer step always has
+    something to work with.
+    """
+
+    fallback = {
+        "intent": rule_intent(question),
+        "question": question,
+        "search": question,
+        "interpreted": False,
+    }
+
+    messages = [
+        {"role": "system", "content": READING_PROMPT},
+        {
+            "role": "user",
+            "content": (
+                f"Document card:\n{card_passage(card)['evidence']}\n\n"
+                f"{conversation_text(history)}\n\n"
+                f"New question: {question}"
+            ),
+        },
+    ]
+
+    try:
+        reply = caller(
+            messages,
+            server_url=server_url,
+            maximum_tokens=READING_TOKENS,
+            response_format={"type": "json_object"},
+        )
+
+    except Exception:
+        return fallback
+
+    data = read_reply(reply)
+
+    if data is None:
+        return fallback
+
+    rewrite = " ".join(str(data.get("question") or "").split()) or question
+    search = " ".join(str(data.get("search") or "").split()) or rewrite
+    intent = str(data.get("intent") or "").strip().lower()
+
+    return {
+        "intent": intent if intent in INTENTS else rule_intent(rewrite),
+        "question": rewrite,
+        "search": search,
+        "interpreted": True,
+    }
+
+
+def same_question(
+    first: str,
+    second: str,
+) -> bool:
+    """Whether two wordings differ only in case, spacing or punctuation."""
+
+    def words(
+        text: str,
+    ) -> list[str]:
+        return re.findall(r"[a-z0-9]+", text.lower())
+
+    return words(first) == words(second)
 
 
 def location(
@@ -241,10 +422,10 @@ def select_passages(
     return passages
 
 
-def spacy_names(
+def spacy_entities(
     text: str,
 ) -> list[tuple[str, str]]:
-    """People and organisations spaCy finds in a text."""
+    """People, organisations and dates spaCy finds in a text."""
 
     global SPACY_MODEL
 
@@ -256,7 +437,7 @@ def spacy_names(
     return [
         (entity.text, entity.label_)
         for entity in SPACY_MODEL(text).ents
-        if entity.label_ in ENTITY_KINDS
+        if entity.label_ in ENTITY_KINDS or entity.label_ == "DATE"
     ]
 
 
@@ -278,48 +459,149 @@ def where_text(
     return ", ".join(labels[:6]) + (", ..." if len(labels) > 6 else "")
 
 
-def names_passage(
+def collect_entities(
     chunks: list[dict[str, object]],
-    finder=spacy_names,
-) -> dict[str, object]:
-    """One extra passage: the names found across the document, with pages."""
+    finder,
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Names and dates across the document, most often found first."""
 
     places = defaultdict(list)
     kinds = {}
     counts = defaultdict(int)
+    order = {}
 
     for chunk in chunks:
         label = location(chunk)
 
-        for name, kind in finder(str(chunk.get("text", ""))):
-            name = " ".join(name.split())
+        for text, kind in finder(str(chunk.get("text", ""))):
+            text = " ".join(text.split())
 
-            if len(name) < 3 or name.isdigit():
+            # Dates must have a number: "6 May 2021", not "today".
+            if kind == "DATE" and not re.search(r"\d", text):
                 continue
 
-            counts[name] += 1
-            kinds.setdefault(name, ENTITY_KINDS.get(kind, kind.lower()))
+            if kind != "DATE" and (len(text) < 3 or text.isdigit()):
+                continue
 
-            if label not in places[name]:
-                places[name].append(label)
+            counts[text] += 1
+            kinds.setdefault(text, kind)
+            order.setdefault(text, len(order))
 
-    ranked = sorted(
-        counts,
-        key=lambda name: (-counts[name], name),
-    )[:MAXIMUM_NAMES]
+            if label not in places[text]:
+                places[text].append(label)
 
-    listed = "; ".join(
-        f"{name} ({kinds[name]}, {where_text(places[name])})"
-        for name in ranked
+    ranked = sorted(counts, key=lambda text: (-counts[text], order[text]))
+
+    names = [
+        {
+            "name": text,
+            "kind": ENTITY_KINDS.get(kinds[text], kinds[text].lower()),
+            "where": places[text],
+        }
+        for text in ranked
+        if kinds[text] != "DATE"
+    ][:MAXIMUM_NAMES]
+
+    dates = [
+        {"date": text, "where": places[text]}
+        for text in ranked
+        if kinds[text] == "DATE"
+    ][:MAXIMUM_DATES]
+
+    return names, dates
+
+
+def size_text(
+    chunks: list[dict[str, object]],
+) -> str:
+    """'20 pages' when every passage has a page, otherwise its passages."""
+
+    labels = [location(chunk) for chunk in chunks]
+
+    if labels and all(label.startswith("Page ") for label in labels):
+        pages = len(set(labels))
+
+        return "1 page" if pages == 1 else f"{pages} pages"
+
+    return f"{len(chunks)} passages"
+
+
+def build_document_card(
+    chunks: list[dict[str, object]],
+    file_name: str,
+    finder=spacy_entities,
+) -> dict[str, object]:
+    """What the file is, how it opens, and its names and dates with pages."""
+
+    opening = " ".join(
+        " ".join(str(chunk.get("text", "")).split())
+        for chunk in chunks[:4]
+    )
+
+    if len(opening) > OPENING_CHARACTERS:
+        opening = opening[:OPENING_CHARACTERS].rsplit(" ", 1)[0] + " ..."
+
+    names, dates = collect_entities(chunks, finder)
+
+    return {
+        "file_name": file_name,
+        "size": size_text(chunks),
+        "opening": opening,
+        "names": names,
+        "dates": dates,
+    }
+
+
+def card_passage(
+    card: dict[str, object],
+    opening: bool = True,
+) -> dict[str, object]:
+    """The card as one extra passage the model can read and cite."""
+
+    names = "; ".join(
+        f"{item['name']} ({item['kind']}, {where_text(item['where'])})"
+        for item in card["names"]
+    )
+
+    dates = "; ".join(
+        f"{item['date']} ({where_text(item['where'])})"
+        for item in card["dates"]
+    )
+
+    text = f"{card['file_name']}, {card['size']}."
+
+    if opening:
+        text += f" It opens: \"{card['opening']}\""
+
+    text += (
+        " Names found across the whole document, with where they appear: "
+        f"{names or 'none found'}. Dates found: {dates or 'none found'}."
     )
 
     return {
-        "evidence": (
-            "Names found by the entity extractor across the whole document, "
-            "with where they appear: " + (listed or "none found") + "."
-        ),
-        "location_label": "Names found across the document",
+        "evidence": text,
+        "location_label": "Document card",
     }
+
+
+def load_or_build_card(
+    index_directory: Path,
+    chunks: list[dict[str, object]],
+    file_name: str,
+    finder=spacy_entities,
+) -> dict[str, object]:
+    """The saved card for this index, built and saved the first time."""
+
+    path = Path(index_directory) / CARD_FILE
+
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    card = build_document_card(chunks, file_name, finder)
+
+    path.write_text(json.dumps(card, indent=2), encoding="utf-8")
+
+    return card
 
 
 def build_messages(
@@ -451,9 +733,15 @@ def answer_file_question(
     caller=None,
     searcher=None,
     embedder=None,
-    name_finder=spacy_names,
+    entity_finder=spacy_entities,
+    history: list[dict[str, str]] | None = None,
+    file_name: str = "The document",
 ) -> tuple[str, list[dict[str, object]], list[str]]:
-    """Answer from the file's passages; returns answer, passages and notes."""
+    """Answer from the file's passages; returns answer, passages and notes.
+
+    history holds the earlier turns about this file, as
+    {"question": ..., "answer": ...}, oldest first.
+    """
 
     if caller is None or searcher is None:
         # Imported here: they load the search models, which tests replace.
@@ -474,23 +762,51 @@ def answer_file_question(
         )
 
     chunks = load_chunks(index_directory)
-    mode = question_mode(question)
-    passages = select_passages(mode, question, chunks, search)
     notes = []
 
-    if mode == "people":
-        # A missing language model only drops the names list.
-        try:
-            passages.append(names_passage(chunks, name_finder))
+    # A missing language model only drops the names and dates.
+    try:
+        card = load_or_build_card(index_directory, chunks, file_name, entity_finder)
 
-        except Exception as error:
-            notes.append(f"Names across the document not listed ({error}).")
+    except Exception as error:
+        card = build_document_card(chunks, file_name, lambda text: [])
+        notes.append(f"Names and dates across the document not listed ({error}).")
+
+    reading = interpret_question(question, history, card, caller, server_url)
+    standalone = reading["question"]
+
+    if reading["intent"] == "small_talk" and not REQUEST_WORDS.search(question):
+        return SMALL_TALK_ANSWER, [], notes
+
+    if reading["interpreted"] and not same_question(question, standalone):
+        notes.append(f"Understood as: {standalone}")
+
+    # Clear wording decides by the rules; anything else by the reading.
+    mode = question_mode(question)
+
+    if mode == "search":
+        mode = {
+            "overview": "overview",
+            "people": "people",
+            "role": "people",
+        }.get(reading["intent"], "search")
+
+    role = (
+        reading["intent"] == "role"
+        or asks_about_role(question)
+        or asks_about_role(standalone)
+    )
+
+    passages = select_passages(mode, reading["search"], chunks, search)
+
+    # Overview and people passages already start with the opening.
+    passages.append(card_passage(card, opening=mode == "search"))
 
     answer = caller(
         build_messages(
-            question,
+            standalone,
             passages,
-            ROLE_HINT if asks_about_role(question) else None,
+            ROLE_HINT if role else None,
         ),
         server_url=server_url,
         maximum_tokens=ANSWER_TOKENS,

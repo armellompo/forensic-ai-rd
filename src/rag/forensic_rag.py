@@ -430,8 +430,13 @@ def call_local_llm(
     server_url: str = DEFAULT_SERVER_URL,
     model: str = DEFAULT_MODEL,
     maximum_tokens: int = DEFAULT_MAX_TOKENS,
+    response_format: dict[str, object] | None = None,
 ) -> str:
-    """Send a grounded prompt to the local llama.cpp server."""
+    """Send a grounded prompt to the local llama.cpp server.
+
+    response_format={"type": "json_object"} makes the server reply with
+    JSON only.
+    """
 
     payload = {
         "model": model,
@@ -439,6 +444,9 @@ def call_local_llm(
         "temperature": 0.1,
         "max_tokens": maximum_tokens,
     }
+
+    if response_format:
+        payload["response_format"] = response_format
 
     encoded_payload = json.dumps(
         payload

@@ -854,3 +854,67 @@ Splice network flags touching the pasted region: 26 / 46 (57%, 42-70%). No by-lu
 The copy-move detector carried over to hand-made forgeries with very few false alarms.
 
 The splice network did not: on JPEG files it is at chance. Its 0.94-0.98 AUC on COCO measured the paste method it was trained on, not splicing in general.
+
+---
+
+## Experiment 26 - Offline Question Page: 30-Question Test
+
+### Setup
+
+Files: Katz v. United States (1967, 17 questions), NIST SP 800-86 (10 questions) and the Apollo 11 crew portrait (3 questions), all public.
+
+Kinds of question: overview and summary (including "what is document about" and "sumarize"), people, roles ("Is there a perpetror?"), follow-ups asked after their earlier question in one conversation, specific facts, questions the file cannot answer, small talk and photo questions.
+
+Grading: the words a right answer must contain were written before the first run (src/evaluation/file_qa_questions.json). A word matches only at the start of a word, so "yes" does not match "eyes". Questions the file cannot answer pass only if the answer says the file does not cover them; "Thank you" passes only with a small-talk reply.
+
+Run: once, on 2026-10-21, on the laptop, against the demo model server (Qwen2.5-VL-7B Q4_K_M, 4,096-token context), with the code as of that day (`python -m src.evaluation.file_qa_benchmark`). Each photo's checks ran once and were reused.
+
+### Results
+
+Passed: 30 / 30 (100%)
+
+95% Wilson range: 89% to 100%
+
+| Kind | Passed |
+|---|---|
+| Overview and summary | 5 / 5 |
+| People | 3 / 3 |
+| Roles | 2 / 2 |
+| Follow-ups | 2 / 2 |
+| Specific facts | 12 / 12 |
+| Not in the file (must decline) | 2 / 2 |
+| Small talk | 1 / 1 |
+| Photo | 3 / 3 |
+
+Document answers with citations: 25 / 26. The one without is the chocolate-cake question, which had nothing to cite. The model cited 12 answers itself; the other 13 had their citations matched to passages automatically.
+
+Questions rewritten by the reading step: 13 (shown as "Understood as: ..."), for example "What was he convicted of?" became "What was Katz convicted of?".
+
+Time per question: median 42.1 s, range 22-92 s ("Thank you": 0 s, not counted). The first question on each document includes building its card (89 s and 92 s); the first photo question includes the photo checks (81 s).
+
+The reading step alone, timed separately on 5 questions: median 5.8 s, longest 8.9 s.
+
+### Calculation
+
+Wilson range for k = 30 successes in n = 30 trials, z = 1.96:
+
+- p̂ = 30 / 30 = 1
+- z² / 2n = 3.8416 / 60 = 0.0640
+- 1 + z² / n = 1 + 3.8416 / 30 = 1.1281
+- centre = (1 + 0.0640) / 1.1281 = 0.9432
+- margin = 1.96 × √(0 + 3.8416 / 3600) / 1.1281 = 1.96 × 0.03267 / 1.1281 = 0.0568
+- lower end = 0.9432 − 0.0568 = 0.886 (89%); upper end = 100%, since every trial succeeded.
+
+### Read by Hand
+
+27 of the 30 answers are fully right. Three passed the word check with flaws:
+
+- katz-13 named the right earlier cases, but an uncited sentence said Olmstead and Goldman "have never been overruled or even eroded", which the majority opinion contradicts (it held that their trespass doctrine can no longer be regarded as controlling).
+- katz-17 ("Who is mentioned?") listed case names (Olmstead, Silverman, Berger, Goldman) as people and left out the Justices and counsel.
+- nist-08 declined correctly ("no suspect is named") but padded the answer with noisy names from the document card: acronyms such as TCP and RAM listed as organisations.
+
+### Conclusion
+
+Everyday questions about these files now work, including misspellings, follow-ups and questions the file cannot answer, at the cost of about 6 s per question for the reading step.
+
+This is a development set, written for the demo and used to improve the page (Decision 38). It shows that everyday questions work, not that any question will. The remaining errors are of the kind the citations expose: who said what, and noisy names on technical documents.

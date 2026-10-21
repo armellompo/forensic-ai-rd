@@ -46,7 +46,11 @@ def fake_answerer(
     corpus_directory,
     index_directory,
     server_url,
+    history=None,
+    file_name=None,
 ):
+    fake_answerer.received = {"history": history, "file_name": file_name}
+
     records = [
         json.loads(path.read_text(encoding="utf-8"))
         for path in corpus_directory.glob("*.json")
@@ -177,6 +181,30 @@ class TestAskDocument(
         )
         self.assertTrue(
             second["reused_index"]
+        )
+
+    def test_conversation_and_file_name_reach_the_answerer(
+        self,
+    ):
+        path = self.root / "statement.docx"
+        document = Document()
+        document.add_paragraph(SENTENCE)
+        document.save(path)
+
+        history = [{"question": "Who signed?", "answer": "Dr. Alice Moreau."}]
+
+        ask_document(
+            path,
+            "Where did she sign it?",
+            work_directory=self.work,
+            index_builder=FakeIndex(),
+            answerer=fake_answerer,
+            history=history,
+        )
+
+        self.assertEqual(
+            fake_answerer.received,
+            {"history": history, "file_name": "statement.docx"},
         )
 
     def test_docx_is_read_too(
@@ -356,6 +384,36 @@ class TestAskPhoto(
         self.assertTrue(
             any(part["type"] == "image_url" for part in content)
         )
+
+    def test_earlier_turns_are_sent_before_the_question(
+        self,
+    ):
+        sent = []
+
+        def sender(
+            request,
+            server_url,
+        ):
+            sent.append(request)
+
+            return {"choices": [{"message": {"content": "Yes."}}]}
+
+        ask_photo(
+            self.path,
+            "Is she smiling?",
+            tools=self.tools(),
+            sender=sender,
+            history=[{"question": "Who is in this photo?", "answer": "Alice."}],
+        )
+
+        messages = sent[0]["messages"]
+
+        self.assertEqual(
+            [message["role"] for message in messages],
+            ["system", "user", "assistant", "user"],
+        )
+        self.assertEqual(messages[1]["content"], "Who is in this photo?")
+        self.assertEqual(messages[2]["content"], "Alice.")
 
 
 if __name__ == "__main__":

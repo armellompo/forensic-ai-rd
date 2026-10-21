@@ -42,12 +42,13 @@ def jpeg_bytes(
 
 
 class FakeAsker:
-    """Stands in for ask_file.ask; records the findings it was given."""
+    """Stands in for ask_file.ask; records the findings and turns it was given."""
 
     def __init__(
         self,
     ):
         self.calls = []
+        self.histories = []
 
     def __call__(
         self,
@@ -55,8 +56,10 @@ class FakeAsker:
         question,
         server_url,
         findings=None,
+        history=None,
     ):
         self.calls.append(findings)
+        self.histories.append(history)
 
         if question == "Thank you":
             return {"kind": "chat", "question": question, "answer": "You're welcome.", "seconds": {}}
@@ -255,6 +258,26 @@ class TestPage(
 
         # The third question still gets the first one's checks.
         self.assertIsNotNone(self.asker.calls[-1])
+
+    def test_earlier_questions_go_with_the_next_one(
+        self,
+    ):
+        body, content_type = multipart("photo.jpg", jpeg_bytes())
+        uploaded = self.post("/upload", body, content_type)
+
+        for question in ("What is in it?", "Thank you", "Any faces?"):
+            self.post(
+                "/ask",
+                json.dumps({"file_id": uploaded["file_id"], "question": question}).encode(),
+                "application/json",
+            )
+
+        # "Thank you" is not part of the conversation the model sees.
+        self.assertEqual(self.asker.histories[0], [])
+        self.assertEqual(
+            self.asker.histories[-1],
+            [{"question": "What is in it?", "answer": "One dog."}],
+        )
 
     def test_unsupported_file_is_refused_politely(
         self,

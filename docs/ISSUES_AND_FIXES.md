@@ -734,3 +734,33 @@ The errors were visible through the citations: the cited passage showed the lowe
 ### Lesson
 
 A prompt is tuned to a model; changing the model means testing the prompt again.
+
+---
+
+## Issue 35 - Each Rehearsal Question Needed Its Own Fix
+
+### Problem
+
+Every rehearsal of the question page found a new wording that failed: "what is document about", "Is there a perpetror?", "who is the main perpetrator", a follow-up using "he", and "Thank you". Each fix covered only the wording that had failed, and the next rehearsal found another.
+
+### Root Cause
+
+Word rules decided the kind of question, and the search used the words as typed. The model saw only five to seven passages and none of the conversation, so follow-ups, and questions worded unlike the document, had nothing to go on.
+
+### Resolution
+
+- The model reads each question first, with the document card and the last two turns, and returns the kind of question, a standalone rewrite and search words (Decision 37). The page shows "Understood as: ..." when the rewrite differs.
+- A document card for every file, built once and saved next to its index: file name and length, its opening, and the names and dates spaCy finds across the whole document, with pages. It goes with every answer.
+- Conversation memory: each open file keeps its conversation, and the last two turns go with the next question, for documents and photos.
+- The word rules stay underneath: clear wordings are decided by them, an unreadable reply falls back to them, and a message containing a question or request word ("what", "who", "summarise", a question mark and so on) is never given the small-talk reply.
+- Changes are judged on a fixed set of 30 questions (Decision 38, Experiment 26).
+
+### Result
+
+30 / 30 questions passed (Experiment 26).
+
+In a separate timing run the model labelled "and what comes after examination?" as small talk and "Is there a perpetror?" as a specific question. The request-word guard and the word rules override both, so keeping the rules under the model's reading was necessary, not just a precaution.
+
+### Lesson
+
+Judge a change on a fixed set of questions, not on the last one that failed, and keep a deterministic fallback under a model's reading.
