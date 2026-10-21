@@ -711,6 +711,8 @@ Single-file questions now use their own answering step (src/rag/file_answers.py)
 
 On the same opinion, all four questions were answered with citations (31-67 s), and an off-topic question was still declined. On a 120-page NIST guide, specific questions took 11-12 s.
 
+A later rehearsal question, "who is the main perpetrator", first pointed at unrelated passages, because documents name parties by role ("the petitioner was convicted"), not as "perpetrator". Suspect, perpetrator, accused, victim and witness questions are now people questions, and their search adds role words (petitioner, defendant, convicted, charged). The answer became: Katz, convicted of transmitting wagering information by telephone, citing page 1.
+
 ### Lesson
 
 A prompt is tuned to a model; changing the model means testing the prompt again.

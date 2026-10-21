@@ -40,8 +40,17 @@ PEOPLE_PATTERN = re.compile(
     r"|\bwho appears"
     r"|\b(which|what) (people|persons|names|parties|individuals)"
     r"|\bpeople (mentioned|named|involved)"
-    r"|\bnames? (mentioned|in)",
+    r"|\bnames? (mentioned|in)"
+    r"|\b(perpetrator|suspect|accused|defendant|offender|culprit|criminal|victim|witness)s?\b"
+    r"|\bwho (did it|committed|was (convicted|charged|arrested|accused|sued))",
     re.IGNORECASE,
+)
+
+# Added to the search for people questions: documents name parties by
+# their role ("the petitioner was convicted"), rarely as "perpetrator".
+ROLE_WORDS = (
+    "petitioner defendant accused suspect convicted charged arrested "
+    "victim witness plaintiff respondent"
 )
 
 OVERVIEW_PATTERN = re.compile(
@@ -170,7 +179,9 @@ def select_passages(
 
     seen = {str(passage["evidence"]) for passage in passages}
 
-    for hit in search(question, matches):
+    query = f"{question} {ROLE_WORDS}" if mode == "people" else question
+
+    for hit in search(query, matches):
         if str(hit.get("evidence", "")) not in seen and len(passages) < limit:
             passages.append(hit)
             seen.add(str(hit.get("evidence", "")))

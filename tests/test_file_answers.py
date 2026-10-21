@@ -77,7 +77,33 @@ class TestQuestionMode(
         self.assertEqual(question_mode("What is this report about?"), "overview")
         self.assertEqual(question_mode("Who is mentioned, and in what role?"), "people")
         self.assertEqual(question_mode("Which people are named?"), "people")
+        self.assertEqual(question_mode("and who is the main perpetrator"), "people")
+        self.assertEqual(question_mode("Who is the suspect?"), "people")
+        self.assertEqual(question_mode("Who was convicted?"), "people")
         self.assertEqual(question_mode("When was the car examined?"), "search")
+
+    def test_people_search_also_looks_for_role_words(
+        self,
+    ):
+        queries = []
+
+        def search(
+            question,
+            count,
+        ):
+            queries.append(question)
+            return []
+
+        select_passages(
+            "people",
+            "Who is the main perpetrator?",
+            CHUNKS,
+            search,
+        )
+
+        self.assertIn("Who is the main perpetrator?", queries[0])
+        self.assertIn("convicted", queries[0])
+        self.assertIn("defendant", queries[0])
 
 
 class TestPassages(
