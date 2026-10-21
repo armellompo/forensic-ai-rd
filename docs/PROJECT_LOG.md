@@ -525,7 +525,7 @@ It is the basis of the offline demonstration planned for 2026-10-22.
 
 An offline readiness check (`python -m src.rag.offline_check`) confirms that every package, model file and program is present, that the search models load from the local cache alone, and that the model server answers. It also prints the exact server command with the local model paths.
 
-A local web page (`python -m src.rag.ask_page`, http://127.0.0.1:8765) puts the ask command in a browser: open a file, ask questions, and see each answer with its cited passages or, for a photo, the check results and the photo with boxes where they found something. It is built on Python's standard library, listens on this computer only and loads nothing from the internet. Follow-up questions about the same file reuse its index or photo checks.
+A local web page (`python -m src.rag.ask_page`, http://127.0.0.1:8765) puts the ask command in a chat-style browser interface: open files (button or drag and drop), ask questions, and see each answer with its citations as clickable chips and the cited passages, or, for a photo, the check results and the photo with boxes where they found something. It follows the system's light or dark theme. It is built on Python's standard library, listens on this computer only and loads nothing from the internet. Follow-up questions about the same file reuse its index or photo checks.
 
 ---
 
