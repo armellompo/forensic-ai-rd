@@ -95,7 +95,15 @@ Check that everything is in place and works offline (it also prints the exact se
 python -m src.rag.offline_check
 ```
 
-Ask about one file (type questions one after another; an empty line stops):
+Or use the local web page: open a file, ask questions, and see answers with their sources, and photos with boxes where the checks found something. It runs on this computer only and loads nothing from the internet:
+
+```
+python -m src.rag.ask_page
+```
+
+Then open http://127.0.0.1:8765 in the browser.
+
+Ask about one file in the terminal (type questions one after another; an empty line stops):
 
 ```
 python -m src.rag.ask_file "C:\path\to\file.pdf"
