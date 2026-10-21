@@ -301,11 +301,7 @@ Examples currently under investigation include ZETX, Ray, and Gilbert.
 
 ### Status
 
-Open.
-
-### Planned Approach
-
-Inspect occurrence context before introducing targeted normalization or disambiguation rules.
+Resolved by occurrence-level disambiguation (Issue 12).
 
 ---
 
@@ -414,3 +410,239 @@ These values matched the pre-disambiguation relationship totals.
 Introducing a new intermediate data representation requires explicit validation of downstream schema assumptions.
 
 Occurrence-level forensic metadata should remain authoritative when analytical eligibility may differ between occurrences.
+
+---
+
+## Issue 14 - Regression Baseline Failed After New Documents
+
+### Problem
+
+After the image-document, legacy-document and annotation readers were added, 4 regression tests failed.
+
+### Investigation
+
+The changed counts were checked and traced to the new documents only (91 → 104 documents), not to code changes.
+
+### Resolution
+
+The baseline was updated, and a guard now states the expected document count, so a corpus change and a code regression can be told apart.
+
+### Lesson
+
+A regression baseline must record what corpus it was measured on.
+
+---
+
+## Issue 15 - Entity Re-Extraction Took 5.9 Hours
+
+### Problem
+
+Re-running entity analysis on the 104-document corpus took 21,232 seconds, far longer than estimated, partly because the laptop went to sleep.
+
+### Resolution
+
+Entity analysis can reuse results for documents whose source fingerprint has not changed.
+
+### Lesson
+
+Time a small sample before estimating a long run, and keep the computer awake during it.
+
+---
+
+## Issue 16 - HEIC Photos Could Not Be Read
+
+### Problem
+
+In the first run on the photo collection, every HEIC photo (the iPhone default) failed as unreadable.
+
+### Resolution
+
+The pillow-heif plugin was added. Without it, HEIC photos are reported as failed, with the fix in the message, never silently skipped.
+
+---
+
+## Issue 17 - Empty GPS Read as Coordinates
+
+### Problem
+
+One camera model writes GPS as 0/0 when it has no satellite fix, which was read as not-a-number coordinates.
+
+### Impact
+
+11 photos were counted as having GPS: 46 instead of 35.
+
+### Resolution
+
+Non-finite coordinates are treated as missing.
+
+### Lesson
+
+Metadata fields can be present and still empty.
+
+---
+
+## Issue 18 - Re-Running Metadata Extraction Would Erase Later Results
+
+### Problem
+
+Photo metadata extraction rewrote each record from scratch, which would have erased about 80 minutes of model descriptions.
+
+### Resolution
+
+Later-stage results are carried over whenever the photo's SHA-256 is unchanged.
+
+---
+
+## Issue 19 - Every Phone Photo Looked Edited
+
+### Problem
+
+Phones write their firmware version in the EXIF Software tag, so a "software present" flag fired on almost every photo.
+
+### Resolution
+
+Firmware is told apart from editing software (by known editor names and firmware patterns, including the camera model prefix).
+
+---
+
+## Issue 20 - The 7B Vision Model Ran Out of GPU Memory
+
+### Problem
+
+Qwen2.5-VL-7B failed with an out-of-device-memory error on the integrated GPU, and the server sometimes quit silently.
+
+### Resolution
+
+Context limited to 4,096 tokens, one request slot, and the image projector kept on the CPU.
+
+---
+
+## Issue 21 - Two Stages Overwrote Each Other's Results
+
+### Problem
+
+The photo describer and the object detector ran at the same time on the same records; whichever saved last erased the other's fields (a lost update).
+
+### Resolution
+
+Each stage re-reads the record from disk just before saving and writes only its own fields.
+
+---
+
+## Issue 22 - Object Detector Colour Order Unknown
+
+### Problem
+
+It was unclear whether the YOLOX model expects red-green-blue or blue-green-red input.
+
+### Resolution
+
+Both orders were run on COCO; blue-green-red agreed with COCO's labels more often and became the default.
+
+---
+
+## Issue 23 - The Detector Cannot Say "Unknown"
+
+### Problem
+
+The object detector named two raccoons "cat" and "dog"; on Open Images it named a COCO animal in all 25 raccoon photos.
+
+### Resolution
+
+Search results show which source matched (description, detector or both), and detector-only matches are flagged.
+
+---
+
+## Issue 24 - PST Reader Refused Forward-Slash Paths
+
+### Problem
+
+The pypff library failed to open PST files given paths with forward slashes on Windows.
+
+### Resolution
+
+Paths are always resolved to absolute Windows paths before opening.
+
+---
+
+## Issue 25 - A Photo Named as Edited Had No EXIF Trace
+
+### Problem
+
+The EXIF metadata flags missed a photo whose file name said it was edited.
+
+### Resolution
+
+A JPEG file-structure check was added. It caught the photo on two separate clues: an editing program named in its XMP data, and a JPEG from an iPhone model whose other photos are HEIC.
+
+### Lesson
+
+No flag does not mean no edit; the file's structure can show what its metadata does not.
+
+---
+
+## Issue 26 - iPhone JPEGs Skipped as Non-JPEG
+
+### Problem
+
+Pillow reports JPEGs that carry extra embedded images (for example depth maps) as MPO, so the structure reader skipped them.
+
+### Resolution
+
+MPO files are read as JPEGs.
+
+---
+
+## Issue 27 - Copy-Move False Alarms Did Not Carry Over
+
+### Problem
+
+The copy-move rule flagged 0 of 440 untouched COCO photos but 355 of 5,000 CoMoFoD originals (7.1%).
+
+### Investigation
+
+A recount by photo found that 15 of the 200 originals, whose own content repeats, caused 340 of the 355 false alarms.
+
+### Resolution
+
+Reported as a limitation, not tuned on the test set; flags remain leads for a person to check.
+
+### Lesson
+
+A development set can underestimate false alarms when it lacks the content that causes them.
+
+---
+
+## Issue 28 - Classical Splice Checks Failed on Real Photos
+
+### Problem
+
+Grid and noise checks that worked on synthetic test images did no better than guessing on spliced COCO photos (AUC 0.50-0.56).
+
+### Resolution
+
+A splice network was trained on spliced COCO photos (AUC 0.94-0.98 on the same benchmark).
+
+---
+
+## Issue 29 - Splice Network Overfitted in Later Passes
+
+### Problem
+
+Training loss kept falling while validation loss swung and rose to 0.815 by the tenth pass.
+
+### Resolution
+
+The pass with the best validation AUC (pass 7, 0.952) is kept, not the last one.
+
+---
+
+## Issue 30 - CASIA v2 No Longer at Its Official Source
+
+### Problem
+
+The official download is gone, and the Kaggle copy requires an account.
+
+### Resolution
+
+The revised CASIA 2.0 (file names corrected), shared publicly by the researcher who corrected its ground truth, was used, with his corrected masks.

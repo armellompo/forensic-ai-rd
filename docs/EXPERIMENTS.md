@@ -546,3 +546,265 @@ Laws Reporting, Inc. retained searchable evidence but produced zero relationship
 Searchability and relationship usefulness should be modeled separately.
 
 Low-value or boilerplate entities can remain available for forensic traceability while being prevented from producing misleading graph associations.
+
+---
+
+## Experiment 15 - Corpus-Wide Duplicate Audit
+
+### Goal
+
+Find identical files and same-text documents across documents and photos before they inflate evidence counts.
+
+### Results
+
+Records checked: 204
+
+Distinct files: 203
+
+Extra identical copies (same SHA-256): 1
+
+Different files with the same text: 3 groups
+
+### Observation
+
+The same-text groups were reviewed and plain versions of the same PDFs.
+
+### Conclusion
+
+Duplicate files are reported, not removed: each copy keeps its own provenance.
+
+---
+
+## Experiment 16 - Vision-Language Photo Descriptions
+
+### Setup
+
+Qwen2.5-VL-7B (GGUF) through llama.cpp on the laptop's integrated GPU, with photos shrunk to 1,024 pixels.
+
+### Results
+
+Photos described: 100 / 100
+
+Failures: 0
+
+Average time: about 50 seconds per photo
+
+A reviewer graded the first 5 descriptions: 3 fully accurate, 2 almost (a small object's position and one furniture item wrong).
+
+### Conclusion
+
+Descriptions are useful for search; detail errors mean they are leads, not statements of fact. A graded 30-photo random sample is still pending.
+
+---
+
+## Experiment 17 - Face Matching and Grouping on LFW
+
+### Dataset
+
+LFW: 6,000 official pairs; 3,015 photos of 62 people for grouping.
+
+### Results at the pipeline threshold (cosine 0.363)
+
+Accuracy: 98.8%
+
+False match rate: 0.1%
+
+False non-match rate: 2.4%
+
+10-fold accuracy: 98.90% ± 0.48%
+
+ROC AUC: 0.990
+
+Grouping precision: 98.9%
+
+Grouping recall: 99.4%
+
+Pairs with an undetected face: 63 of 6,000 (counted as failures)
+
+### Conclusion
+
+OpenCV's published threshold is validated rather than assumed. Scale matters: 0.1% per comparison still gives false matches across hundreds of thousands of pairs, so person groups are leads.
+
+---
+
+## Experiment 18 - Subject Search on COCO
+
+### Dataset
+
+300 COCO 2017 validation photos, 10 subjects (person, dog, cat, car, truck, bicycle, cell phone, laptop, backpack, knife).
+
+### Results
+
+Using descriptions or the detector finds 73-100% of photos containing most subjects, at 89-98% precision.
+
+Knife recall: 59% from descriptions alone, 81% with either source.
+
+Requiring both sources to agree: precision 93-100%, but small objects are often missed.
+
+Truck is the one subject whose precision drops (the detector confuses trucks, buses and vans).
+
+### Side Result
+
+A colour check showed the YOLOX model expects blue-green-red input; the pipeline was switched to it.
+
+### Conclusion
+
+Screen with either source; confirm with both.
+
+---
+
+## Experiment 19 - Guns and Wildlife on Open Images
+
+### Dataset
+
+195 Open Images V7 validation photos: guns, knives, cell phones, raccoons, deer, plus checked-absent photos.
+
+### Results
+
+Gun: descriptions find 90% with synonyms (20% with the exact word), at 93% precision; the detector has no gun type.
+
+Cell phone: 97% with either source; the exact phrase "cell phone" is never written by the model.
+
+Raccoon: the detector named a COCO animal in all 25 photos (it cannot say "unknown").
+
+Deer: named in only 16 of 30 descriptions.
+
+### Conclusion
+
+Synonym lists matter, and detector-only matches outside its 80 types must be shown as such.
+
+---
+
+## Experiment 20 - Camera Identification (PRNU) on VISION
+
+### Dataset
+
+7 phones from VISION; fingerprints from 20 flat photos each; 70 native and 70 WhatsApp test photos.
+
+### Results
+
+Right phone ranked first: 67/70 native (96%), 54/70 WhatsApp (77%)
+
+Clear match (PCE ≥ 60): 67/70 native, 34/70 WhatsApp
+
+False matches between units of the same model: 0 of 100
+
+Highest score against a wrong phone: 72 (native), 97 (WhatsApp)
+
+### Conclusion
+
+Native photos give strong evidence; shared copies are weak, and a score just above 60 on an app-shared copy should read as inconclusive.
+
+---
+
+## Experiment 21 - Re-Save Detection
+
+### Method
+
+Compare a JPEG's compression tables and file sections with what its camera writes.
+
+### VISION Results
+
+WhatsApp copies flagged: 70/70
+
+Original photos flagged: 9/70 (8 by tables, 1 by file sections), all from iPhones
+
+### Project Collection (no known originals; compared within camera model)
+
+Flagged: 5 / 100
+
+The photo named as edited was caught by two separate clues (an editor named in its XMP data; a JPEG from an iPhone model whose other photos are HEIC), after the EXIF flags had missed it.
+
+### Conclusion
+
+File sections are the stronger signal; compression tables alone are weak for cameras that vary them.
+
+---
+
+## Experiment 22 - Copy-Move Detection
+
+### Development Set
+
+880 forgeries made from 220 COCO photos (object moved, rotated, scaled, recompressed) and 440 untouched versions.
+
+At 10 matches: 50% caught, 0 of 440 untouched flagged, every flag at the right place.
+
+Objects under 2.5% of the photo: 30% caught; larger objects: about 67%.
+
+### Held-Out Test (CoMoFoD, unchanged settings)
+
+Caught: 2,471 / 5,000 (49%)
+
+Untouched originals flagged: 355 / 5,000 (7.1%)
+
+F1: 63.1% (74.1% without post-processing)
+
+15 of the 200 originals, whose content repeats, caused 340 of the 355 false alarms.
+
+Strong noise, strong blur and heavy JPEG compression defeat it; brightness, colour and contrast changes barely matter.
+
+### Project Collection
+
+None suspected; 1 weak (a repeating pattern).
+
+### Conclusion
+
+Detection carried over from development to test data; the false-alarm estimate did not.
+
+---
+
+## Experiment 23 - Splice Detection: Classical Baseline
+
+### Dataset
+
+297 COCO photos, each with an object from another photo pasted in (as the donor had it, donor saved at quality 60, or result saved at quality 75), plus untouched versions.
+
+### Checks
+
+JPEG block-grid misalignment (Li, Yuan and Yu, 2009) and noise level (Mahdian and Saic, 2009).
+
+### Results
+
+AUC: 0.50-0.56
+
+Caught at 5% false alarms: 4-6% (the chance rate)
+
+The grid check's most suspicious spot touched the pasted object 31% of the time (11% by chance).
+
+### Conclusion
+
+Classical cues that work on synthetic images fail on real photo content.
+
+---
+
+## Experiment 24 - Splice Detection: Trained Network
+
+### Training
+
+1,800 COCO photos not in the benchmark, spliced with random histories; 28,448 training and 3,168 validation pieces of 64 x 64 pixels.
+
+Network: fixed high-pass (SRM) filters, then four learned layers (130,881 learned values).
+
+10 passes on the laptop's CPU, about 70 seconds each.
+
+Best validation AUC: 0.952 at pass 7; validation loss rose to 0.815 by pass 10 (overfitting), so pass 7 was kept.
+
+### Results on the 297 Benchmark Photos
+
+| Version | AUC | Caught at 5% false alarms | Points at the pasted object |
+|---|---|---|---|
+| Spliced | 0.975 | 90% | 96% |
+| Donor saved at 60 | 0.982 | 94% | 98% |
+| Saved at 75 | 0.937 | 73% | 91% |
+
+### Project Collection
+
+JPEG photos flagged: 3 / 63 (4.8%), close to the designed 5% despite 40-60 times more pieces per photo.
+
+HEIC and PNG photos flagged: 0 / 37 (untested formats for the network).
+
+One flagged photo was also flagged by the re-save check.
+
+### Conclusion
+
+Training beat the classical baseline by a wide margin on made-up splices; hand-made splices (CASIA v2) are the real test.

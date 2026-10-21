@@ -358,9 +358,9 @@ A timeline search interface was then created to retrieve dated evidence associat
 
 ---
 
-## 14. Current Stage
+## 14. Stage Reached on 2026-10-10
 
-The project currently supports:
+The project then supported:
 
 Evidence
 → integrity hashing
@@ -385,6 +385,147 @@ Current examples requiring further investigation include ambiguity between:
 - a company and its software product;
 - person versus organization/location names;
 - shortened names versus complete names.
+
+---
+
+## 15. Pipeline Runner and Corpus Expansion (2026-10-17 to 2026-10-18)
+
+A single pipeline runner (`python -m src.run_pipeline`) now runs every stage in order, in groups: ingest, entities, relationships, timeline, search, audits, and the optional photo stages.
+
+Each run:
+
+- forces offline mode for the language and search models;
+- records the Git commit and warns when the code had uncommitted changes;
+- writes a run log under outputs/pipeline_runs.
+
+New document readers:
+
+- image documents (screenshots, scanned figures) read with OCR: 6 / 6 files with text;
+- legacy Word and RTF files converted with LibreOffice on a working copy: 7 / 7 files;
+- PDF annotations (reviewer comments) read as their own evidence, with page stamps such as watermarks left out: 9 comment occurrences;
+- DOCX files read folder by folder.
+
+The searchable corpus grew from 91 to 104 documents.
+
+A corpus-wide duplicate audit checked 204 records (documents and photos):
+
+- 203 distinct files;
+- 1 extra identical copy (same SHA-256);
+- 3 groups of different files with the same text (reviewed and plain versions of the same PDF).
+
+The full entity re-extraction for the larger corpus took 21,232 seconds (about 5.9 hours) on the laptop, against a much shorter estimate.
+
+---
+
+## 16. Email Ingestion (2026-10-20)
+
+A PST reader writes one record per message (sender, recipients, subject, sent and received times, folder, message class, message ID and reply chain), linked to the PST file's SHA-256, and saves attachments separately.
+
+It read the sample PST cleanly: 1 message, 0 failures.
+
+The mentor's mailbox has not been received yet; email analysis waits for it.
+
+---
+
+## 17. Image Phase: Photo Ingestion and Description (2026-10-16 to 2026-10-18)
+
+The mentor's direction for the image phase: identify faces, or search for specific subjects such as dog, cat or person.
+
+A 100-photo collection was ingested:
+
+- EXIF metadata, GPS, capture and modification times, camera and software;
+- SHA-256 and a difference hash for duplicate and near-duplicate detection;
+- metadata flags such as NO_EXIF, EDITING_SOFTWARE_TAG and MODIFIED_AFTER_CAPTURE;
+- HEIC photos read with pillow-heif.
+
+Every photo was described by a local vision-language model, Qwen2.5-VL-7B (GGUF, llama.cpp, on the laptop's integrated GPU): 100 / 100 photos, about 50 seconds each, 0 failures.
+
+Descriptions are stored as structured JSON (description, visible text, setting, objects, people count) and indexed for search.
+
+---
+
+## 18. Image Phase: Faces, Objects and Photo Search (2026-10-19 to 2026-10-20)
+
+Faces: OpenCV YuNet (detection) and SFace (matching). Faces are grouped into likely persons; a reviewer names groups in a CSV, and names attach to individual faces.
+
+On the collection: 3 faces in 2 photos, 2 person groups.
+
+Objects: YOLOX-S (80 COCO object types), stored with confidence scores.
+
+Photo search filters by subject (description, detector or both agreeing), person name, face count, time of day, distance from a GPS point and recurring places.
+
+---
+
+## 19. Image Phase: Benchmarks on Public Data (2026-10-19 to 2026-10-20)
+
+Every photo component was measured on public datasets with known answers:
+
+- LFW (faces);
+- COCO 2017 validation (subject search);
+- Open Images V7 (guns, knives, phones, raccoons, deer);
+- VISION (camera identification and re-save detection).
+
+Results are in EXPERIMENTS.md, and in full in the shared write-up "Image Phase Evaluation".
+
+Camera identification from the sensor noise fingerprint (PRNU) was added: a photo can be matched to the phone unit that took it.
+
+---
+
+## 20. Image Phase: Altered-Photo Detection (2026-10-20 to 2026-10-21)
+
+Three kinds of alteration are now checked:
+
+- re-saving: a JPEG's compression tables and file sections compared with other photos from the same camera model;
+- copy-move: a region copied within the same photo, found by SIFT keypoint matching (Amerini et al., 2011);
+- splicing: a region pasted in from another photo.
+
+For splicing, two classical checks (JPEG block-grid misalignment and noise level) did no better than guessing on spliced COCO photos.
+
+A small convolutional network was therefore trained on the laptop's CPU:
+
+- 28,448 training pieces cut from 1,800 COCO photos spliced with random histories;
+- 10 passes, about 70 seconds each;
+- best pass chosen on 200 held-back photos.
+
+On held-out spliced COCO photos it reached AUC 0.94-0.98.
+
+Each check also runs over the photo collection and stores its result in the photo's record, as a pipeline stage.
+
+The held-out tests are CoMoFoD (copy-move, done) and CASIA v2 (splicing and copy-move, in progress).
+
+---
+
+## 21. Offline Question Answering on a Single File (2026-10-20)
+
+An ask command answers questions about one PDF, DOCX or photo:
+
+- documents are read, indexed on their own and answered by the existing cited RAG;
+- photos get every photo check (metadata, file structure, faces matched to labelled persons, objects, copy-move, splice), and the question then goes to the vision model with the photo and the check results.
+
+One local model server answers both, from local model files, so no internet connection is needed.
+
+It is the basis of the offline demonstration planned for 2026-10-22.
+
+---
+
+## 22. Current Stage
+
+The project currently supports:
+
+Evidence
+→ integrity hashing
+→ document, image-document, legacy-document, annotation and email ingestion
+→ OCR
+→ search and cited RAG
+→ entity extraction, validation, normalization and disambiguation
+→ relationships and timelines
+→ duplicate audit
+→ photo metadata, descriptions, faces, objects and photo search
+→ camera identification
+→ altered-photo checks (re-save, copy-move, splice)
+→ offline question answering on a single file
+
+Every image component has a measured accuracy on public data, with 95% confidence ranges.
 
 ---
 

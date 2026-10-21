@@ -261,3 +261,163 @@ Examples:
 - repeated transcript-provider boilerplate such as Laws Reporting, Inc.
 
 The relationship-ready entity store is therefore a derived analytical representation rather than a replacement for the searchable forensic entity store.
+
+---
+
+## Decision 20 - Enforce Offline Operation at Run Time
+
+Decision 5 is now enforced rather than assumed.
+
+The pipeline runner and the ask command set offline mode for the search and language models, and the local model server starts from model files on disk rather than downloading them.
+
+Reason:
+
+The system must work, and be demonstrable, with the computer disconnected from the internet.
+
+---
+
+## Decision 21 - One Local Vision-Language Model
+
+Qwen2.5-VL-7B (GGUF, llama.cpp) describes photos and answers questions about both photos and documents.
+
+The laptop's integrated GPU shares about 8 GB of memory, which cannot hold two 7B models at once.
+
+Qwen3-4B remains available for text-only work; per Decision 6, the model stays replaceable.
+
+---
+
+## Decision 22 - Record What Code Produced Each Result
+
+Every pipeline run records the Git commit and warns when the code had uncommitted changes.
+
+Reason:
+
+A result that cannot be tied to the exact code that produced it cannot be reproduced or audited.
+
+---
+
+## Decision 23 - Tests First, With a Regression Baseline
+
+New code is written test-first: failing tests, then the code that makes them pass.
+
+A regression test pins the corpus-level counts, guarded by the expected document count, so that new documents and code changes are told apart.
+
+Tests use only synthetic data and never read evidence.
+
+---
+
+## Decision 24 - Measure Every Component on Data With Known Answers
+
+Each image component is evaluated on public datasets whose correct answers are known (LFW, COCO, Open Images, VISION, CoMoFoD, CASIA v2) before it is trusted on evidence.
+
+Every rate is reported with its 95% confidence range (Wilson interval), because samples of tens to hundreds of photos give wide margins.
+
+---
+
+## Decision 25 - Separate Development and Test Data
+
+Settings may be chosen on a development set, never on the test set.
+
+Examples:
+
+- the copy-move rule was chosen on COCO forgeries and then run unchanged on CoMoFoD;
+- the splice network's best training pass was chosen on held-back validation photos, never on the benchmark photos.
+
+When a development estimate does not carry over (copy-move false alarms rose from 0% on COCO to 7.1% on CoMoFoD), the gap is reported, not tuned away.
+
+---
+
+## Decision 26 - Photo Checks Produce Leads, Not Findings
+
+Faces, objects, re-save, copy-move and splice results are reported as leads for a person to verify.
+
+Preferred wording includes:
+
+- suspected;
+- weak (worth a look);
+- the check suggests.
+
+Avoid:
+
+- edited;
+- forged;
+- identified as;
+
+unless confirmed by a person.
+
+This extends Decision 16 to photos.
+
+---
+
+## Decision 27 - Several Stages May Write One Record; Each Re-Reads Before Saving
+
+Photo records are enriched by several stages that can run at the same time (descriptions, objects, checks).
+
+Each stage re-reads the record from disk and writes only its own fields.
+
+Re-running metadata extraction carries later-stage results over when the photo's SHA-256 is unchanged.
+
+---
+
+## Decision 28 - Names Attach to Faces Only Through a Reviewer
+
+The system groups faces; a person names the groups.
+
+A new face is matched to a named person only at the cosine-similarity threshold validated on LFW (0.363).
+
+---
+
+## Decision 29 - Compare a Photo With Its Own Camera
+
+There is no set of known-original photos for the collection, so the re-save check compares each JPEG with the other JPEGs from the same camera model, leaving itself and exact copies out.
+
+Camera models with too few other photos are reported as such rather than guessed at.
+
+---
+
+## Decision 30 - Flag Rules for the Forgery Detectors
+
+Copy-move:
+
+- suspected at 10 or more matched points agreeing on one shift, rotation and scale;
+- weak (for review) at 6-9.
+
+Splice network:
+
+- flagged when its most suspicious 64 x 64 piece reaches the score that flagged 5% of untouched COCO photos (0.9952).
+
+Both rules were set on development data before any held-out test.
+
+---
+
+## Decision 31 - Train a Model Only After a Measured Baseline
+
+The splice network was trained because classical splice checks were measured first and did no better than guessing.
+
+Its training photos are COCO photos kept apart from the benchmark sample, so the benchmark remains a fair test.
+
+---
+
+## Decision 32 - Guard Against Dataset Shortcuts
+
+In CASIA v2 many forgeries are TIFF while the untouched photos are JPEG, so a detector can succeed by telling formats apart.
+
+The splice network is therefore also scored on JPEG files only.
+
+Similarly, HEIC and PNG photos are reported apart from JPEGs, since the network was trained on JPEG splices.
+
+---
+
+## Decision 33 - Research Datasets Only Where Their Terms Allow
+
+CoMoFoD and CASIA v2 are used for internship research, as confirmed by the mentor.
+
+Each dataset is cited when its results are reported.
+
+---
+
+## Decision 34 - Keep Case Content Away From the Cloud Coding Assistant
+
+Development is assisted by a cloud AI coding assistant, while evidence processing runs entirely on the local computer.
+
+The assistant works only in the code and documentation folders, and asks for counts, metrics and error messages rather than document text, photos or names from the case.
