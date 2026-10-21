@@ -58,6 +58,9 @@ class FakeAsker:
     ):
         self.calls.append(findings)
 
+        if question == "Thank you":
+            return {"kind": "chat", "question": question, "answer": "You're welcome.", "seconds": {}}
+
         return {
             "file_name": path.name,
             "kind": "photo",
@@ -236,6 +239,22 @@ class TestPage(
         # The second question reuses the first one's photo checks.
         self.assertIsNone(self.asker.calls[0])
         self.assertIsNotNone(self.asker.calls[1])
+
+    def test_a_chat_reply_keeps_the_photo_checks(
+        self,
+    ):
+        body, content_type = multipart("photo.jpg", jpeg_bytes())
+        uploaded = self.post("/upload", body, content_type)
+
+        for question in ("What is in it?", "Thank you", "Any faces?"):
+            self.post(
+                "/ask",
+                json.dumps({"file_id": uploaded["file_id"], "question": question}).encode(),
+                "application/json",
+            )
+
+        # The third question still gets the first one's checks.
+        self.assertIsNotNone(self.asker.calls[-1])
 
     def test_unsupported_file_is_refused_politely(
         self,

@@ -596,6 +596,10 @@ function tone(line) {
 }
 
 function fillReply(container, reply) {
+  if (reply.kind === "chat") {
+    container.appendChild(el("p", "answer", reply.answer));
+    return;
+  }
   let sourcesCard = null;
   if (reply.kind !== "photo") {
     const [details, body] = card("Sources", (reply.sources || []).length + " passages", false);

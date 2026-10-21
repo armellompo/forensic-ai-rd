@@ -253,7 +253,8 @@ class AskState:
                 findings=entry["findings"],
             )
 
-        if entry["kind"] == "photo":
+        # A reply to "thank you" has no checks; keep the photo's own.
+        if entry["kind"] == "photo" and result.get("kind") == "photo":
             entry["findings"] = result.get("findings")
             result["boxes"] = overlay_boxes(
                 entry["findings"] or {},

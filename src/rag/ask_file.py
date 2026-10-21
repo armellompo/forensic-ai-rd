@@ -22,6 +22,7 @@ Examples:
 import argparse
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -727,6 +728,70 @@ def ask_photo(
     }
 
 
+SMALL_TALK = (
+    ("bye", re.compile(r"^(bye|goodbye|see you|that'?s all|that is all)$")),
+    (
+        "thanks",
+        re.compile(
+            r"^(thanks?( you)?|thank you( (very|so) much)?|thanks a lot|many thanks|thx|ty|cheers)$"
+        ),
+    ),
+    ("hello", re.compile(r"^(hello|hi|hey|good (morning|afternoon|evening))$")),
+    (
+        "agree",
+        re.compile(r"^(ok(ay)?|cool|great|nice|perfect|awesome|good|got it|understood|al(l )?right)$"),
+    ),
+)
+
+
+def small_talk_reply(
+    message: str,
+    file_name: str,
+    kind: str = "pdf",
+) -> str | None:
+    """A reply to thanks, greetings and the like; None for a real question.
+
+    Sent to the model as a question, "thank you" produced a long,
+    made-up summary, so such messages are answered here instead.
+    """
+
+    parts = [
+        " ".join(part.split())
+        for part in re.split(r"[,.!?;]+|\band\b", message.lower())
+        if part.strip()
+    ]
+
+    found = []
+
+    for part in parts:
+        matched = [name for name, pattern in SMALL_TALK if pattern.match(part)]
+
+        if not matched:
+            return None
+
+        found.append(matched[0])
+
+    if not found:
+        return None
+
+    examples = (
+        "what it shows, whether anyone is in it, or whether it looks altered"
+        if kind == "photo"
+        else "what it is about, who is mentioned, or a specific detail"
+    )
+
+    for name, reply in (
+        ("bye", "Goodbye. Everything stays on this computer."),
+        ("thanks", f"You're welcome. Ask me anything else about {file_name}, or open another file."),
+        ("hello", f"Hello. Ask me about {file_name}: {examples}."),
+        ("agree", f"Glad that helps. Ask another question about {file_name} whenever you like."),
+    ):
+        if name in found:
+            return reply
+
+    return None
+
+
 def ask(
     path: Path,
     question: str,
@@ -734,6 +799,22 @@ def ask(
     findings: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Answer a question about any supported file."""
+
+    reply = small_talk_reply(
+        question,
+        path.name,
+        file_kind(path),
+    )
+
+    if reply is not None:
+        return {
+            "file_name": path.name,
+            "kind": "chat",
+            "question": question,
+            "answer": reply,
+            "notes": [],
+            "seconds": {},
+        }
 
     if file_kind(path) == "photo":
         return ask_photo(
@@ -760,6 +841,9 @@ def print_result(
     print(f"{result['file_name']}: {result['question']}")
     print("=" * 80)
     print(result["answer"])
+
+    if result["kind"] == "chat":
+        return
 
     for note in result.get("notes") or []:
         print(f"({note})")

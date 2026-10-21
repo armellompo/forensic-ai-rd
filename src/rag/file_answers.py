@@ -23,6 +23,7 @@ The corpus RAG and its evaluation are unchanged.
 import json
 import re
 from collections import defaultdict
+from difflib import get_close_matches
 from pathlib import Path
 
 import numpy as np
@@ -35,13 +36,19 @@ CITATION_MATCH = 0.45
 
 MAXIMUM_NAMES = 25
 
-PEOPLE_PATTERN = re.compile(
+# Questions about everyone named in the document.
+NAMES_PATTERN = re.compile(
     r"\bwho (is|are|was|were) (mentioned|named|involved|in it|in this)"
     r"|\bwho appears"
     r"|\b(which|what) (people|persons|names|parties|individuals)"
     r"|\bpeople (mentioned|named|involved)"
-    r"|\bnames? (mentioned|in)"
-    r"|\b(perpetrator|suspect|accused|defendant|offender|culprit|criminal|victim|witness)s?\b"
+    r"|\bnames? (mentioned|in)",
+    re.IGNORECASE,
+)
+
+# Questions about one role: the perpetrator, a suspect, a victim.
+ROLE_PATTERN = re.compile(
+    r"\b(perpetrator|suspect|accused|defendant|offender|culprit|criminal|victim|witness)s?\b"
     r"|\bwho (did it|committed|was (convicted|charged|arrested|accused|sued))",
     re.IGNORECASE,
 )
@@ -55,9 +62,37 @@ ROLE_WORDS = (
 
 OVERVIEW_PATTERN = re.compile(
     r"summar|overview|main points|key points|\bgist\b|in short"
-    r"|\bwhat('s| is) (this|it|the)( \w+)? about",
+    r"|\bwhat\b[^?]*\babout\s*\??\s*$"
+    r"|\b(describe|explain|tell me about) (this|the|that) (document|file|report|case|text)\b"
+    r"|\bwhat (kind|type|sort) of (document|file|report|text)\b"
+    r"|\bwhat does (this|the|it)( document| file| report)? (say|cover|contain)\b",
     re.IGNORECASE,
 )
+
+# Close misspellings count too ("perpetror", "sumarize"): a word at least
+# this similar to one of these is taken as meaning it. 0.8 accepts one or
+# two letters wrong and rejects lookalikes such as "summer" or "defending".
+TYPO_MATCH = 0.8
+
+PEOPLE_WORDS = [
+    "perpetrator", "suspect", "accused", "defendant", "offender",
+    "culprit", "criminal", "victim", "witness",
+]
+
+OVERVIEW_WORDS = ["summarise", "summarize", "summary", "overview"]
+
+
+def close_word(
+    question: str,
+    words: list[str],
+) -> bool:
+    """Whether the question contains one of the words, or a near misspelling."""
+
+    return any(
+        get_close_matches(word, words, n=1, cutoff=TYPO_MATCH)
+        for word in re.findall(r"[a-z]+", question.lower())
+        if len(word) >= 5
+    )
 
 PROMPT = (
     "You help an investigator read one document. Answer the question from the "
@@ -73,10 +108,27 @@ PROMPT = (
 
 MATCHED_NOTE = "Citations were matched to the passages automatically."
 
+# Added to people questions: asked "is there a perpetrator?", the model
+# otherwise answers no whenever the word itself does not appear.
+ROLE_HINT = (
+    "Documents rarely use words such as \"perpetrator\" or \"suspect\": a "
+    "person who is charged, accused, convicted, arrested or sued, or named as "
+    "defendant or petitioner, is the person in that role. Say who that is and "
+    "what the passages say they did, and how the document refers to them."
+)
+
 ENTITY_KINDS = {
     "PERSON": "person",
     "ORG": "organisation",
 }
+
+
+def asks_about_role(
+    question: str,
+) -> bool:
+    """Whether the question is about a perpetrator, suspect, victim and so on."""
+
+    return bool(ROLE_PATTERN.search(question)) or close_word(question, PEOPLE_WORDS)
 
 
 def question_mode(
@@ -84,10 +136,10 @@ def question_mode(
 ) -> str:
     """'people', 'overview' or 'search'."""
 
-    if PEOPLE_PATTERN.search(question):
+    if NAMES_PATTERN.search(question) or asks_about_role(question):
         return "people"
 
-    if OVERVIEW_PATTERN.search(question):
+    if OVERVIEW_PATTERN.search(question) or close_word(question, OVERVIEW_WORDS):
         return "overview"
 
     return "search"
@@ -273,6 +325,7 @@ def names_passage(
 def build_messages(
     question: str,
     passages: list[dict[str, object]],
+    hint: str | None = None,
 ) -> list[dict[str, str]]:
     """The prompt: numbered passages with their locations, then the question."""
 
@@ -282,9 +335,14 @@ def build_messages(
         for number, passage in enumerate(passages, start=1)
     )
 
+    question_text = f"Question: {question}"
+
+    if hint:
+        question_text = f"{hint}\n\n{question_text}"
+
     return [
         {"role": "system", "content": PROMPT},
-        {"role": "user", "content": f"Passages:\n\n{context}\n\nQuestion: {question}"},
+        {"role": "user", "content": f"Passages:\n\n{context}\n\n{question_text}"},
     ]
 
 
@@ -429,7 +487,11 @@ def answer_file_question(
             notes.append(f"Names across the document not listed ({error}).")
 
     answer = caller(
-        build_messages(question, passages),
+        build_messages(
+            question,
+            passages,
+            ROLE_HINT if asks_about_role(question) else None,
+        ),
         server_url=server_url,
         maximum_tokens=ANSWER_TOKENS,
     ).strip()

@@ -9,12 +9,14 @@ from docx import Document
 from PIL import Image
 
 from src.rag.ask_file import (
+    ask,
     ask_document,
     ask_photo,
     file_kind,
     findings_text,
     match_face,
     run_photo_checks,
+    small_talk_reply,
 )
 from tests.test_copy_move import copy_patch, texture
 
@@ -84,6 +86,32 @@ class TestFileKind(
     ):
         with self.assertRaisesRegex(ValueError, "Supported"):
             file_kind(Path("notes.xyz"))
+
+
+class TestSmallTalk(
+    unittest.TestCase
+):
+
+    def test_thanks_and_greetings_get_a_reply_without_the_model(
+        self,
+    ):
+        for message in ("Thank you", "thanks!", "Hello", "ok", "Great, thanks.", "bye"):
+            with self.subTest(message=message):
+                # The file does not exist: a reply must not read it.
+                result = ask(
+                    Path("never_opened.pdf"),
+                    message,
+                )
+
+                self.assertEqual(result["kind"], "chat")
+                self.assertTrue(result["answer"])
+
+    def test_questions_are_not_small_talk(
+        self,
+    ):
+        for message in ("Thank you for the summary, who signed it?", "Is it OK to rely on page 3?", "Who said hello?"):
+            with self.subTest(message=message):
+                self.assertIsNone(small_talk_reply(message, "a.pdf"))
 
 
 class TestAskDocument(

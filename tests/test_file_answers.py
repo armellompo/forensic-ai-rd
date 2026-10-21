@@ -82,6 +82,21 @@ class TestQuestionMode(
         self.assertEqual(question_mode("Who was convicted?"), "people")
         self.assertEqual(question_mode("When was the car examined?"), "search")
 
+    def test_everyday_wording_and_typos(
+        self,
+    ):
+        self.assertEqual(question_mode("what is document about"), "overview")
+        self.assertEqual(question_mode("Describe this document"), "overview")
+        self.assertEqual(question_mode("What kind of document is this?"), "overview")
+        self.assertEqual(question_mode("Can you sumarize it?"), "overview")
+        self.assertEqual(question_mode("Is there a perpetror?"), "people")
+        self.assertEqual(question_mode("Any suspekt named?"), "people")
+        self.assertEqual(
+            question_mode("What did the Court say about the phone booth?"),
+            "search",
+        )
+        self.assertEqual(question_mode("Was it written in the summer?"), "search")
+
     def test_people_search_also_looks_for_role_words(
         self,
     ):
@@ -283,6 +298,52 @@ class TestAnswerFileQuestion(
         self.assertEqual(notes, [])
         self.assertIn("[Source 1] (Page 3)", sent[0][-1]["content"])
         self.assertNotIn("SHA-256", sent[0][-1]["content"])
+        self.assertNotIn("rarely use words", sent[0][-1]["content"])
+
+    def test_people_questions_explain_roles_to_the_model(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            index = Path(directory) / "index"
+            index.mkdir()
+            (index / "index.json").write_text(
+                json.dumps({"chunks": CHUNKS}),
+                encoding="utf-8",
+            )
+
+            sent = []
+
+            answer_file_question(
+                "Is there a perpetrator?",
+                Path(directory) / "corpus",
+                index,
+                "http://127.0.0.1:8081/v1/chat/completions",
+                caller=lambda messages, server_url, maximum_tokens: sent.append(messages) or "Katz [Source 1].",
+                searcher=fake_search([]),
+                embedder=FakeEmbedder({}),
+                name_finder=lambda text: [],
+            )
+
+            answer_file_question(
+                "Who is mentioned, and in what role?",
+                Path(directory) / "corpus",
+                index,
+                "http://127.0.0.1:8081/v1/chat/completions",
+                caller=lambda messages, server_url, maximum_tokens: sent.append(messages) or "Katz [Source 1].",
+                searcher=fake_search([]),
+                embedder=FakeEmbedder({}),
+                name_finder=lambda text: [],
+            )
+
+        self.assertIn(
+            "rarely use words",
+            sent[0][-1]["content"],
+        )
+        # Listing everyone named is not a question about one role.
+        self.assertNotIn(
+            "rarely use words",
+            sent[1][-1]["content"],
+        )
 
 
 if __name__ == "__main__":

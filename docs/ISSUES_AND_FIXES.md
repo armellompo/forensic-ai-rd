@@ -713,6 +713,24 @@ On the same opinion, all four questions were answered with citations (31-67 s), 
 
 A later rehearsal question, "who is the main perpetrator", first pointed at unrelated passages, because documents name parties by role ("the petitioner was convicted"), not as "perpetrator". Suspect, perpetrator, accused, victim and witness questions are now people questions, and their search adds role words (petitioner, defendant, convicted, charged). The answer became: Katz, convicted of transmitting wagering information by telephone, citing page 1.
 
+Everyday wording was then covered: overview questions without "this" ("what is document about"), "describe this document", "what kind of document is this", and small misspellings ("perpetror", "sumarize"; a word at least 0.8 similar to a known one counts, which accepts one or two wrong letters and rejects lookalikes such as "summer" or "defending"). Yes/no role questions ("Is there a perpetrator?") were answered "no" whenever the word itself was absent, so role questions now tell the model that documents name such people by role (charged, convicted, defendant, petitioner). That hint is not used for "who is mentioned", where it narrowed the answer to one person.
+
+---
+
+## Issue 34 - "Thank You" Was Answered as a Question, With Errors
+
+### Problem
+
+In the rehearsal, "Thank you" was treated as a question about the document. The model received passages not chosen for any real question and wrote a long summary containing two factual errors: it attributed the Court of Appeals' holding ("no Fourth Amendment violation") to the Supreme Court, which reversed it, and it named "Justice Katz" as the dissenter (Katz is the petitioner; Justice Black dissented).
+
+### Resolution
+
+Thanks, greetings, acknowledgements and goodbyes are recognised (only when the whole message is small talk) and answered at once without the model, for documents and photos. A photo's stored check results are kept across such replies.
+
+### Lesson
+
+The errors were visible through the citations: the cited passage showed the lower court's view. A 7B model can confuse who said or decided what, which is why every answer is shown with its passages and presented as a lead to verify.
+
 ### Lesson
 
 A prompt is tuned to a model; changing the model means testing the prompt again.
