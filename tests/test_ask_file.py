@@ -1,0 +1,333 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pymupdf
+from docx import Document
+from PIL import Image
+
+from src.rag.ask_file import (
+    ask_document,
+    ask_photo,
+    file_kind,
+    findings_text,
+    match_face,
+    run_photo_checks,
+)
+from tests.test_copy_move import copy_patch, texture
+
+
+SENTENCE = "The report was signed by Dr. Alice Moreau on 3 May 2021 in Geneva."
+
+
+class FakeIndex:
+    """Stands in for the embedding index; records how often it was built."""
+
+    def __init__(
+        self,
+    ):
+        self.builds = 0
+
+    def __call__(
+        self,
+        corpus_directory,
+        index_directory,
+    ):
+        self.builds += 1
+        index_directory.mkdir(parents=True, exist_ok=True)
+
+
+def fake_answerer(
+    question,
+    corpus_directory,
+    index_directory,
+    server_url,
+):
+    records = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in corpus_directory.glob("*.json")
+    ]
+
+    assert len(records) == 1
+    record = records[0]
+
+    if record.get("pages"):
+        text = record["pages"][0]["normalized_text"]
+        location = {"page_number": 1}
+    else:
+        text = record["blocks"][0]["normalized_text"]
+        location = {"paragraph_number": 1}
+
+    return (
+        "Dr. Alice Moreau signed it [Source 1].",
+        [{"file_name": record["file_name"], "evidence": text, **location}],
+    )
+
+
+class TestFileKind(
+    unittest.TestCase
+):
+
+    def test_supported_kinds(
+        self,
+    ):
+        self.assertEqual(
+            [file_kind(Path(name)) for name in ("a.PDF", "b.docx", "c.jpg", "d.heic", "e.png")],
+            ["pdf", "docx", "photo", "photo", "photo"],
+        )
+
+    def test_unsupported_file_is_refused(
+        self,
+    ):
+        with self.assertRaisesRegex(ValueError, "Supported"):
+            file_kind(Path("notes.xyz"))
+
+
+class TestAskDocument(
+    unittest.TestCase
+):
+
+    def setUp(
+        self,
+    ):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary_directory.name)
+        self.work = self.root / "work"
+
+    def tearDown(
+        self,
+    ):
+        self.temporary_directory.cleanup()
+
+    def test_pdf_answer_cites_its_page_and_reuses_the_index(
+        self,
+    ):
+        path = self.root / "report.pdf"
+        document = pymupdf.open()
+        page = document.new_page()
+        page.insert_text((72, 72), SENTENCE)
+        page.insert_text((72, 100), "Copies were sent to the court registry.")
+        document.save(path)
+        document.close()
+
+        index = FakeIndex()
+
+        first = ask_document(
+            path,
+            "Who signed the report?",
+            work_directory=self.work,
+            index_builder=index,
+            answerer=fake_answerer,
+        )
+
+        second = ask_document(
+            path,
+            "Where was it signed?",
+            work_directory=self.work,
+            index_builder=index,
+            answerer=fake_answerer,
+        )
+
+        self.assertIn(
+            "Alice Moreau",
+            first["answer"],
+        )
+        self.assertEqual(
+            first["sources"][0]["location"],
+            "Page 1",
+        )
+        self.assertIn(
+            "Geneva",
+            first["sources"][0]["excerpt"],
+        )
+        self.assertEqual(
+            index.builds,
+            1,
+        )
+        self.assertTrue(
+            second["reused_index"]
+        )
+
+    def test_docx_is_read_too(
+        self,
+    ):
+        path = self.root / "statement.docx"
+        document = Document()
+        document.add_paragraph(SENTENCE)
+        document.save(path)
+
+        result = ask_document(
+            path,
+            "Who signed?",
+            work_directory=self.work,
+            index_builder=FakeIndex(),
+            answerer=fake_answerer,
+        )
+
+        self.assertEqual(
+            result["sources"][0]["location"],
+            "Paragraph 1",
+        )
+        self.assertEqual(
+            result["kind"],
+            "docx",
+        )
+
+
+class TestFaceMatching(
+    unittest.TestCase
+):
+
+    def test_best_match_above_the_threshold_wins(
+        self,
+    ):
+        rng = np.random.default_rng(0)
+
+        def unit(
+            vector,
+        ):
+            return vector / np.linalg.norm(vector)
+
+        alice = unit(rng.normal(size=128))
+        bob = unit(rng.normal(size=128))
+        stranger = unit(rng.normal(size=128))
+
+        people = {
+            "Alice": np.stack([alice]),
+            "Bob": np.stack([bob]),
+        }
+
+        name, similarity = match_face(
+            unit(alice + 0.3 * unit(rng.normal(size=128))),
+            people,
+        )
+
+        self.assertEqual(
+            name,
+            "Alice",
+        )
+        self.assertGreater(
+            similarity,
+            0.363,
+        )
+        self.assertIsNone(
+            match_face(stranger, people)[0]
+        )
+
+
+class TestAskPhoto(
+    unittest.TestCase
+):
+
+    def setUp(
+        self,
+    ):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.temporary_directory.name) / "photo.jpg"
+
+        Image.fromarray(
+            copy_patch(texture(), (40, 50), (300, 200))
+        ).save(self.path, quality=95)
+
+    def tearDown(
+        self,
+    ):
+        self.temporary_directory.cleanup()
+
+    def tools(
+        self,
+    ):
+        def faces(
+            path,
+        ):
+            return [{"box": [0.1, 0.1, 0.2, 0.2], "match": "Alice", "similarity": 0.61}]
+
+        def objects(
+            path,
+        ):
+            raise RuntimeError("object model missing")
+
+        def splice(
+            image,
+        ):
+            return {"score": 0.12, "peak": [0, 0, 64, 64], "flag_level": 0.8}
+
+        return {"faces": faces, "objects": objects, "splice": splice}
+
+    def test_checks_run_and_one_failure_does_not_stop_the_others(
+        self,
+    ):
+        findings = run_photo_checks(
+            self.path,
+            self.tools(),
+        )
+
+        self.assertEqual(
+            findings["copy_move"]["status"],
+            "suspected",
+        )
+        self.assertEqual(
+            findings["faces"][0]["match"],
+            "Alice",
+        )
+        self.assertIn(
+            "object model missing",
+            findings["objects"]["error"],
+        )
+        self.assertFalse(
+            findings["splice"]["suspected"]
+        )
+        self.assertTrue(
+            findings["file_structure"]["is_jpeg"]
+        )
+
+        text = findings_text(findings)
+
+        self.assertIn("Copy-move", text)
+        self.assertIn("Alice", text)
+        self.assertIn("not available", text)
+
+    def test_question_goes_to_the_model_with_photo_and_findings(
+        self,
+    ):
+        sent = []
+
+        def sender(
+            request,
+            server_url,
+        ):
+            sent.append(request)
+
+            return {"choices": [{"message": {"content": "One person, matched to Alice."}}]}
+
+        result = ask_photo(
+            self.path,
+            "Who is in this photo?",
+            tools=self.tools(),
+            sender=sender,
+        )
+
+        content = sent[0]["messages"][-1]["content"]
+        text = " ".join(part.get("text", "") for part in content)
+
+        self.assertEqual(
+            result["answer"],
+            "One person, matched to Alice.",
+        )
+        self.assertIn(
+            "Who is in this photo?",
+            text,
+        )
+        self.assertIn(
+            "Copy-move",
+            text,
+        )
+        self.assertTrue(
+            any(part["type"] == "image_url" for part in content)
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

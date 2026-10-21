@@ -470,8 +470,8 @@ def call_local_llm(
         raise RuntimeError(
             "Unable to connect to the local "
             "llama.cpp server. Make sure "
-            "llama-server is running on "
-            "127.0.0.1:8080."
+            "llama-server is running at "
+            f"{server_url}."
         ) from error
 
     choices = response_data.get(
@@ -512,6 +512,7 @@ def answer_forensic_question(
     corpus_directory: Path = DEFAULT_CORPUS_DIRECTORY,
     index_directory: Path = DEFAULT_INDEX_DIRECTORY,
     maximum_results: int = 3,
+    server_url: str = DEFAULT_SERVER_URL,
 ) -> tuple[str, list[dict[str, object]]]:
     """Answer a forensic question using retrieved local evidence."""
 
@@ -562,7 +563,8 @@ def answer_forensic_question(
     )
 
     draft_answer = call_local_llm(
-        messages
+        messages,
+        server_url=server_url,
     ).strip()
 
     if not draft_answer:
@@ -579,7 +581,8 @@ def answer_forensic_question(
     )
 
     reviewed_answer = call_local_llm(
-        review_messages
+        review_messages,
+        server_url=server_url,
     ).strip()
 
     if reviewed_answer:
@@ -604,7 +607,8 @@ def answer_forensic_question(
         )
 
         repaired_answer = call_local_llm(
-            citation_repair_messages
+            citation_repair_messages,
+            server_url=server_url,
         ).strip()
 
         if (

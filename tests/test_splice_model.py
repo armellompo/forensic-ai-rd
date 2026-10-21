@@ -179,6 +179,32 @@ class TestSpliceModel(
             0.0,
         )
 
+    def test_windows_above_a_level_are_counted(
+        self,
+    ):
+        model = build_model()
+        image = Image.fromarray(patches(1, 5, seed=4)[0]).resize((200, 150))
+
+        everything = score_photo(model, image, level=0.0)
+        nothing = score_photo(model, image, level=1.01)
+
+        self.assertEqual(
+            everything["windows_above"],
+            everything["windows"],
+        )
+        self.assertEqual(
+            nothing["windows_above"],
+            0,
+        )
+        self.assertEqual(
+            everything["top_scores"][0],
+            everything["score"],
+        )
+        self.assertEqual(
+            everything["top_scores"],
+            sorted(everything["top_scores"], reverse=True),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

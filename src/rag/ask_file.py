@@ -1,0 +1,835 @@
+"""Ask questions about one file, fully offline: a PDF, a Word file or a photo.
+
+Documents are read with the project's own readers (OCR for scanned
+pages), indexed on their own, and answered by the same grounded,
+cited question answering as the whole corpus (forensic_rag). The index
+is kept, so further questions about the same file start at once.
+
+Photos get the project's photo checks (metadata, file structure, faces
+matched against the people labelled in outputs/faces, objects,
+copy-move and the trained splice network). The question then goes to
+the local vision model with the photo and what the checks found.
+
+One local llama-server answers both, running Qwen2.5-VL-7B:
+    llama-server -m <model.gguf> --mmproj <mmproj.gguf> --port 8081
+        -ngl 99 -c 4096 -np 1 --no-mmproj-offload
+
+Examples:
+    python -m src.rag.ask_file "C:\\cases\\report.pdf" "Who signed the report?"
+    python -m src.rag.ask_file "C:\\cases\\IMG_2300.jpg"     (then type questions)
+"""
+
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from src.ingestion.images.copy_move import (
+    analyze_photo_copy_move,
+    copy_move_status,
+)
+from src.ingestion.images.face_analyzer import (
+    DEFAULT_OUTPUT_DIRECTORY as FACES_DIRECTORY,
+    EMBEDDINGS_FILE_NAME,
+    FACES_FILE_NAME,
+    LABELS_FILE_NAME,
+    SAME_PERSON_THRESHOLD,
+    load_person_labels,
+)
+from src.ingestion.images.jpeg_structure import (
+    read_jpeg_structure,
+)
+from src.ingestion.images.photo_describer import (
+    prepare_image_payload,
+    send_chat_request,
+)
+from src.ingestion.images.photo_reader import (
+    calculate_sha256,
+    extract_photo_record,
+)
+from src.ingestion.images.splice_check import (
+    SPLICE_MODEL_PATH,
+    load_splice_flag_level,
+)
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+# The one model server for text and photo questions.
+DEMO_SERVER_URL = "http://127.0.0.1:8081/v1/chat/completions"
+
+WORK_DIRECTORY = PROJECT_ROOT / "outputs" / "ask"
+READY_FILE = "ready.json"
+
+DOCUMENT_KINDS = {
+    ".pdf": "pdf",
+    ".docx": "docx",
+}
+
+PHOTO_EXTENSIONS = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".heic",
+    ".heif",
+    ".tif",
+    ".tiff",
+    ".bmp",
+    ".webp",
+}
+
+EXCERPT_CHARACTERS = 500
+PHOTO_ANSWER_TOKENS = 400
+
+PHOTO_INSTRUCTIONS = (
+    "You are a forensic photo analysis assistant working offline. "
+    "Answer the investigator's question about the photo using only what "
+    "is visible in the photo and the automated check results provided. "
+    "The checks are leads for a person to verify, not proof: write "
+    "'the check suggests', never 'the photo was edited'. "
+    "Only name a person if a face-match result names them, and give "
+    "its similarity. Do not guess where or when the photo was taken "
+    "beyond the metadata. If neither the photo nor the checks answer "
+    "the question, say so. Answer in two to five sentences."
+)
+
+
+def file_kind(
+    path: Path,
+) -> str:
+    """'pdf', 'docx' or 'photo', from the file's extension."""
+
+    extension = path.suffix.lower()
+
+    if extension in DOCUMENT_KINDS:
+        return DOCUMENT_KINDS[extension]
+
+    if extension in PHOTO_EXTENSIONS:
+        return "photo"
+
+    raise ValueError(
+        f"Cannot read '{path.name}'. Supported: "
+        f"{', '.join(sorted(DOCUMENT_KINDS))}, "
+        f"{', '.join(sorted(PHOTO_EXTENSIONS))}"
+    )
+
+
+def read_document(
+    path: Path,
+    kind: str,
+) -> dict[str, object]:
+    """Extract a PDF or DOCX with the project's readers."""
+
+    if kind == "pdf":
+        from src.ingestion.documents.document_reader import (
+            extract_document_record,
+        )
+
+        return extract_document_record(
+            path,
+            source_root=path.parent,
+        )
+
+    from src.ingestion.documents.docx_reader import (
+        extract_docx_record,
+    )
+
+    return extract_docx_record(
+        path,
+        source_root=path.parent,
+    )
+
+
+def build_index(
+    corpus_directory: Path,
+    index_directory: Path,
+) -> None:
+    """Embed the file's passages with the corpus's own search model."""
+
+    from src.search.semantic_search import (
+        build_semantic_index,
+    )
+
+    build_semantic_index(
+        corpus_directory=corpus_directory,
+        index_directory=index_directory,
+    )
+
+
+def ask_document(
+    path: Path,
+    question: str,
+    server_url: str = DEMO_SERVER_URL,
+    work_directory: Path = WORK_DIRECTORY,
+    index_builder=build_index,
+    answerer=None,
+) -> dict[str, object]:
+    """Read and index the document once, then answer with cited passages."""
+
+    kind = file_kind(path)
+    started = time.perf_counter()
+
+    sha256 = calculate_sha256(path)
+    folder = work_directory / sha256[:16]
+    corpus_directory = folder / "corpus"
+    index_directory = folder / "index"
+    ready_path = folder / READY_FILE
+
+    reused = ready_path.is_file()
+
+    if not reused:
+        record = read_document(
+            path,
+            kind,
+        )
+
+        corpus_directory.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        (corpus_directory / f"{path.stem}.json").write_text(
+            json.dumps(
+                record,
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        index_builder(
+            corpus_directory,
+            index_directory,
+        )
+
+        ready_path.write_text(
+            json.dumps(
+                {
+                    "file_name": path.name,
+                    "sha256": sha256,
+                    "pages": len(record.get("pages") or []),
+                    "blocks": len(record.get("blocks") or []),
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    reading_seconds = time.perf_counter() - started
+
+    # Imported here: it loads the search model, which photos do not need.
+    from src.rag.forensic_rag import (
+        answer_forensic_question,
+        get_source_location,
+    )
+
+    if answerer is None:
+        answerer = answer_forensic_question
+
+    answer, results = answerer(
+        question=question,
+        corpus_directory=corpus_directory,
+        index_directory=index_directory,
+        server_url=server_url,
+    )
+
+    return {
+        "file_name": path.name,
+        "kind": kind,
+        "question": question,
+        "answer": answer,
+        "sources": [
+            {
+                "source": number,
+                "location": get_source_location(result),
+                "excerpt": str(result.get("evidence", "")).strip()[
+                    :EXCERPT_CHARACTERS
+                ],
+            }
+            for number, result in enumerate(results, start=1)
+        ],
+        "reused_index": reused,
+        "seconds": {
+            "reading": round(reading_seconds, 1),
+            "answering": round(
+                time.perf_counter() - started - reading_seconds,
+                1,
+            ),
+        },
+    }
+
+
+def load_known_people(
+    faces_directory: Path = FACES_DIRECTORY,
+) -> dict[str, np.ndarray]:
+    """Embeddings of every face a reviewer labelled, grouped by name."""
+
+    faces_path = faces_directory / FACES_FILE_NAME
+    embeddings_path = faces_directory / EMBEDDINGS_FILE_NAME
+
+    if not (faces_path.is_file() and embeddings_path.is_file()):
+        return {}
+
+    faces = json.loads(
+        faces_path.read_text(
+            encoding="utf-8"
+        )
+    )["faces"]
+
+    embeddings = np.load(embeddings_path)
+    labels = load_person_labels(faces_directory / LABELS_FILE_NAME)
+
+    people = {}
+
+    for face, embedding in zip(faces, embeddings):
+        name = labels.get(face["face_id"])
+
+        if name:
+            people.setdefault(name, []).append(embedding)
+
+    return {
+        name: np.stack(vectors)
+        for name, vectors in people.items()
+    }
+
+
+def match_face(
+    embedding: np.ndarray,
+    people: dict[str, np.ndarray],
+    threshold: float = SAME_PERSON_THRESHOLD,
+) -> tuple[str | None, float]:
+    """The labelled person most like this face, if similar enough.
+
+    Similarity is the highest cosine with any of that person's labelled
+    faces; the threshold is the one validated on LFW.
+    """
+
+    best_name = None
+    best_similarity = -1.0
+
+    vector = embedding / np.linalg.norm(embedding)
+
+    for name, faces in people.items():
+        similarity = float(
+            (faces / np.linalg.norm(faces, axis=1, keepdims=True) @ vector).max()
+        )
+
+        if similarity > best_similarity:
+            best_name, best_similarity = name, similarity
+
+    if best_similarity < threshold:
+        return None, best_similarity
+
+    return best_name, best_similarity
+
+
+def unavailable(
+    reason: str,
+):
+    """A check that reports why it cannot run."""
+
+    def check(
+        *_,
+    ):
+        raise RuntimeError(reason)
+
+    return check
+
+
+def load_photo_tools() -> dict[str, object]:
+    """Load the face, object and splice models once; missing ones report why."""
+
+    tools = {}
+
+    # Loading must not stop the demo: a missing model only disables its check.
+    try:
+        from src.ingestion.images.face_analyzer import (
+            analyze_photo,
+            load_face_models,
+        )
+
+        detect, embed = load_face_models()
+        people = load_known_people()
+
+        def faces(
+            path: Path,
+        ) -> list[dict[str, object]]:
+            found = []
+
+            for face in analyze_photo(path, detect, embed):
+                name, similarity = match_face(face["embedding"], people)
+
+                found.append(
+                    {
+                        "box": face["box"],
+                        "match": name,
+                        "similarity": round(similarity, 3),
+                    }
+                )
+
+            return found
+
+        tools["faces"] = faces
+
+    except Exception as error:
+        tools["faces"] = unavailable(str(error))
+
+    try:
+        from src.ingestion.images.object_detector import (
+            DEFAULT_SEARCH_SCORE,
+            analyze_photo_objects,
+            load_object_detector,
+        )
+
+        forward = load_object_detector()
+
+        def objects(
+            path: Path,
+        ) -> list[dict[str, object]]:
+            return [
+                detection
+                for detection in analyze_photo_objects(path, forward)
+                if detection["score"] >= DEFAULT_SEARCH_SCORE
+            ]
+
+        tools["objects"] = objects
+
+    except Exception as error:
+        tools["objects"] = unavailable(str(error))
+
+    try:
+        from src.ingestion.images.splice_model import (
+            load_model,
+            score_photo,
+        )
+
+        model, _ = load_model(SPLICE_MODEL_PATH)
+        flag_level = load_splice_flag_level()
+
+        def splice(
+            image: Image.Image,
+        ) -> dict[str, object]:
+            return {
+                **score_photo(model, image, level=flag_level),
+                "flag_level": flag_level,
+            }
+
+        tools["splice"] = splice
+
+    except Exception as error:
+        tools["splice"] = unavailable(str(error))
+
+    return tools
+
+
+def summarise_metadata(
+    record: dict[str, object],
+) -> dict[str, object]:
+    """The metadata a reviewer reads first."""
+
+    exif = record.get("exif") or {}
+
+    camera = " ".join(
+        part
+        for part in (exif.get("camera_make"), exif.get("camera_model"))
+        if part
+    )
+
+    return {
+        "format": record.get("image_format"),
+        "size": f"{record.get('width')} x {record.get('height')}",
+        "camera": camera or None,
+        "capture_time": exif.get("capture_time"),
+        "software": exif.get("software"),
+        "gps": exif.get("gps"),
+        "flags": record.get("metadata_flags", []),
+    }
+
+
+def run_photo_checks(
+    path: Path,
+    tools: dict[str, object],
+) -> dict[str, object]:
+    """Every photo check; one that fails is reported, the rest still run."""
+
+    findings = {}
+
+    def attempt(
+        name: str,
+        action,
+    ) -> None:
+        try:
+            findings[name] = action()
+
+        except Exception as error:
+            findings[name] = {"error": str(error)}
+
+    def copy_move() -> dict[str, object]:
+        result = analyze_photo_copy_move(path)
+
+        return {
+            "status": copy_move_status(result["inliers"]),
+            "matches": result["inliers"],
+            "boxes": result["boxes"],
+            "transform": result["transform"],
+        }
+
+    def splice() -> dict[str, object]:
+        with Image.open(path) as image:
+            image.load()
+            result = tools["splice"](image)
+
+        level = result.get("flag_level")
+
+        return {
+            "score": result["score"],
+            "peak": result["peak"],
+            "flag_level": level,
+            "suspected": level is not None and result["score"] >= level,
+            "windows": result.get("windows"),
+            "windows_above": result.get("windows_above"),
+        }
+
+    attempt(
+        "metadata",
+        lambda: summarise_metadata(
+            extract_photo_record(path, source_root=path.parent)
+        ),
+    )
+    attempt("file_structure", lambda: read_jpeg_structure(path))
+    attempt("faces", lambda: tools["faces"](path))
+    attempt("objects", lambda: tools["objects"](path))
+    attempt("copy_move", copy_move)
+    attempt("splice", splice)
+
+    return findings
+
+
+def findings_text(
+    findings: dict[str, object],
+) -> str:
+    """The check results as short lines, for the model and for people."""
+
+    lines = []
+
+    def failed(
+        label: str,
+        value: object,
+    ) -> bool:
+        if isinstance(value, dict) and "error" in value:
+            lines.append(f"{label}: not available ({value['error']})")
+            return True
+
+        return False
+
+    metadata = findings.get("metadata", {})
+
+    if not failed("Metadata", metadata):
+        gps = metadata.get("gps")
+        location = (
+            f"GPS {gps.get('latitude')}, {gps.get('longitude')}"
+            if isinstance(gps, dict) and gps.get("latitude") is not None
+            else "no GPS"
+        )
+
+        lines.append(
+            f"Metadata: {metadata.get('format')}, {metadata.get('size')} pixels; "
+            f"camera {metadata.get('camera') or 'unknown'}; "
+            f"taken {metadata.get('capture_time') or 'unknown'}; "
+            f"software {metadata.get('software') or 'none recorded'}; {location}; "
+            f"flags: {', '.join(metadata.get('flags') or []) or 'none'}"
+        )
+
+    structure = findings.get("file_structure", {})
+
+    if not failed("File structure", structure):
+        if structure.get("is_jpeg"):
+            editor = structure.get("editor_hint")
+
+            lines.append(
+                f"File structure: JPEG saved at about quality "
+                f"{structure.get('estimated_quality')}; "
+                + (
+                    f"an editing program is named in it ({editor})"
+                    if editor
+                    else "no editing program named in it"
+                )
+            )
+
+        else:
+            lines.append(
+                f"File structure: not a JPEG ({structure.get('format')})"
+            )
+
+    faces = findings.get("faces", [])
+
+    if not failed("Faces", faces):
+        if not faces:
+            lines.append("Faces: none found")
+
+        else:
+            described = [
+                f"face {number} matches {face['match']} (similarity {face['similarity']})"
+                if face.get("match")
+                else f"face {number} matches no labelled person"
+                for number, face in enumerate(faces, start=1)
+            ]
+
+            lines.append(
+                f"Faces: {len(faces)} found; " + "; ".join(described)
+            )
+
+    objects = findings.get("objects", [])
+
+    if not failed("Objects", objects):
+        lines.append(
+            "Objects (detector, confidence 0.35 or more): "
+            + (
+                ", ".join(
+                    f"{item['label']} {item['score']:.2f}"
+                    for item in objects
+                )
+                or "none"
+            )
+        )
+
+    copy_move = findings.get("copy_move", {})
+
+    if not failed("Copy-move", copy_move):
+        if copy_move.get("status") == "none":
+            lines.append("Copy-move check: no repeated region found")
+
+        else:
+            lines.append(
+                f"Copy-move check: {copy_move['status']}, "
+                f"{copy_move['matches']} matching points agree on one shift; "
+                f"regions {copy_move['boxes']['a']} and {copy_move['boxes']['b']} "
+                "(pixel boxes: left, top, right, bottom)"
+            )
+
+    splice = findings.get("splice", {})
+
+    if not failed("Splice network", splice):
+        level = splice.get("flag_level")
+
+        verdict = (
+            "flag level unknown"
+            if level is None
+            else (
+                f"above the flag level {level:.2f}: suspected, at {splice['peak']}, "
+                f"{splice.get('windows_above')} of {splice.get('windows')} pieces "
+                "at or above it"
+                if splice["suspected"]
+                else f"below the flag level {level:.2f}: not flagged"
+            )
+        )
+
+        lines.append(
+            f"Splice network: most suspicious piece scores {splice['score']:.2f}, "
+            f"{verdict} (tested on made-up splices only)"
+        )
+
+    return "\n".join(lines)
+
+
+PHOTO_TOOLS: dict[str, object] | None = None
+
+
+def get_photo_tools() -> dict[str, object]:
+    """Load the photo tools on first use and keep them for later questions."""
+
+    global PHOTO_TOOLS
+
+    if PHOTO_TOOLS is None:
+        PHOTO_TOOLS = load_photo_tools()
+
+    return PHOTO_TOOLS
+
+
+def ask_photo(
+    path: Path,
+    question: str,
+    server_url: str = DEMO_SERVER_URL,
+    tools: dict[str, object] | None = None,
+    sender=send_chat_request,
+    findings: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Run the checks (unless given), then ask the vision model."""
+
+    started = time.perf_counter()
+
+    if findings is None:
+        findings = run_photo_checks(
+            path,
+            tools if tools is not None else get_photo_tools(),
+        )
+
+    checks_seconds = time.perf_counter() - started
+    summary = findings_text(findings)
+
+    request = {
+        "messages": [
+            {
+                "role": "system",
+                "content": PHOTO_INSTRUCTIONS,
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": (
+                            f"Automated check results:\n{summary}\n\n"
+                            f"Question: {question}"
+                        ),
+                    },
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": (
+                                "data:image/jpeg;base64,"
+                                f"{prepare_image_payload(path)}"
+                            ),
+                        },
+                    },
+                ],
+            },
+        ],
+        "temperature": 0.1,
+        "max_tokens": PHOTO_ANSWER_TOKENS,
+    }
+
+    response = sender(
+        request,
+        server_url,
+    )
+
+    answer = response["choices"][0]["message"]["content"].strip()
+
+    return {
+        "file_name": path.name,
+        "kind": "photo",
+        "question": question,
+        "answer": answer,
+        "findings": findings,
+        "findings_text": summary,
+        "seconds": {
+            "checks": round(checks_seconds, 1),
+            "answering": round(
+                time.perf_counter() - started - checks_seconds,
+                1,
+            ),
+        },
+    }
+
+
+def ask(
+    path: Path,
+    question: str,
+    server_url: str = DEMO_SERVER_URL,
+    findings: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Answer a question about any supported file."""
+
+    if file_kind(path) == "photo":
+        return ask_photo(
+            path,
+            question,
+            server_url,
+            findings=findings,
+        )
+
+    return ask_document(
+        path,
+        question,
+        server_url,
+    )
+
+
+def print_result(
+    result: dict[str, object],
+) -> None:
+    """Print the answer, then what it rests on."""
+
+    print()
+    print("=" * 80)
+    print(f"{result['file_name']}: {result['question']}")
+    print("=" * 80)
+    print(result["answer"])
+    print()
+
+    if result["kind"] == "photo":
+        print("What the checks found:")
+
+        for line in result["findings_text"].splitlines():
+            print(f"  {line}")
+
+    else:
+        print("Sources:")
+
+        for source in result["sources"]:
+            print(f"  [Source {source['source']}] {source['location']}")
+            print(f"    {source['excerpt'][:300]}")
+
+    seconds = result["seconds"]
+
+    print()
+    print(
+        "Time: "
+        + ", ".join(f"{step} {value} s" for step, value in seconds.items())
+    )
+
+
+def main() -> None:
+    """Ask about a file from the command line; without a question, keep asking."""
+
+    # Nothing may reach the internet: use the models already on this computer.
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
+    parser = argparse.ArgumentParser(
+        description="Ask questions about a PDF, DOCX or photo, offline.",
+    )
+
+    parser.add_argument("file", type=Path)
+    parser.add_argument("question", nargs="?", default=None)
+    parser.add_argument("--server-url", default=DEMO_SERVER_URL)
+
+    arguments = parser.parse_args()
+
+    path = arguments.file.resolve()
+    file_kind(path)
+
+    if arguments.question:
+        print_result(
+            ask(path, arguments.question, arguments.server_url)
+        )
+
+        return
+
+    findings = None
+
+    while True:
+        question = input("\nQuestion (Enter to stop): ").strip()
+
+        if not question:
+            break
+
+        result = ask(
+            path,
+            question,
+            arguments.server_url,
+            findings=findings,
+        )
+
+        # A photo's checks are the same for every question.
+        findings = result.get("findings")
+
+        print_result(result)
+
+
+if __name__ == "__main__":
+    main()

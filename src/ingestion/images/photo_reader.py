@@ -638,6 +638,7 @@ LATER_STAGE_FIELDS = (
     "object_detections",
     "resave_check",
     "copy_move_check",
+    "splice_check",
 )
 
 

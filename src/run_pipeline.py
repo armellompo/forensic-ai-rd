@@ -250,6 +250,15 @@ STAGES = (
         inputs=("outputs/source_images",),
         outputs=("outputs/source_images",),
     ),
+    # Needs PyTorch and the trained model (splice_training); photos are
+    # never shrunk, so about 15 seconds per 12-megapixel photo.
+    Stage(
+        name="splice",
+        group="photos",
+        module="src.ingestion.images.splice_check",
+        inputs=("outputs/source_images",),
+        outputs=("outputs/source_images",),
+    ),
     Stage(
         name="photo_descriptions",
         group="photos",

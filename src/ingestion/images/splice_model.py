@@ -25,6 +25,7 @@ METHOD = "trained CNN on SRM high-pass residuals (after Rao and Ni, 2016)"
 
 PATCH_SIZE = 64
 PHOTO_STRIDE = 32
+TOP_SCORES = 5
 ARCHITECTURE = "srm3-conv32-64-64-128"
 
 # Three 5 x 5 high-pass filters, as in Zhou et al. (2018).
@@ -198,8 +199,13 @@ def score_photo(
     model: nn.Module,
     image: Image.Image,
     stride: int = PHOTO_STRIDE,
+    level: float | None = None,
 ) -> dict[str, object]:
-    """Slide over the photo; its score is the most suspicious piece's."""
+    """Slide over the photo; its score is the most suspicious piece's.
+
+    With a level, also counts the pieces at or above it: a real splice
+    tends to light up several neighbouring pieces, a false alarm one.
+    """
 
     pixels = np.asarray(
         ImageOps.exif_transpose(image).convert("L"),
@@ -245,7 +251,14 @@ def score_photo(
                 int(row * stride + PATCH_SIZE),
             ],
             "windows": int(rows * columns),
+            "top_scores": [
+                round(float(value), 4)
+                for value in np.sort(probabilities, axis=None)[::-1][:TOP_SCORES]
+            ],
         }
     )
+
+    if level is not None:
+        result["windows_above"] = int((probabilities >= level).sum())
 
     return result
