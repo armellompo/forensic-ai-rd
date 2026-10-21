@@ -646,3 +646,23 @@ The official download is gone, and the Kaggle copy requires an account.
 ### Resolution
 
 The revised CASIA 2.0 (file names corrected), shared publicly by the researcher who corrected its ground truth, was used, with his corrected masks.
+
+---
+
+## Issue 31 - The Splice Network Did Not Carry Over to Hand-Made Splices
+
+### Problem
+
+The splice network reached AUC 0.94-0.98 on held-out COCO splices but 0.498 on CASIA v2 JPEG splices, which is chance.
+
+### Root Cause
+
+Training and test splices on COCO were made by the same method: whole objects pasted with hard edges. The network learned that method's traces. Hand-made splices have blended edges, matched colours and resized pieces.
+
+### Resolution
+
+The network is reported as experimental (Decision 35). Next: train on realistic forgeries, or adopt a published detector, and test again on CASIA v2.
+
+### Lesson
+
+A held-out set made by the same generator as the training set is not an independent test.

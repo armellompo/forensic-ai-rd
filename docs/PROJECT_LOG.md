@@ -491,7 +491,12 @@ On held-out spliced COCO photos it reached AUC 0.94-0.98.
 
 Each check also runs over the photo collection and stores its result in the photo's record, as a pipeline stage.
 
-The held-out tests are CoMoFoD (copy-move, done) and CASIA v2 (splicing and copy-move, in progress).
+Held-out tests on hand-made forgeries:
+
+- CoMoFoD: the copy-move detector caught 49%, with 7.1% false alarms;
+- CASIA v2: the copy-move detector caught 31% of copy-moves, with 0.7% false alarms; the splice network did no better than chance (AUC 0.50 on JPEG files).
+
+The splice network is therefore reported as experimental. The next step for splicing is training on realistic forgeries, or adopting a published detector.
 
 ---
 

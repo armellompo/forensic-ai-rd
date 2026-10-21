@@ -629,7 +629,9 @@ def findings_text(
 
         lines.append(
             f"Splice network: most suspicious piece scores {splice['score']:.2f}, "
-            f"{verdict} (tested on made-up splices only)"
+            f"{verdict} (experimental: it found splices made like its training "
+            "ones, but did no better than chance on hand-made splices, so give "
+            "it little weight)"
         )
 
     return "\n".join(lines)

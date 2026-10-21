@@ -421,3 +421,13 @@ Each dataset is cited when its results are reported.
 Development is assisted by a cloud AI coding assistant, while evidence processing runs entirely on the local computer.
 
 The assistant works only in the code and documentation folders, and asks for counts, metrics and error messages rather than document text, photos or names from the case.
+
+---
+
+## Decision 35 - The Splice Network Is Experimental
+
+The splice network found splices made like its training ones (AUC 0.94-0.98) but was at chance on hand-made CASIA v2 splices (AUC 0.50 on JPEG files).
+
+It stays in the pipeline as an experiment. Its results are shown with that warning, and the question-answering model is told to give them little weight.
+
+It is not presented as a working splice detector until it passes a held-out test on hand-made forgeries.

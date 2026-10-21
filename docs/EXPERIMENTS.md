@@ -808,3 +808,47 @@ One flagged photo was also flagged by the re-save check.
 ### Conclusion
 
 Training beat the classical baseline by a wide margin on made-up splices; hand-made splices (CASIA v2) are the real test.
+
+---
+
+## Experiment 25 - Held-Out Test on CASIA v2 (Hand-Made Forgeries)
+
+### Dataset
+
+CASIA v2, revised version (Dong, Wang and Tan, 2013; file names and masks corrected by namtpham/casia2groundtruth).
+
+Fixed random sample: 1,000 untouched photos, 750 splices, 750 copy-moves.
+
+Formats: untouched 990 JPEG and 10 BMP; splices 455 JPEG and 295 TIFF; copy-moves 216 JPEG and 534 TIFF.
+
+Both detectors ran with their COCO settings, unchanged.
+
+### Copy-Move Detector
+
+Copy-moves caught (10+ matches): 236 / 750 (31%, 28-35%)
+
+Untouched photos flagged: 7 / 1,000 (0.7%, 0.3-1.4%)
+
+F1: 47.5%
+
+Weak or more (6+): 302 / 750 caught (40%); 17 / 1,000 untouched flagged (1.7%)
+
+Splices flagged: 7 / 750 (1%)
+
+### Splice Network
+
+All files: AUC 0.554; splices caught 46 / 750 (6%); untouched flagged 23 / 1,000 (2.3%)
+
+JPEG files only: AUC 0.498; splices caught 23 / 455 (5%); untouched flagged 21 / 990 (2.1%)
+
+Copy-moves flagged: 38 / 750 (5%)
+
+### Location
+
+Not scored: no flag was matched to a mask, which points to the masks not being matched to the photos (under investigation).
+
+### Conclusion
+
+The copy-move detector carried over to hand-made forgeries with very few false alarms.
+
+The splice network did not: on JPEG files it is at chance. Its 0.94-0.98 AUC on COCO measured the paste method it was trained on, not splicing in general.
