@@ -89,6 +89,12 @@ Start the vision-language model from its local files (port 8081), in a separate 
 llama-server -m <Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf> --mmproj <mmproj-Qwen2.5-VL-7B-Instruct-Q8_0.gguf> --port 8081 -ngl 99 -c 4096 -np 1 --no-mmproj-offload
 ```
 
+Check that everything is in place and works offline (it also prints the exact server command with the local model paths):
+
+```
+python -m src.rag.offline_check
+```
+
 Ask about one file (type questions one after another; an empty line stops):
 
 ```
@@ -96,10 +102,11 @@ python -m src.rag.ask_file "C:\path\to\file.pdf"
 python -m src.rag.ask_file "C:\path\to\photo.jpg" "Who is in this photo?"
 ```
 
-Ask about the whole document corpus (expects a text model on port 8080):
+Ask about the whole document corpus (a text model on port 8080 by default; `--server-url` points it at the 8081 server instead):
 
 ```
 python -m src.rag.forensic_rag "question"
+python -m src.rag.forensic_rag "question" --server-url http://127.0.0.1:8081/v1/chat/completions
 ```
 
 Search photos:

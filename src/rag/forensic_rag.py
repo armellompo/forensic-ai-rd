@@ -825,12 +825,23 @@ def main() -> None:
         ),
     )
 
+    parser.add_argument(
+        "--server-url",
+        default=DEFAULT_SERVER_URL,
+        help=(
+            "Chat endpoint of the local model server, e.g. "
+            "http://127.0.0.1:8081/v1/chat/completions for the "
+            "vision-language model used by ask_file."
+        ),
+    )
+
     arguments = parser.parse_args()
 
     answer, results = (
         answer_forensic_question(
             question=arguments.question,
             maximum_results=arguments.limit,
+            server_url=arguments.server_url,
         )
     )
 
