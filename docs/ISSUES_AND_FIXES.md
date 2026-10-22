@@ -764,3 +764,34 @@ In a separate timing run the model labelled "and what comes after examination?" 
 ### Lesson
 
 Judge a change on a fixed set of questions, not on the last one that failed, and keep a deterministic fallback under a model's reading.
+
+---
+
+## Issue 36 - Second Rehearsal: Noisy Card, Misworded Roles and Photo Reasoning
+
+### Problem
+
+The rehearsal on the evening of 2026-10-21, with the new question page, went well on summaries, follow-ups ("What was he convicted of?" was understood as "What was Katz convicted of?") and small talk, but showed four weaknesses:
+
+- "Who is mentioned?" listed the names in case titles (Olmstead, Goldman) as people, left out the Justices, and added "dates" such as 57, 4 and 39.
+- "Is there a perpetrator?" began "The document refers to the petitioner as the perpetrator", which the document never does, and did not name Katz.
+- On a photo edited in Paint, the answer took "face matches no labelled person" and the Photoshop entry in the metadata as signs of editing. The first only means the face is not among the persons a reviewer has named; the second came from the original file.
+- The splice line read "scores 0.95, below the flag level 1.00": the flag level, 0.9952, was rounded to two decimals, so a close call looked like a wide margin.
+
+### Root Cause
+
+The document card took every spaCy DATE (law-report numbers included) and every PERSON (names in "X v. Y" titles included). The role hint asked the model to say "how the document refers to them", which it turned into a claim about wording. The photo prompt did not say what an unmatched face or a named program means.
+
+### Resolution
+
+- Card version 2 (saved cards are rebuilt): a date must contain a year or a month; a name seen mostly in case titles is listed under "Case names cited" instead of with the people.
+- Who-is-named questions get their own hint: list the people with their role in the document, treat names in case titles as other cases, and leave out dates unless asked.
+- The role hint now asks for the person by name and forbids saying the document uses a word it does not use.
+- The photo prompt explains that an unmatched face says nothing about alteration and that a program named in the metadata saved the file at some point, not that it made a recent change.
+- Splice scores and the flag level are shown with four decimals.
+
+A fictional DOCX test (Experiment 27) then showed one more weakness: the reading step rewrote "Summarise this document" as "What is the main purpose of this document?", and the summary left out the suspect. Summary requests recognised by the word rules are now answered as typed; the reading step still provides their search words.
+
+### Lesson
+
+A rehearsal by a person finds what a keyword check passes: three answers had already passed the 30-question check with these flaws.

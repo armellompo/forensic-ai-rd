@@ -98,7 +98,11 @@ PHOTO_INSTRUCTIONS = (
     "The checks are leads for a person to verify, not proof: write "
     "'the check suggests', never 'the photo was edited'. "
     "Only name a person if a face-match result names them, and give "
-    "its similarity. Do not guess where or when the photo was taken "
+    "its similarity. A face with no labelled match is simply not among "
+    "the persons a reviewer has named; it says nothing about whether the "
+    "photo was altered. Software named in the metadata only shows that "
+    "a program saved the file at some point, not what it changed or "
+    "when. Do not guess where or when the photo was taken "
     "beyond the metadata. If neither the photo nor the checks answer "
     "the question, say so. Answer in two to five sentences."
 )
@@ -626,16 +630,17 @@ def findings_text(
             "flag level unknown"
             if level is None
             else (
-                f"above the flag level {level:.2f}: suspected, at {splice['peak']}, "
+                f"above the flag level {level:.4f}: suspected, at {splice['peak']}, "
                 f"{splice.get('windows_above')} of {splice.get('windows')} pieces "
                 "at or above it"
                 if splice["suspected"]
-                else f"below the flag level {level:.2f}: not flagged"
+                else f"below the flag level {level:.4f}: not flagged"
             )
         )
 
+        # Four decimals: the flag level is 0.9952, which two would show as 1.00.
         lines.append(
-            f"Splice network: most suspicious piece scores {splice['score']:.2f}, "
+            f"Splice network: most suspicious piece scores {splice['score']:.4f}, "
             f"{verdict} (experimental: it found splices made like its training "
             "ones, but did no better than chance on hand-made splices, so give "
             "it little weight)"

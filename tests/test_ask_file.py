@@ -385,6 +385,45 @@ class TestAskPhoto(
             any(part["type"] == "image_url" for part in content)
         )
 
+    def test_close_scores_are_not_rounded_away(
+        self,
+    ):
+        text = findings_text(
+            {
+                "copy_move": {"status": "none"},
+                "splice": {"score": 0.95, "flag_level": 0.9952, "suspected": False, "peak": [0, 0, 64, 64]},
+            }
+        )
+
+        # "0.95, below the flag level 1.00" read as a wide margin.
+        self.assertIn("scores 0.9500", text)
+        self.assertIn("flag level 0.9952", text)
+
+    def test_unmatched_faces_and_named_software_are_explained(
+        self,
+    ):
+        sent = []
+
+        def sender(
+            request,
+            server_url,
+        ):
+            sent.append(request)
+
+            return {"choices": [{"message": {"content": "No sign of editing."}}]}
+
+        ask_photo(
+            self.path,
+            "Has this photo been altered?",
+            tools=self.tools(),
+            sender=sender,
+        )
+
+        instructions = sent[0]["messages"][0]["content"]
+
+        self.assertIn("not among the persons a reviewer has named", instructions)
+        self.assertIn("saved the file at some point", instructions)
+
     def test_earlier_turns_are_sent_before_the_question(
         self,
     ):

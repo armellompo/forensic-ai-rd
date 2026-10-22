@@ -535,6 +535,8 @@ Rehearsals on public files found problems that were fixed one at a time: every q
 
 On a fixed set of 30 everyday questions about the three public demo files, 30 passed (95% range 89-100%), with a median of 42 s per question (Experiment 26). It is a development set, so the score shows that everyday questions work, not that any question will (Decision 38).
 
+A rehearsal that evening found noisy names and dates in the document card, a misworded role answer and two wrong inferences on an edited photo (Issue 36); they were fixed the same night. On a fictional DOCX the page had never seen, 11 of 12 questions were answered correctly, and the 30 questions scored 29 of 30 on the new code (Experiment 27).
+
 ---
 
 ## 23. Current Stage

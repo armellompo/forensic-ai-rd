@@ -253,6 +253,71 @@ class TestDocumentCard(
         self.assertIn("6 May 2021 (page 3)", evidence)
         self.assertEqual(passage["location_label"], "Document card")
 
+    def test_dates_need_a_year_or_a_month(
+        self,
+    ):
+        def finder(
+            text,
+        ):
+            if text != "Passage 1 text.":
+                return []
+
+            return [
+                ("57", "DATE"), ("4", "DATE"), ("277 U. S.", "DATE"), ("today", "DATE"),
+                ("1967", "DATE"), ("October 17", "DATE"),
+            ]
+
+        card = build_document_card(CHUNKS, "case.pdf", finder)
+
+        self.assertEqual([item["date"] for item in card["dates"]], ["1967", "October 17"])
+
+    def test_case_names_are_listed_apart_from_people(
+        self,
+    ):
+        chunks = [
+            {"text": "As held in Olmstead v. United States, and again in Olmstead v. Smith. Dana Okafor testified.", "location_label": "Page 1"},
+            {"text": "The Court relied on Olmstead v. United States.", "location_label": "Page 2"},
+        ]
+
+        def finder(
+            text,
+        ):
+            found = [("Olmstead", "PERSON")]
+
+            if "Dana Okafor" in text:
+                found.append(("Dana Okafor", "PERSON"))
+
+            return found
+
+        card = build_document_card(chunks, "case.pdf", finder)
+        evidence = card_passage(card)["evidence"]
+
+        self.assertEqual([item["name"] for item in card["names"]], ["Dana Okafor"])
+        self.assertIn("Case names cited: Olmstead (pages 1, 2)", evidence)
+
+    def test_cards_from_older_rules_are_rebuilt(
+        self,
+    ):
+        calls = []
+
+        def counting(
+            text,
+        ):
+            calls.append(text)
+            return []
+
+        with tempfile.TemporaryDirectory() as directory:
+            index = index_directory(directory)
+            (index / "card.json").write_text(
+                json.dumps({"file_name": "old.pdf", "size": "1 page", "opening": "", "names": [], "dates": []}),
+                encoding="utf-8",
+            )
+
+            card = load_or_build_card(index, CHUNKS, "report.pdf", counting)
+
+        self.assertEqual(card["file_name"], "report.pdf")
+        self.assertEqual(len(calls), len(CHUNKS))
+
     def test_card_is_built_once_and_saved(
         self,
     ):
@@ -459,7 +524,26 @@ class TestAnswerFileQuestion(
         names_prompt = answer_prompts(self.sent)[0]
 
         self.assertIn("rarely use words", role_prompt)
+        self.assertIn("by name", role_prompt)
         self.assertNotIn("rarely use words", names_prompt)
+        self.assertIn("case titles", names_prompt)
+        self.assertNotIn("case titles", role_prompt)
+
+    def test_summary_requests_are_answered_as_typed(
+        self,
+    ):
+        _, _, notes = self.ask(
+            "Summarise this document",
+            '{"intent": "overview", "question": "What is the main purpose of this document?", '
+            '"search": "purpose report"}',
+        )
+
+        prompt = answer_prompts(self.sent)[0]
+
+        # A rewrite such as "main purpose" asked for less than a summary.
+        self.assertIn("Question: Summarise this document", prompt)
+        self.assertEqual(self.queries[0], "purpose report")
+        self.assertFalse(any(note.startswith("Understood as") for note in notes))
 
     def test_small_talk_reading_never_drops_a_request(
         self,

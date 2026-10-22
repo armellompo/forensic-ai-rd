@@ -50,6 +50,18 @@ MAXIMUM_DATES = 10
 OPENING_CHARACTERS = 500
 CARD_FILE = "card.json"
 
+# Raised whenever the card's rules change, so saved cards are rebuilt.
+# 2: dates need a year or a month; names in case titles listed apart.
+CARD_VERSION = 2
+
+# A date must name a year or a month: spaCy also tags "57", "4" and
+# "277 U. S." (a law-report citation) as dates.
+DATE_WORDS = re.compile(
+    r"\b(1[5-9]\d\d|20\d\d)\b"
+    r"|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b",
+    re.IGNORECASE,
+)
+
 # The question reading: a short JSON reply, and how much of the
 # conversation it sees.
 READING_TOKENS = 150
@@ -135,8 +147,20 @@ MATCHED_NOTE = "Citations were matched to the passages automatically."
 ROLE_HINT = (
     "Documents rarely use words such as \"perpetrator\" or \"suspect\": a "
     "person who is charged, accused, convicted, arrested or sued, or named as "
-    "defendant or petitioner, is the person in that role. Say who that is and "
-    "what the passages say they did, and how the document refers to them."
+    "defendant or petitioner, is the person in that role. Say who that is, by "
+    "name if the passages or the document card give one, and what the "
+    "passages say they did. Do not say the document uses a word that it "
+    "does not use."
+)
+
+# Added to who-is-named questions: asked "who is mentioned?", the model
+# listed the names in case titles as people and added every date.
+NAMES_HINT = (
+    "List the people named in the passages and the document card, each with "
+    "their role in this document where the passages show it (for example "
+    "party, judge, lawyer, witness or officer). Names in case titles such as "
+    "\"Smith v. Jones\" are other cases cited, not people in this one. Leave "
+    "out dates unless the question asks for them."
 )
 
 ENTITY_KINDS = {
@@ -469,16 +493,29 @@ def collect_entities(
     kinds = {}
     counts = defaultdict(int)
     order = {}
+    mentions = defaultdict(int)
+    in_case_titles = defaultdict(int)
 
     for chunk in chunks:
         label = location(chunk)
+        chunk_text = " ".join(str(chunk.get("text", "")).split())
+        seen_here = set()
 
         for text, kind in finder(str(chunk.get("text", ""))):
             text = " ".join(text.split())
 
-            # Dates must have a number: "6 May 2021", not "today".
-            if kind == "DATE" and not re.search(r"\d", text):
+            if kind == "DATE" and not DATE_WORDS.search(text):
                 continue
+
+            # How often the name stands in a case title ("Olmstead v. United
+            # States"), counted once per passage.
+            if kind != "DATE" and text not in seen_here:
+                seen_here.add(text)
+                name = re.escape(text)
+                mentions[text] += len(re.findall(rf"\b{name}\b", chunk_text))
+                in_case_titles[text] += len(
+                    re.findall(rf"\b{name}\s+v\.|\bv\.\s+{name}\b", chunk_text)
+                )
 
             if kind != "DATE" and (len(text) < 3 or text.isdigit()):
                 continue
@@ -492,6 +529,13 @@ def collect_entities(
 
     ranked = sorted(counts, key=lambda text: (-counts[text], order[text]))
 
+    def case_name(
+        text: str,
+    ) -> bool:
+        """Mostly seen in case titles: another case cited, not a person here."""
+
+        return in_case_titles[text] > 0 and 2 * in_case_titles[text] >= mentions[text]
+
     names = [
         {
             "name": text,
@@ -499,7 +543,13 @@ def collect_entities(
             "where": places[text],
         }
         for text in ranked
-        if kinds[text] != "DATE"
+        if kinds[text] != "DATE" and not case_name(text)
+    ][:MAXIMUM_NAMES]
+
+    cases = [
+        {"name": text, "where": places[text]}
+        for text in ranked
+        if kinds[text] != "DATE" and case_name(text)
     ][:MAXIMUM_NAMES]
 
     dates = [
@@ -508,7 +558,7 @@ def collect_entities(
         if kinds[text] == "DATE"
     ][:MAXIMUM_DATES]
 
-    return names, dates
+    return names, cases, dates
 
 
 def size_text(
@@ -541,13 +591,15 @@ def build_document_card(
     if len(opening) > OPENING_CHARACTERS:
         opening = opening[:OPENING_CHARACTERS].rsplit(" ", 1)[0] + " ..."
 
-    names, dates = collect_entities(chunks, finder)
+    names, cases, dates = collect_entities(chunks, finder)
 
     return {
+        "version": CARD_VERSION,
         "file_name": file_name,
         "size": size_text(chunks),
         "opening": opening,
         "names": names,
+        "cases": cases,
         "dates": dates,
     }
 
@@ -575,8 +627,17 @@ def card_passage(
 
     text += (
         " Names found across the whole document, with where they appear: "
-        f"{names or 'none found'}. Dates found: {dates or 'none found'}."
+        f"{names or 'none found'}."
     )
+
+    if card.get("cases"):
+        cases = "; ".join(
+            f"{item['name']} ({where_text(item['where'])})"
+            for item in card["cases"]
+        )
+        text += f" Case names cited: {cases}."
+
+    text += f" Dates found: {dates or 'none found'}."
 
     return {
         "evidence": text,
@@ -595,7 +656,10 @@ def load_or_build_card(
     path = Path(index_directory) / CARD_FILE
 
     if path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))
+        card = json.loads(path.read_text(encoding="utf-8"))
+
+        if card.get("version") == CARD_VERSION:
+            return card
 
     card = build_document_card(chunks, file_name, finder)
 
@@ -778,11 +842,16 @@ def answer_file_question(
     if reading["intent"] == "small_talk" and not REQUEST_WORDS.search(question):
         return SMALL_TALK_ANSWER, [], notes
 
-    if reading["interpreted"] and not same_question(question, standalone):
-        notes.append(f"Understood as: {standalone}")
-
     # Clear wording decides by the rules; anything else by the reading.
     mode = question_mode(question)
+
+    # A summary request needs nothing resolved, and rewrites such as "what
+    # is the main purpose?" asked for less, so it is answered as typed.
+    if mode == "overview":
+        standalone = question
+
+    if reading["interpreted"] and not same_question(question, standalone):
+        notes.append(f"Understood as: {standalone}")
 
     if mode == "search":
         mode = {
@@ -799,6 +868,13 @@ def answer_file_question(
 
     passages = select_passages(mode, reading["search"], chunks, search)
 
+    if role:
+        hint = ROLE_HINT
+    elif mode == "people":
+        hint = NAMES_HINT
+    else:
+        hint = None
+
     # Overview and people passages already start with the opening.
     passages.append(card_passage(card, opening=mode == "search"))
 
@@ -806,7 +882,7 @@ def answer_file_question(
         build_messages(
             standalone,
             passages,
-            ROLE_HINT if role else None,
+            hint,
         ),
         server_url=server_url,
         maximum_tokens=ANSWER_TOKENS,

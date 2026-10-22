@@ -918,3 +918,33 @@ Wilson range for k = 30 successes in n = 30 trials, z = 1.96:
 Everyday questions about these files now work, including misspellings, follow-ups and questions the file cannot answer, at the cost of about 6 s per question for the reading step.
 
 This is a development set, written for the demo and used to improve the page (Decision 38). It shows that everyday questions work, not that any question will. The remaining errors are of the kind the citations expose: who said what, and noisy names on technical documents.
+
+---
+
+## Experiment 27 - Unseen Fictional DOCX, and the 30 Questions Again
+
+### Unseen Document
+
+A fictional incident report (a storage-unit burglary: five people in clear roles, a timeline, two tables, an evidence list and a value), written on 2026-10-21 and marked fictional in its first line. The page had never seen it. Its 12 questions and the words their answers must contain were written before the first run (src/evaluation/file_qa_docx_questions.json).
+
+Result: 11 / 12 passed (92%, 95% range 65-98%). Median 27 s per question; the first question took 102 s because it also read, indexed and built the card for the new file.
+
+Calculation: k = 11, n = 12, p̂ = 0.9167, z = 1.96: centre = (0.9167 + 3.8416/24) / (1 + 3.8416/12) = 1.0767 / 1.3201 = 0.8156; margin = 1.96 × √(0.9167 × 0.0833 / 12 + 3.8416 / 576) / 1.3201 = 1.96 × 0.1142 / 1.3201 = 0.1695; range 0.646 to 0.985.
+
+Right: the suspect, a follow-up ("When was he arrested?" became "When was Daniel Reyes arrested?"), the stolen items and their value, who reported it, what the guard saw, what was found in the van, a misspelled role question, and a declined off-topic question.
+
+The one failure: "Summarise this document" was rewritten as "What is the main purpose of this document?", and the summary left out the suspect. Summary requests are now answered as typed (Issue 36). On the new code, all 7 summary questions from both sets passed (Katz 3, NIST 2, DOCX 2), and the DOCX summary named the suspect. That re-run was made after seeing the failure, so the DOCX set is no longer unseen for its summary question.
+
+### The 30 Questions Again (Card Version 2 and New Hints)
+
+Passed: 29 / 30 (95% range 83-99%), median 40 s per question.
+
+Fixed by the new card and hints: the false sentence about Olmstead and Goldman (katz-13) is gone; "Is a suspect named?" (nist-08) no longer lists acronyms; "Who is mentioned?" (katz-17) no longer lists case names as people, though it still leaves out the Justices.
+
+Still imperfect: "Is there a perpetror?" no longer claims the document says "perpetrator" but refers to "the petitioner" without naming Katz; "Who is the main perpetrator?" named Katz but ended with a sentence contradicting itself.
+
+The failure, katz-12 ("Did the Court find a Fourth Amendment violation?"), answered no, the opposite of the holding, after misreading a passage in which the Court rejects one of the petitioner's arguments. Asked three more times, all three answers said the Court found a violation, one of them with a sentence giving the dissent's view as the Court's. The word check failed all three, because it expected "reverse" or "yes" and one answer said "reversal"; the expected words were left unchanged rather than adjusted after seeing answers. Read by hand: 3 of the 4 attempts were right.
+
+### Conclusion
+
+On a document it had never seen, the page answered 11 of 12 everyday questions, and the one failure led to a general fix. Answers vary from run to run, because the reading step's search words vary; a wrong answer is visible through its citations, which is why every answer carries them.

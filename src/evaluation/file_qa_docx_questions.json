@@ -1,0 +1,91 @@
+{
+  "description": "Questions about a fictional incident report (fictional_incident_report.docx), a document the question page had never seen. The document, the questions and the words a right answer must contain were all written on 2026-10-21 before the first run, and nothing was changed to fit the answers. A small unseen check, not a development set.",
+  "matching": "As in file_qa_questions.json.",
+  "questions": [
+    {
+      "id": "docx-01",
+      "file": "fictional_incident_report.docx",
+      "category": "overview",
+      "question": "What is this document about?",
+      "expect": [["burglary", "break-in", "broken into"], ["unit 14", "storage"]]
+    },
+    {
+      "id": "docx-02",
+      "file": "fictional_incident_report.docx",
+      "category": "people",
+      "question": "Who is the suspect?",
+      "expect": [["reyes"]]
+    },
+    {
+      "id": "docx-03",
+      "file": "fictional_incident_report.docx",
+      "category": "follow_up",
+      "history": ["Who is the suspect?"],
+      "question": "When was he arrested?",
+      "expect": [["14 october", "october 14", "14 oct", "14/10"]]
+    },
+    {
+      "id": "docx-04",
+      "file": "fictional_incident_report.docx",
+      "category": "specific",
+      "question": "What was taken?",
+      "expect": [["laptop"], ["camera"]]
+    },
+    {
+      "id": "docx-05",
+      "file": "fictional_incident_report.docx",
+      "category": "specific",
+      "question": "Who reported the break-in?",
+      "expect": [["lindqvist"]]
+    },
+    {
+      "id": "docx-06",
+      "file": "fictional_incident_report.docx",
+      "category": "specific",
+      "question": "What did the security guard see?",
+      "expect": [["van"], ["grey", "gray", "transit"]]
+    },
+    {
+      "id": "docx-07",
+      "file": "fictional_incident_report.docx",
+      "category": "role",
+      "question": "Is there a perpetror?",
+      "expect": [["reyes"]]
+    },
+    {
+      "id": "docx-08",
+      "file": "fictional_incident_report.docx",
+      "category": "people",
+      "question": "Who is mentioned?",
+      "expect_at_least": {"words": ["lindqvist", "wierzbicki", "reyes", "bello", "osei"], "count": 3}
+    },
+    {
+      "id": "docx-09",
+      "file": "fictional_incident_report.docx",
+      "category": "specific",
+      "question": "What evidence was found in the van?",
+      "expect": [["laptop"], ["bolt cutter"]]
+    },
+    {
+      "id": "docx-10",
+      "file": "fictional_incident_report.docx",
+      "category": "decline",
+      "question": "What is the weather forecast for tomorrow?",
+      "must_decline": true
+    },
+    {
+      "id": "docx-11",
+      "file": "fictional_incident_report.docx",
+      "category": "specific",
+      "question": "How much were the stolen items worth?",
+      "expect": [["6,800", "6800", "6 800"]]
+    },
+    {
+      "id": "docx-12",
+      "file": "fictional_incident_report.docx",
+      "category": "overview",
+      "question": "Summarise this document",
+      "expect": [["burglary", "break-in", "broken into"], ["reyes"]]
+    }
+  ]
+}
