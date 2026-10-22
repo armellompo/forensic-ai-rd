@@ -279,6 +279,35 @@ class TestPage(
             [{"question": "What is in it?", "answer": "One dog."}],
         )
 
+    def test_a_new_chat_forgets_the_conversation_but_keeps_the_checks(
+        self,
+    ):
+        body, content_type = multipart("photo.jpg", jpeg_bytes())
+        uploaded = self.post("/upload", body, content_type)
+
+        def ask(
+            question,
+        ):
+            self.post(
+                "/ask",
+                json.dumps({"file_id": uploaded["file_id"], "question": question}).encode(),
+                "application/json",
+            )
+
+        ask("What is in it?")
+
+        reply = self.post(
+            "/reset",
+            json.dumps({"file_id": uploaded["file_id"]}).encode(),
+            "application/json",
+        )
+
+        ask("Any faces?")
+
+        self.assertEqual(reply, {"ok": True})
+        self.assertEqual(self.asker.histories[-1], [])
+        self.assertIsNotNone(self.asker.calls[-1])
+
     def test_unsupported_file_is_refused_politely(
         self,
     ):

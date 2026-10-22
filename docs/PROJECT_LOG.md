@@ -537,6 +537,8 @@ On a fixed set of 30 everyday questions about the three public demo files, 30 pa
 
 A rehearsal that evening found noisy names and dates in the document card, a misworded role answer and two wrong inferences on an edited photo (Issue 36); they were fixed the same night. On a fictional DOCX the page had never seen, 11 of 12 questions were answered correctly, and the 30 questions scored 29 of 30 on the new code (Experiment 27).
 
+On 2026-10-22 the page was redesigned around the evidence: hovering a citation shows the cited passage and its page; sources sit under each answer as cards, and clicking a citation opens its card; photo checks are status tiles (Clear, Found, Worth a look, Flagged); the boxes on a photo can be shown or hidden by kind, their labels no longer cover each other, and the photo opens full screen; a switch sets a light or dark theme for projectors; and "New chat" starts a new conversation about a file (its photo checks are kept). It was checked in the browser with canned answers, in light and dark themes and at phone width.
+
 ---
 
 ## 23. Current Stage

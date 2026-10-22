@@ -277,6 +277,19 @@ class AskState:
 
         return result
 
+    def reset(
+        self,
+        file_id: str,
+    ) -> dict[str, object]:
+        """Start a new conversation about a file; its photo checks are kept."""
+
+        if file_id not in self.files:
+            raise ValueError("Open a file first.")
+
+        self.files[file_id]["history"] = []
+
+        return {"ok": True}
+
 
 def make_server(
     state: AskState,
@@ -355,6 +368,9 @@ def make_server(
                         raise ValueError("Type a question first.")
 
                     self.send_json(state.answer(request.get("file_id"), question))
+
+                elif self.path == "/reset":
+                    self.send_json(state.reset(json.loads(body).get("file_id")))
 
                 else:
                     self.send(b"Not found", "text/plain", status=404)

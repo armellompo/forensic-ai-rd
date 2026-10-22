@@ -6,40 +6,87 @@
 <title>Forensic AI</title>
 <style>
   :root {
-    --bg: #f6f7fb;
+    --bg: #f5f6fa;
     --surface: #ffffff;
-    --surface-2: #f0f2f7;
-    --ink: #151821;
-    --muted: #697386;
-    --line: #e3e6ee;
+    --surface-2: #eef0f5;
+    --surface-3: #e5e8ef;
+    --ink: #12151c;
+    --ink-2: #3a4150;
+    --muted: #687386;
+    --line: #e2e5ec;
     --accent: #5b5bd6;
     --accent-2: #8b5cf6;
-    --accent-soft: #eceafe;
-    --user: #ecebfd;
-    --ok: #12a150;
-    --warn: #d97706;
-    --bad: #dc2626;
+    --accent-soft: #eeedfd;
+    --accent-ink: #4338ca;
+    --user: #eceafd;
+    --ok: #138a4a;
+    --ok-soft: #e3f5ea;
+    --info: #2357d6;
+    --info-soft: #e6edfc;
+    --warn: #b45309;
+    --warn-soft: #fdf1e2;
+    --bad: #c8302a;
+    --bad-soft: #fde8e7;
     --face: #3b82f6;
     --object: #16a34a;
     --copy_move: #f97316;
     --splice: #ef4444;
-    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .06);
+    --shadow-sm: 0 1px 2px rgba(16, 24, 40, .06);
+    --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 10px 30px rgba(16, 24, 40, .07);
   }
 
   @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0d0f14;
-      --surface: #151821;
-      --surface-2: #1c202b;
-      --ink: #e8eaf0;
-      --muted: #9aa3b5;
-      --line: #262b38;
+    :root:not([data-theme="light"]) {
+      --bg: #0b0d12;
+      --surface: #13161e;
+      --surface-2: #1a1e28;
+      --surface-3: #232835;
+      --ink: #e9ebf1;
+      --ink-2: #c3c8d4;
+      --muted: #9099ad;
+      --line: #252a37;
       --accent: #8b8cf7;
-      --accent-2: #b58cfa;
-      --accent-soft: #23233d;
-      --user: #23253b;
-      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
+      --accent-2: #b48cfa;
+      --accent-soft: #22223b;
+      --accent-ink: #c4c5fd;
+      --user: #22243a;
+      --ok: #3cc97a;
+      --ok-soft: #12291d;
+      --info: #75a7ff;
+      --info-soft: #152238;
+      --warn: #f2a54a;
+      --warn-soft: #2e2213;
+      --bad: #f4665f;
+      --bad-soft: #321816;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .3);
     }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0b0d12;
+    --surface: #13161e;
+    --surface-2: #1a1e28;
+    --surface-3: #232835;
+    --ink: #e9ebf1;
+    --ink-2: #c3c8d4;
+    --muted: #9099ad;
+    --line: #252a37;
+    --accent: #8b8cf7;
+    --accent-2: #b48cfa;
+    --accent-soft: #22223b;
+    --accent-ink: #c4c5fd;
+    --user: #22243a;
+    --ok: #3cc97a;
+    --ok-soft: #12291d;
+    --info: #75a7ff;
+    --info-soft: #152238;
+    --warn: #f2a54a;
+    --warn-soft: #2e2213;
+    --bad: #f4665f;
+    --bad-soft: #321816;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .3);
   }
 
   * { box-sizing: border-box; }
@@ -52,10 +99,15 @@
     color: var(--ink);
     background: var(--bg);
     display: grid;
-    grid-template-columns: 272px 1fr;
+    grid-template-columns: 284px 1fr;
+    -webkit-font-smoothing: antialiased;
   }
 
   button { font: inherit; color: inherit; }
+
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+  svg { flex: none; }
 
   /* Sidebar */
 
@@ -64,39 +116,52 @@
     background: var(--surface);
     display: flex;
     flex-direction: column;
-    padding: 18px 14px;
-    gap: 18px;
+    padding: 20px 14px 16px;
+    gap: 16px;
     min-height: 0;
+    height: 100vh;
   }
 
-  .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+  .brand { display: flex; align-items: center; gap: 11px; padding: 0 6px; }
 
   .mark {
-    width: 32px; height: 32px; border-radius: 9px;
+    width: 36px; height: 36px; border-radius: 11px; flex: none;
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    display: grid; place-items: center; color: #fff; flex: none;
+    display: grid; place-items: center; color: #fff;
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent);
   }
 
-  .brand strong { font-size: 16px; letter-spacing: -.01em; }
+  .brand strong { display: block; font-size: 16px; letter-spacing: -.01em; line-height: 1.2; }
+
+  .brand small { display: block; font-size: 12px; color: var(--muted); }
 
   .status {
     display: inline-flex; align-items: center; gap: 8px;
-    font-size: 12.5px; color: var(--muted);
-    background: var(--surface-2); border-radius: 999px; padding: 5px 11px; margin: 0 6px;
+    font-size: 12.5px; color: var(--ink-2);
+    background: var(--ok-soft); border-radius: 999px; padding: 5px 12px 5px 10px; margin: 0 6px;
     width: fit-content;
   }
 
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--ok);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+
+  @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 10%, transparent); } }
 
   .new-file {
     display: flex; align-items: center; gap: 8px; justify-content: center;
-    background: var(--ink); color: var(--bg); border: 0; border-radius: 10px;
-    padding: 9px 12px; cursor: pointer; font-weight: 600;
+    background: var(--ink); color: var(--bg); border: 0; border-radius: 11px;
+    padding: 10px 12px; cursor: pointer; font-weight: 600; box-shadow: var(--shadow-sm);
+    transition: transform .12s, opacity .12s;
   }
 
-  .new-file:hover { opacity: .9; }
+  .new-file:hover { opacity: .92; }
 
-  .section-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 6px; margin: 0 0 -10px; }
+  .new-file:active { transform: scale(.98); }
+
+  .section-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); padding: 0 8px; margin: 4px 0 -8px; }
 
   .file-area { flex: 1; overflow-y: auto; min-height: 0; }
 
@@ -104,84 +169,145 @@
 
   .files button {
     width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
-    background: none; border: 0; border-radius: 9px; padding: 8px; cursor: pointer;
+    background: none; border: 0; border-radius: 10px; padding: 8px; cursor: pointer;
   }
 
   .files button:hover { background: var(--surface-2); }
 
   .files button.active { background: var(--accent-soft); }
 
-  .files .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .files .text { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
+
+  .files .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 500; }
+
+  .files .sub { font-size: 11.5px; color: var(--muted); }
 
   .kind {
-    flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em;
-    border-radius: 6px; padding: 3px 6px; color: #fff; background: var(--muted);
+    flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em; line-height: 1;
+    border-radius: 7px; padding: 6px 6px; color: #fff; background: var(--muted); min-width: 34px; text-align: center;
   }
 
   .kind.pdf { background: #e5484d; }
   .kind.docx { background: #3e63dd; }
   .kind.photo { background: #12a594; }
 
-  .empty-files { font-size: 13px; color: var(--muted); padding: 0 6px; margin: 0; }
+  .empty-files { font-size: 13px; color: var(--muted); padding: 0 8px; margin: 0; }
 
-  .note { font-size: 12px; color: var(--muted); padding: 0 6px; line-height: 1.5; }
+  .privacy {
+    display: flex; gap: 10px; align-items: flex-start;
+    background: var(--surface-2); border-radius: 12px; padding: 11px 12px;
+    font-size: 12px; color: var(--muted); line-height: 1.45;
+  }
+
+  .privacy svg { color: var(--ok); margin-top: 1px; }
+
+  .privacy strong { display: block; color: var(--ink); font-size: 12.5px; margin-bottom: 1px; }
 
   /* Main column */
 
   main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; }
 
   .topbar {
-    display: flex; align-items: center; gap: 10px;
-    padding: 14px 28px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 24px; border-bottom: 1px solid var(--line);
     background: color-mix(in srgb, var(--bg) 85%, transparent);
     backdrop-filter: blur(8px);
-    min-height: 58px;
+    min-height: 62px;
   }
 
-  .topbar .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .heading { display: flex; align-items: center; gap: 11px; min-width: 0; }
 
-  .topbar .hint { margin-left: auto; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .titles { display: flex; flex-direction: column; min-width: 0; }
 
-  .thread { flex: 1; overflow-y: auto; padding: 28px 20px 12px; scroll-behavior: smooth; }
+  .topbar .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
 
-  .column { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+  .topbar .hint { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+  .ghost {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--line); background: var(--surface); border-radius: 10px;
+    padding: 6px 11px; font-size: 13px; cursor: pointer; box-shadow: var(--shadow-sm);
+  }
+
+  .ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-ink); }
+
+  .ghost:disabled { opacity: .45; cursor: default; }
+
+  .thread { flex: 1; overflow-y: auto; padding: 30px 20px 14px; scroll-behavior: smooth; }
+
+  .column { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 26px; }
 
   /* Welcome */
 
-  .welcome { text-align: center; padding: 9vh 10px 20px; }
+  .welcome { text-align: center; padding: 7vh 10px 20px; }
+
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600;
+    color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 5px 12px; margin-bottom: 18px;
+  }
 
   .welcome h1 {
-    font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 10px;
-    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    font-size: 38px; line-height: 1.15; letter-spacing: -.025em; margin: 0 0 12px;
+    background: linear-gradient(90deg, var(--ink) 20%, var(--accent) 70%, var(--accent-2));
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
 
-  .welcome p { color: var(--muted); margin: 0 auto 26px; max-width: 520px; }
+  .welcome > p { color: var(--muted); margin: 0 auto 28px; max-width: 540px; font-size: 15.5px; }
 
   .drop {
-    border: 1.5px dashed var(--line); border-radius: 16px; padding: 30px 20px;
-    background: var(--surface); max-width: 520px; margin: 0 auto; cursor: pointer;
-    transition: border-color .15s, background .15s;
+    border: 1.5px dashed color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 18px; padding: 30px 20px;
+    background: var(--surface); max-width: 560px; margin: 0 auto; cursor: pointer;
+    transition: border-color .15s, background .15s, transform .15s;
+    box-shadow: var(--shadow-sm);
   }
 
-  .drop:hover, body.dragging .drop { border-color: var(--accent); background: var(--accent-soft); }
+  .drop:hover, body.dragging .drop { border-color: var(--accent); background: var(--accent-soft); transform: translateY(-1px); }
+
+  .drop .upload {
+    width: 44px; height: 44px; border-radius: 12px; margin: 0 auto 12px;
+    display: grid; place-items: center; color: var(--accent); background: var(--accent-soft);
+  }
 
   .drop strong { display: block; margin-bottom: 4px; }
 
   .drop span { color: var(--muted); font-size: 13px; }
 
-  .suggestions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
-
-  .chip {
-    border: 1px solid var(--line); background: var(--surface); border-radius: 999px;
-    padding: 7px 13px; font-size: 13.5px; cursor: pointer;
+  .features {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;
+    max-width: 760px; margin: 30px auto 0; text-align: left;
   }
 
-  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .feature {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 15px;
+  }
+
+  .feature .icon {
+    width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; margin-bottom: 9px;
+    color: var(--accent); background: var(--accent-soft);
+  }
+
+  .feature strong { display: block; font-size: 14px; margin-bottom: 2px; }
+
+  .feature span { font-size: 13px; color: var(--muted); line-height: 1.45; display: block; }
+
+  .suggestions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 20px; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--line); background: var(--surface); border-radius: 999px;
+    padding: 8px 14px; font-size: 13.5px; cursor: pointer; box-shadow: var(--shadow-sm);
+    transition: border-color .12s, color .12s, transform .12s;
+  }
+
+  .chip svg { color: var(--accent); }
+
+  .chip:hover { border-color: var(--accent); color: var(--accent-ink); transform: translateY(-1px); }
 
   /* Messages */
 
-  .message { display: flex; gap: 12px; align-items: flex-start; }
+  .message { display: flex; gap: 13px; align-items: flex-start; }
 
   .message.new { animation: rise .25s ease-out; }
 
@@ -190,94 +316,216 @@
   .message.user { justify-content: flex-end; }
 
   .bubble {
-    background: var(--user); border-radius: 18px 18px 4px 18px;
-    padding: 10px 16px; max-width: 80%; white-space: pre-wrap;
+    background: var(--user); border-radius: 18px 18px 5px 18px;
+    padding: 10px 16px; max-width: 78%; white-space: pre-wrap;
   }
 
   .avatar {
-    width: 30px; height: 30px; border-radius: 50%; flex: none; margin-top: 2px;
+    width: 32px; height: 32px; border-radius: 10px; flex: none; margin-top: 1px;
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
     display: grid; place-items: center; color: #fff;
   }
 
   .reply { flex: 1; min-width: 0; }
 
-  .answer { white-space: pre-wrap; font-size: 15.5px; margin: 2px 0 12px; }
+  .answer { white-space: pre-wrap; font-size: 15.5px; line-height: 1.72; margin: 3px 0 10px; max-width: 72ch; }
 
   .cite {
-    display: inline-block; font-size: 11.5px; font-weight: 600; line-height: 1;
-    color: var(--accent); background: var(--accent-soft);
+    position: relative; display: inline-block; font-size: 11.5px; font-weight: 700; line-height: 1;
+    color: var(--accent-ink); background: var(--accent-soft); border: 0;
     border-radius: 6px; padding: 3px 6px; margin: 0 2px; vertical-align: 1px; cursor: pointer;
   }
 
-  .card {
-    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
-    box-shadow: var(--shadow); margin-top: 10px; overflow: hidden;
+  .cite:hover, .cite:focus-visible { background: var(--accent); color: #fff; }
+
+  .pop {
+    display: none; position: absolute; z-index: 20; bottom: calc(100% + 8px); left: -10px;
+    width: min(360px, 70vw); text-align: left; white-space: normal;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: var(--shadow); padding: 10px 12px; font-size: 12.5px; font-weight: 400; line-height: 1.5;
   }
 
-  .card summary {
-    list-style: none; cursor: pointer; padding: 11px 14px; font-size: 13.5px; font-weight: 600;
-    display: flex; align-items: center; gap: 8px;
+  .pop b { display: block; font-size: 11.5px; color: var(--accent-ink); margin-bottom: 3px; letter-spacing: .01em; }
+
+  .cite:hover .pop, .cite:focus-visible .pop { display: block; }
+
+  .notes { display: flex; flex-direction: column; gap: 5px; margin: 0 0 12px; }
+
+  .understood {
+    display: inline-flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%;
+    font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border-radius: 9px; padding: 5px 10px;
   }
 
-  .card summary::-webkit-details-marker { display: none; }
+  .understood svg { color: var(--accent); }
 
-  .card summary .count { color: var(--muted); font-weight: 400; }
+  .understood b { font-weight: 600; color: var(--muted); }
 
-  .card summary .chev { margin-left: auto; transition: transform .15s; color: var(--muted); }
+  .note-line { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
 
-  .card[open] summary .chev { transform: rotate(180deg); }
+  /* Sources */
 
-  .card .body { padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .section-title {
+    display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 8px;
+  }
 
-  .source { border-top: 1px solid var(--line); padding-top: 9px; }
+  .section-title .count { text-transform: none; letter-spacing: 0; font-weight: 400; }
 
-  .source:first-child { border-top: 0; padding-top: 0; }
+  .sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 
-  .source .where { font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .source {
+    text-align: left; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+    border-radius: 12px; padding: 9px 11px; display: flex; flex-direction: column; gap: 4px;
+    transition: border-color .12s, box-shadow .12s;
+  }
 
-  .source .excerpt { font-size: 13px; color: var(--muted); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .source:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); box-shadow: var(--shadow-sm); }
 
-  .source.flash { animation: flash 1.2s ease-out; }
+  .source .where { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; }
 
-  @keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+  .source .where .cite { margin: 0; pointer-events: none; }
 
-  .check { display: flex; gap: 10px; font-size: 13.5px; align-items: baseline; }
+  .source .excerpt {
+    font-size: 12.5px; color: var(--muted); line-height: 1.45;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
 
-  .check .tone { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); transform: translateY(-1px); }
+  .source.expanded { grid-column: 1 / -1; border-color: var(--accent); }
 
-  .check .tone.ok { background: var(--ok); }
-  .check .tone.warn { background: var(--warn); }
-  .check .tone.bad { background: var(--bad); }
+  .source.expanded .excerpt { -webkit-line-clamp: unset; display: block; color: var(--ink-2); }
 
-  .check b { font-weight: 600; }
+  .source.extra { display: none; }
 
-  .photo-card { padding: 12px; }
+  .sources.all .source.extra { display: flex; }
 
-  .photo { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; }
+  .source.flash { animation: flash 1.4s ease-out; }
 
-  .photo img { display: block; max-width: 100%; max-height: 62vh; border-radius: 10px; }
+  @keyframes flash { from { background: var(--accent-soft); } to { background: var(--surface); } }
+
+  .more { margin-top: 8px; }
+
+  /* Photo checks */
+
+  .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+
+  .check {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+
+  .check .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  .check .name { font-size: 13px; font-weight: 600; }
+
+  .check .detail { font-size: 12.5px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+
+  .pill { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; background: var(--surface-2); color: var(--muted); }
+
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.info { background: var(--info-soft); color: var(--info); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+
+  .check.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+  .check.warn { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+
+  /* Photo with boxes */
+
+  .photo-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: var(--shadow); margin-top: 12px; padding: 12px;
+  }
+
+  .photo { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; cursor: zoom-in; }
+
+  .photo img { display: block; max-width: 100%; max-height: 60vh; border-radius: 10px; }
 
   .box { position: absolute; border: 2px solid; border-radius: 4px; pointer-events: none; }
 
   .box span {
     position: absolute; left: -2px; bottom: 100%; margin-bottom: 3px;
     font-size: 11px; font-weight: 600; color: #fff; padding: 1px 6px; border-radius: 5px; white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
   }
 
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  /* Faces label below the box and objects inside it, so labels of
+     neighbouring boxes do not cover each other. */
+  .box.kind-face span { bottom: auto; top: 100%; margin: 3px 0 0; }
 
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .box.kind-object span { bottom: auto; top: 0; left: 0; margin: 0; border-radius: 0 0 5px 0; opacity: .92; }
 
-  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .photo-card.hide-face .kind-face,
+  .photo-card.hide-object .kind-object,
+  .photo-card.hide-copy_move .kind-copy_move,
+  .photo-card.hide-splice .kind-splice { display: none; }
 
-  .meta span { background: var(--surface-2); border-radius: 999px; padding: 3px 10px; }
+  .layers { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; margin-top: 12px; }
+
+  .layer {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px;
+    border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 11px; cursor: pointer;
+  }
+
+  .layer i { width: 10px; height: 10px; border-radius: 3px; }
+
+  .layer .n { color: var(--muted); }
+
+  .layer[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+
+  .zoom-hint { font-size: 12px; color: var(--muted); margin-left: 6px; }
+
+  .photo-card.zoomed {
+    position: fixed; inset: 0; z-index: 60; margin: 0; border-radius: 0; border: 0;
+    background: rgba(5, 7, 12, .92); display: flex; flex-direction: column; justify-content: center; padding: 24px;
+  }
+
+  .photo-card.zoomed .photo { cursor: zoom-out; }
+
+  .photo-card.zoomed .photo img { max-height: 84vh; max-width: 94vw; }
+
+  .photo-card.zoomed .layer { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .2); color: #fff; }
+
+  .photo-card.zoomed .zoom-hint, .photo-card.zoomed .layer .n { color: rgba(255, 255, 255, .65); }
+
+  /* Answer footer */
+
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 14px; font-size: 12px; color: var(--muted); }
+
+  .meta .time { background: var(--surface-2); border-radius: 999px; padding: 3px 10px; }
+
+  .meta .lead { display: inline-flex; align-items: center; gap: 6px; background: var(--warn-soft); color: var(--warn); border-radius: 999px; padding: 3px 10px; font-weight: 600; }
+
+  .copy {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+    border: 0; background: none; color: var(--muted); font-size: 12px; cursor: pointer; border-radius: 8px; padding: 4px 8px;
+  }
+
+  .copy:hover { background: var(--surface-2); color: var(--ink); }
 
   .error-text { color: var(--bad); }
 
-  .note-line { font-size: 12.5px; color: var(--muted); margin: -6px 0 8px; font-style: italic; }
+  .chat-text { margin: 3px 0 0; }
 
-  .thinking { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; padding-top: 4px; }
+  /* Working */
+
+  .working {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
+    max-width: 560px; box-shadow: var(--shadow-sm);
+  }
+
+  .working .top { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+
+  .working .elapsed { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 400; font-size: 13px; }
+
+  .working .steps { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+  .bar { height: 4px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
+
+  .bar i { display: block; width: 35%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); animation: slide 1.6s ease-in-out infinite; }
+
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+
+  .working .usual { font-size: 12px; color: var(--muted); margin-top: 8px; }
 
   .dots { display: inline-flex; gap: 4px; }
 
@@ -290,15 +538,18 @@
 
   /* Composer */
 
-  .composer-wrap { padding: 10px 20px 18px; }
+  .composer-wrap { padding: 10px 20px 16px; }
 
   form.composer {
-    max-width: 820px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px;
+    max-width: 860px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px;
     background: var(--surface); border: 1px solid var(--line); border-radius: 22px;
-    padding: 8px; box-shadow: var(--shadow);
+    padding: 8px; box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s;
   }
 
-  form.composer:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  form.composer:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+    box-shadow: var(--shadow), 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent);
+  }
 
   .icon-button {
     width: 38px; height: 38px; border-radius: 50%; border: 0; flex: none;
@@ -307,11 +558,11 @@
 
   .icon-button:hover { background: var(--surface-2); color: var(--ink); }
 
-  .send { background: var(--ink); color: var(--bg); }
+  .send { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; }
 
-  .send:hover { background: var(--ink); color: var(--bg); opacity: .85; }
+  .send:hover { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; opacity: .9; }
 
-  .send:disabled { opacity: .3; cursor: default; }
+  .send:disabled { background: var(--surface-3); color: var(--muted); cursor: default; opacity: 1; }
 
   textarea {
     flex: 1; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink);
@@ -320,12 +571,19 @@
 
   textarea::placeholder { color: var(--muted); }
 
+  textarea:focus-visible { outline: none; }
+
   .footnote { text-align: center; font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+
+  .footnote kbd {
+    font: inherit; font-size: 10.5px; border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 5px; padding: 0 4px; background: var(--surface);
+  }
 
   .toast {
     position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
     background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 10px;
-    font-size: 13.5px; box-shadow: var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none;
+    font-size: 13.5px; box-shadow: var(--shadow); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 80;
   }
 
   .toast.show { opacity: 1; }
@@ -333,7 +591,11 @@
   @media (max-width: 860px) {
     body { grid-template-columns: 1fr; }
     aside { display: none; }
-    .topbar { padding: 12px 16px; }
+    .topbar { padding: 10px 14px; }
+    .ghost .label { display: none; }
+    .welcome h1 { font-size: 30px; }
+    .thread { padding: 22px 14px 10px; }
+    .composer-wrap { padding: 8px 12px 12px; }
   }
 </style>
 </head>
@@ -341,9 +603,12 @@
 <aside>
   <div class="brand">
     <div class="mark" aria-hidden="true">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
     </div>
-    <strong>Forensic AI</strong>
+    <div>
+      <strong>Forensic AI</strong>
+      <small>Offline evidence assistant</small>
+    </div>
   </div>
   <div class="status"><span class="dot"></span>Offline &middot; local model</div>
   <button class="new-file" id="new-file" type="button">
@@ -355,13 +620,28 @@
     <ul class="files" id="files"></ul>
     <p class="empty-files" id="empty-files">No file open yet.</p>
   </div>
-  <p class="note">Answers are leads to verify, with what they rest on. Nothing leaves this computer.</p>
+  <div class="privacy">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    <div><strong>Private by design</strong>Files, questions and answers stay on this computer. Answers are leads to verify.</div>
+  </div>
 </aside>
 
 <main>
   <div class="topbar">
-    <span class="title" id="title">New examination</span>
-    <span class="hint" id="hint">PDF, Word (DOCX) or photo</span>
+    <div class="heading">
+      <span class="kind" id="title-kind" hidden></span>
+      <div class="titles">
+        <span class="title" id="title">New examination</span>
+        <span class="hint" id="hint">PDF, Word (DOCX) or photo</span>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="ghost" id="new-chat" type="button" disabled title="Start a new conversation about this file">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+        <span class="label">New chat</span>
+      </button>
+      <button class="ghost" id="theme" type="button" title="Switch between system, light and dark"></button>
+    </div>
   </div>
 
   <div class="thread" id="thread">
@@ -379,7 +659,7 @@
       </button>
       <input type="file" id="file" hidden accept=".pdf,.docx,.jpg,.jpeg,.png,.heic,.heif,.tif,.tiff,.bmp,.webp">
     </form>
-    <p class="footnote">Runs on this computer with a local model. Check every answer against its sources.</p>
+    <p class="footnote"><kbd>Enter</kbd> to ask &middot; <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line &middot; Runs on this computer with a local model. Check every answer against its sources.</p>
   </div>
 </main>
 
@@ -387,12 +667,32 @@
 
 <script>
 const COLOURS = {face: "--face", object: "--object", copy_move: "--copy_move", splice: "--splice"};
-const NAMES = {face: "Face", object: "Object", copy_move: "Copy-move region", splice: "Possible splice (experimental)"};
+const NAMES = {face: "Faces", object: "Objects", copy_move: "Copy-move regions", splice: "Possible splice (experimental)"};
 const KIND_LABEL = {pdf: "PDF", docx: "DOC", photo: "IMG"};
+const PILLS = {ok: "Clear", info: "Found", warn: "Worth a look", bad: "Flagged", none: "Unavailable"};
+const SOURCES_SHOWN = 4;
 const SUGGESTIONS = {
   pdf: ["Summarise this document", "Who is mentioned, and in what role?", "What dates and events does it give?"],
   docx: ["Summarise this document", "Who is mentioned, and in what role?", "What dates and events does it give?"],
-  photo: ["Describe this photo", "Is anyone in this photo?", "Does this photo look altered?", "When and where was it taken?"],
+  photo: ["Describe this photo", "Is anyone in this photo?", "Has this photo been altered?", "When and where was it taken?"],
+};
+
+const ICONS = {
+  spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>',
+  chevron: '<path d="M6 9l6 6 6-6"/>',
+  rewrite: '<path d="M4 12a8 8 0 0 1 13.7-5.6L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15"/><path d="M4 20v-5h5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+  check: '<path d="M5 12l5 5L20 7"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+  doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  ask: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
 };
 
 const files = {};
@@ -409,6 +709,13 @@ function el(tag, className, text) {
   return node;
 }
 
+function icon(name, size) {
+  const wrap = el("span");
+  const side = size || 16;
+  wrap.innerHTML = '<svg width="' + side + '" height="' + side + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + "</svg>";
+  return wrap.firstChild;
+}
+
 function colour(kind) {
   return getComputedStyle(document.documentElement).getPropertyValue(COLOURS[kind]).trim();
 }
@@ -418,16 +725,39 @@ function toast(message) {
   box.textContent = message;
   box.classList.add("show");
   clearTimeout(box.hideTimer);
-  box.hideTimer = setTimeout(() => box.classList.remove("show"), 4000);
+  box.hideTimer = setTimeout(() => box.classList.remove("show"), 3500);
 }
 
-function icon(path) {
-  const wrap = el("span");
-  wrap.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' + path + "</svg>";
-  return wrap.firstChild;
+/* Theme: system, light or dark, remembered in this browser only. */
+
+const THEMES = ["system", "light", "dark"];
+const THEME_TEXT = {system: "System", light: "Light", dark: "Dark"};
+const THEME_ICON = {system: "system", light: "sun", dark: "moon"};
+
+function savedTheme() {
+  try { return localStorage.getItem("forensic-theme") || "system"; } catch (error) { return "system"; }
 }
+
+function applyTheme(theme) {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  const button = $("theme");
+  button.replaceChildren(icon(THEME_ICON[theme], 15), el("span", "label", THEME_TEXT[theme]));
+  try { localStorage.setItem("forensic-theme", theme); } catch (error) { /* private window */ }
+  // Box colours are read from the theme, so redraw.
+  if (currentId) renderThread(false);
+}
+
+$("theme").addEventListener("click", () => {
+  const next = THEMES[(THEMES.indexOf(savedTheme()) + 1) % THEMES.length];
+  applyTheme(next);
+});
 
 /* Sidebar and header */
+
+function questionCount(record) {
+  return record.messages.filter((message) => message.role === "user").length;
+}
 
 function renderFiles() {
   const list = $("files");
@@ -435,12 +765,17 @@ function renderFiles() {
   const ids = Object.keys(files);
   $("empty-files").hidden = ids.length > 0;
   for (const id of ids) {
-    const info = files[id].info;
+    const record = files[id];
+    const info = record.info;
     const item = el("li");
     const button = el("button");
     button.type = "button";
     if (id === currentId) button.classList.add("active");
-    button.append(el("span", "kind " + info.kind, KIND_LABEL[info.kind] || "FILE"), el("span", "name", info.name));
+    const count = questionCount(record);
+    const text = el("span", "text");
+    text.append(el("span", "name", info.name), el("span", "sub", count ? count + (count === 1 ? " question" : " questions") : "No questions yet"));
+    button.append(el("span", "kind " + info.kind, KIND_LABEL[info.kind] || "FILE"), text);
+    button.title = info.name;
     button.addEventListener("click", () => selectFile(id));
     item.appendChild(button);
     list.appendChild(item);
@@ -452,21 +787,26 @@ function selectFile(id) {
   const info = files[id].info;
   $("title").textContent = info.name;
   $("hint").textContent = info.kind === "photo"
-    ? "Photo · checks: metadata, faces, objects, re-save, copy-move"
-    : info.kind.toUpperCase() + " · answers cite their pages";
+    ? "Photo · checks: metadata, file structure, faces, objects, copy-move, splice"
+    : (info.kind === "pdf" ? "PDF" : "Word document") + " · every answer cites its passages";
+  const badge = $("title-kind");
+  badge.hidden = false;
+  badge.className = "kind " + info.kind;
+  badge.textContent = KIND_LABEL[info.kind] || "FILE";
   $("question").disabled = false;
   $("question").placeholder = "Ask about " + info.name + "…";
   renderFiles();
-  renderThread();
+  renderThread(true);
   updateSend();
   $("question").focus();
 }
 
 /* Thread */
 
-function renderThread() {
+function renderThread(scroll) {
   const column = $("column");
   column.replaceChildren();
+  $("new-chat").disabled = !currentId || busy || !files[currentId].messages.length;
   if (!currentId) {
     column.appendChild(welcome());
     return;
@@ -478,32 +818,53 @@ function renderThread() {
   for (const message of record.messages) {
     column.appendChild(renderMessage(message));
   }
-  scrollDown();
+  if (scroll !== false) scrollDown();
 }
 
 function welcome() {
   const box = el("div", "welcome");
+  const eyebrow = el("div", "eyebrow");
+  eyebrow.append(icon("lock", 13), document.createTextNode("Offline · nothing leaves this computer"));
+  box.appendChild(eyebrow);
   box.appendChild(el("h1", "", "Examine evidence, offline."));
-  box.appendChild(el("p", "", "Open a PDF, Word file or photo, then ask about it. Everything runs on this computer, and every answer shows what it rests on."));
+  box.appendChild(el("p", "", "Open a PDF, Word file or photo, then ask about it in plain words. Every answer shows the passages or checks it rests on."));
   const drop = el("div", "drop");
-  drop.appendChild(el("strong", "", "Drop a file here, or click to choose one"));
-  drop.appendChild(el("span", "", "PDF · DOCX · JPEG · PNG · HEIC · TIFF"));
+  const upload = el("div", "upload");
+  upload.appendChild(icon("upload", 22));
+  drop.append(upload, el("strong", "", "Drop a file here, or click to choose one"), el("span", "", "PDF · DOCX · JPEG · PNG · HEIC · TIFF"));
   drop.addEventListener("click", () => $("file").click());
   box.appendChild(drop);
+  const features = el("div", "features");
+  for (const [name, title, text] of [
+    ["doc", "Documents", "Summaries, people, roles, dates and facts, each sentence tied to its page."],
+    ["photo", "Photos", "Faces, objects, metadata and edit checks, drawn on the photo."],
+    ["shield", "Leads, not verdicts", "Answers come with their evidence, for a person to verify."],
+  ]) {
+    const tile = el("div", "feature");
+    const glyph = el("div", "icon");
+    glyph.appendChild(icon(name, 17));
+    tile.append(glyph, el("strong", "", title), el("span", "", text));
+    features.appendChild(tile);
+  }
+  box.appendChild(features);
   return box;
 }
 
 function starter(info) {
   const box = el("div", "welcome");
   box.style.paddingTop = "6vh";
+  const eyebrow = el("div", "eyebrow");
+  eyebrow.append(icon(info.kind === "photo" ? "photo" : "doc", 13), document.createTextNode(info.name));
+  box.appendChild(eyebrow);
   box.appendChild(el("h1", "", info.kind === "photo" ? "What would you like to know about this photo?" : "What would you like to know about this document?"));
   box.appendChild(el("p", "", info.kind === "photo"
-    ? "The photo checks run with the first question; follow-up questions reuse them."
-    : "The document is read and indexed with the first question; follow-up questions start straight away."));
+    ? "The photo checks run with the first question, which takes about a minute; follow-up questions reuse them."
+    : "The document is read and indexed with the first question; follow-up questions start straight away and can refer back to earlier answers."));
   const chips = el("div", "suggestions");
   for (const text of SUGGESTIONS[info.kind] || []) {
-    const chip = el("button", "chip", text);
+    const chip = el("button", "chip");
     chip.type = "button";
+    chip.append(icon("ask", 14), document.createTextNode(text));
     chip.addEventListener("click", () => { $("question").value = text; send(); });
     chips.appendChild(chip);
   }
@@ -522,17 +883,11 @@ function renderMessage(message) {
   }
   const row = el("div", fresh ? "message new" : "message");
   const avatar = el("div", "avatar");
-  avatar.appendChild(icon('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>'));
+  avatar.appendChild(icon("spark"));
   row.appendChild(avatar);
   const reply = el("div", "reply");
   if (message.role === "thinking") {
-    const line = el("div", "thinking");
-    const dots = el("span", "dots");
-    dots.append(el("i"), el("i"), el("i"));
-    const status = el("span", "", message.text);
-    message.statusNode = status;
-    line.append(dots, status);
-    reply.appendChild(line);
+    reply.appendChild(working(message));
   } else if (message.role === "error") {
     reply.appendChild(el("p", "answer error-text", message.text));
   } else {
@@ -542,121 +897,190 @@ function renderMessage(message) {
   return row;
 }
 
-function answerText(container, text, sourcesCard) {
+function working(message) {
+  const box = el("div", "working");
+  const top = el("div", "top");
+  const dots = el("span", "dots");
+  dots.append(el("i"), el("i"), el("i"));
+  const elapsed = el("span", "elapsed", "");
+  message.statusNode = elapsed;
+  top.append(dots, el("span", "", message.title), elapsed);
+  const bar = el("div", "bar");
+  bar.appendChild(el("i"));
+  box.append(top, el("div", "steps", message.steps), bar, el("div", "usual", message.usual));
+  return box;
+}
+
+function answerText(container, text, sources, sourcesBox) {
   const paragraph = el("p", "answer");
-  const parts = text.split(/(\[Source \d+\])/g);
-  for (const part of parts) {
+  const byNumber = {};
+  for (const source of sources) byNumber[source.source] = source;
+  for (const part of text.split(/(\[Source \d+\])/g)) {
     const match = part.match(/^\[Source (\d+)\]$/);
-    if (match) {
-      const pill = el("span", "cite", match[1]);
-      pill.title = "Source " + match[1];
-      pill.addEventListener("click", () => {
-        if (!sourcesCard) return;
-        sourcesCard.open = true;
-        const target = sourcesCard.querySelector('[data-source="' + match[1] + '"]');
-        if (target) {
-          target.scrollIntoView({behavior: "smooth", block: "center"});
-          target.classList.remove("flash");
-          void target.offsetWidth;
-          target.classList.add("flash");
-        }
-      });
-      paragraph.appendChild(pill);
-    } else {
+    if (!match) {
       paragraph.appendChild(document.createTextNode(part));
+      continue;
     }
+    const number = match[1];
+    const pill = el("button", "cite", number);
+    pill.type = "button";
+    pill.setAttribute("aria-label", "Source " + number);
+    const source = byNumber[number];
+    if (source) {
+      const pop = el("span", "pop");
+      pop.append(el("b", "", "Source " + number + " · " + source.location), document.createTextNode(clip(source.excerpt, 320)));
+      pill.appendChild(pop);
+    }
+    pill.addEventListener("click", () => showSource(sourcesBox, number));
+    paragraph.appendChild(pill);
   }
   container.appendChild(paragraph);
 }
 
-function card(title, count, open) {
-  const details = el("details", "card");
-  details.open = open;
-  const summary = el("summary");
-  summary.appendChild(el("span", "", title));
-  if (count !== undefined) summary.appendChild(el("span", "count", count));
-  const chev = el("span", "chev");
-  chev.appendChild(icon('<path d="M6 9l6 6 6-6"/>'));
-  summary.appendChild(chev);
-  details.appendChild(summary);
-  const body = el("div", "body");
-  details.appendChild(body);
-  return [details, body];
+function clip(text, length) {
+  text = (text || "").trim();
+  return text.length > length ? text.slice(0, length).replace(/\s+\S*$/, "") + " …" : text;
+}
+
+function showSource(sourcesBox, number) {
+  if (!sourcesBox) return;
+  const target = sourcesBox.querySelector('[data-source="' + number + '"]');
+  if (!target) return;
+  sourcesBox.classList.add("all");
+  const more = sourcesBox.parentNode.querySelector(".more");
+  if (more) more.remove();
+  target.classList.add("expanded");
+  target.scrollIntoView({behavior: "smooth", block: "center"});
+  target.classList.remove("flash");
+  void target.offsetWidth;
+  target.classList.add("flash");
+}
+
+function notesBlock(notes) {
+  const box = el("div", "notes");
+  for (const note of notes) {
+    if (note.startsWith("Understood as:")) {
+      const line = el("div", "understood");
+      line.title = "How the question was read, with spelling fixed and earlier answers taken into account";
+      line.append(icon("rewrite", 14), el("b", "", "Understood as"), document.createTextNode(note.slice("Understood as:".length).trim()));
+      box.appendChild(line);
+    } else {
+      const line = el("div", "note-line");
+      line.append(icon("info", 13), document.createTextNode(note));
+      box.appendChild(line);
+    }
+  }
+  return box;
 }
 
 function tone(line) {
   const text = line.toLowerCase();
-  if (text.includes("not available")) return "";
-  if (text.startsWith("copy-move") && text.includes("suspected")) return "bad";
-  if (text.startsWith("copy-move") && text.includes("weak")) return "warn";
-  if (text.startsWith("splice") && text.includes("suspected")) return "warn";
-  if (text.includes("editing program is named")) return "bad";
-  if (text.startsWith("faces:") && !text.includes("none found")) return "warn";
+  if (text.includes("not available")) return "none";
+  if (text.startsWith("copy-move")) return text.includes("suspected") ? "bad" : text.includes("weak") ? "warn" : "ok";
+  if (text.startsWith("splice")) return text.includes("suspected") ? "warn" : "ok";
+  if (text.startsWith("file structure")) return text.includes("editing program is named") ? "bad" : "ok";
+  if (text.startsWith("metadata")) return /flags: none\s*$/.test(text) ? "ok" : "warn";
+  if (text.startsWith("faces")) return text.includes("none found") ? "ok" : "info";
+  if (text.startsWith("objects")) return /:\s*none\s*$/.test(text) ? "ok" : "info";
   return "ok";
+}
+
+function checksBlock(findingsText) {
+  const grid = el("div", "checks");
+  for (const line of (findingsText || "").split(/\r?\n/).filter(Boolean)) {
+    const split = line.indexOf(":");
+    const name = split > 0 ? line.slice(0, split) : line;
+    const detail = split > 0 ? line.slice(split + 1).trim() : "";
+    const level = tone(line);
+    const tile = el("div", "check " + level);
+    const head = el("div", "head");
+    head.append(el("span", "name", name.replace(/\s*\(.*\)$/, "")), el("span", "pill " + level, PILLS[level]));
+    tile.append(head, el("div", "detail", detail));
+    grid.appendChild(tile);
+  }
+  return grid;
+}
+
+function sectionTitle(text, count) {
+  const title = el("div", "section-title", text);
+  if (count) title.appendChild(el("span", "count", "· " + count));
+  return title;
 }
 
 function fillReply(container, reply) {
   if (reply.kind === "chat") {
-    container.appendChild(el("p", "answer", reply.answer));
+    container.appendChild(el("p", "answer chat-text", reply.answer));
     return;
   }
-  let sourcesCard = null;
-  if (reply.kind !== "photo") {
-    const [details, body] = card("Sources", (reply.sources || []).length + " passages", false);
-    for (const source of reply.sources || []) {
-      const item = el("div", "source");
+  const sources = reply.sources || [];
+  let sourcesBox = null;
+  if (reply.kind !== "photo" && sources.length) {
+    sourcesBox = el("div", "sources");
+    sources.forEach((source, index) => {
+      const item = el("button", "source" + (index >= SOURCES_SHOWN ? " extra" : ""));
+      item.type = "button";
       item.dataset.source = source.source;
       const where = el("div", "where");
       where.append(el("span", "cite", source.source), el("span", "", source.location));
       item.append(where, el("div", "excerpt", source.excerpt));
-      body.appendChild(item);
-    }
-    sourcesCard = details;
+      item.addEventListener("click", () => item.classList.toggle("expanded"));
+      sourcesBox.appendChild(item);
+    });
   }
-  answerText(container, reply.answer, sourcesCard);
 
-  for (const note of reply.notes || []) {
-    container.appendChild(el("p", "note-line", note));
-  }
+  answerText(container, reply.answer, sources, sourcesBox);
+
+  if ((reply.notes || []).length) container.appendChild(notesBlock(reply.notes));
 
   if (reply.kind === "photo") {
-    const lines = (reply.findings_text || "").split(/\r?\n/).filter(Boolean);
-    const [details, body] = card("What the checks found", lines.length + " checks", true);
-    for (const line of lines) {
-      const row = el("div", "check");
-      const split = line.indexOf(":");
-      const label = split > 0 ? line.slice(0, split) : line;
-      const rest = split > 0 ? line.slice(split + 1) : "";
-      row.append(el("span", "tone " + tone(line)));
-      const text = el("span");
-      text.append(el("b", "", label + ":"), document.createTextNode(rest));
-      row.appendChild(text);
-      body.appendChild(row);
-    }
-    container.appendChild(details);
+    container.appendChild(sectionTitle("What the checks found", (reply.findings_text || "").split(/\r?\n/).filter(Boolean).length + " checks"));
+    container.appendChild(checksBlock(reply.findings_text));
     container.appendChild(photoCard(reply.boxes || []));
-  } else {
-    container.appendChild(sourcesCard);
+  } else if (sourcesBox) {
+    container.appendChild(sectionTitle("Sources", sources.length + (sources.length === 1 ? " passage" : " passages")));
+    container.appendChild(sourcesBox);
+    if (sources.length > SOURCES_SHOWN) {
+      const more = el("button", "ghost more", "Show all " + sources.length + " sources");
+      more.type = "button";
+      more.addEventListener("click", () => { sourcesBox.classList.add("all"); more.remove(); });
+      container.appendChild(more);
+    }
   }
 
   const meta = el("div", "meta");
   for (const [step, value] of Object.entries(reply.seconds || {})) {
-    meta.appendChild(el("span", "", step + " " + value + " s"));
+    meta.appendChild(el("span", "time", step + " " + value + " s"));
   }
-  meta.appendChild(el("span", "", "A lead to verify, not a finding"));
+  const lead = el("span", "lead");
+  lead.append(icon("shield", 12), document.createTextNode("A lead to verify, not a finding"));
+  meta.appendChild(lead);
+  const copy = el("button", "copy");
+  copy.type = "button";
+  copy.append(icon("copy", 13), document.createTextNode("Copy answer"));
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(reply.answer);
+      copy.replaceChildren(icon("check", 13), document.createTextNode("Copied"));
+      setTimeout(() => copy.replaceChildren(icon("copy", 13), document.createTextNode("Copy answer")), 1600);
+    } catch (error) {
+      toast("Copying is not allowed in this browser window.");
+    }
+  });
+  meta.appendChild(copy);
   container.appendChild(meta);
 }
 
 function photoCard(boxes) {
-  const wrap = el("div", "card photo-card");
+  const wrap = el("div", "photo-card");
   const frame = el("div", "photo");
+  frame.title = "Click to enlarge";
   const image = el("img");
   image.src = files[currentId].info.image_url;
   image.alt = files[currentId].info.name;
   frame.appendChild(image);
   for (const item of boxes) {
     const [left, top, right, bottom] = item.box;
-    const box = el("div", "box");
+    const box = el("div", "box kind-" + item.kind);
     box.style.left = (left * 100) + "%";
     box.style.top = (top * 100) + "%";
     box.style.width = ((right - left) * 100) + "%";
@@ -667,24 +1091,47 @@ function photoCard(boxes) {
     box.appendChild(label);
     frame.appendChild(box);
   }
+  const hint = el("span", "zoom-hint", "Click the photo to enlarge");
+  frame.addEventListener("click", () => {
+    const zoomed = wrap.classList.toggle("zoomed");
+    hint.textContent = zoomed ? "Click the photo or press Esc to close" : "Click the photo to enlarge";
+  });
   wrap.appendChild(frame);
-  const kinds = [...new Set(boxes.map((item) => item.kind))];
-  const legend = el("div", "legend");
-  if (!kinds.length) legend.appendChild(el("span", "", "Nothing to mark on the photo"));
-  for (const kind of kinds) {
-    const key = el("span");
+
+  const layers = el("div", "layers");
+  const counts = {};
+  for (const item of boxes) counts[item.kind] = (counts[item.kind] || 0) + 1;
+  if (!boxes.length) layers.appendChild(el("span", "zoom-hint", "Nothing to mark on the photo"));
+  for (const kind of Object.keys(counts)) {
+    const button = el("button", "layer");
+    button.type = "button";
+    button.setAttribute("aria-pressed", "true");
+    button.title = "Show or hide " + NAMES[kind].toLowerCase();
     const swatch = el("i");
     swatch.style.background = colour(kind);
-    key.append(swatch, NAMES[kind]);
-    legend.appendChild(key);
+    button.append(swatch, document.createTextNode(NAMES[kind]), el("span", "n", String(counts[kind])));
+    button.addEventListener("click", () => {
+      const hidden = wrap.classList.toggle("hide-" + kind);
+      button.setAttribute("aria-pressed", hidden ? "false" : "true");
+    });
+    layers.appendChild(button);
   }
-  wrap.appendChild(legend);
+  layers.appendChild(hint);
+  wrap.appendChild(layers);
   return wrap;
 }
 
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    for (const card of document.querySelectorAll(".photo-card.zoomed")) card.querySelector(".photo").click();
+  }
+});
+
 function scrollDown() {
+  // A timer rather than an animation frame: frames pause while the
+  // window is in the background, timers only slow down.
   const thread = $("thread");
-  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  setTimeout(() => { thread.scrollTop = thread.scrollHeight; }, 0);
 }
 
 /* Opening files */
@@ -719,6 +1166,29 @@ window.addEventListener("drop", (event) => {
   if (event.dataTransfer.files.length) openFile(event.dataTransfer.files[0]);
 });
 
+/* New conversation about the open file */
+
+$("new-chat").addEventListener("click", async () => {
+  if (busy || !currentId) return;
+  const id = currentId;
+  let reply;
+  try {
+    reply = await (await fetch("/reset", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({file_id: id}),
+    })).json();
+  } catch (error) {
+    toast("The page lost contact with its server.");
+    return;
+  }
+  if (reply.error) { toast(reply.error); return; }
+  files[id].messages = [];
+  renderFiles();
+  if (currentId === id) renderThread(true);
+  toast("New conversation started; earlier questions are forgotten.");
+});
+
 /* Asking */
 
 function updateSend() {
@@ -741,18 +1211,26 @@ async function send() {
   autosize();
   updateSend();
 
+  const first = record.messages.filter((message) => message.role === "assistant").length === 0;
+  const photo = record.info.kind === "photo";
   record.messages.push({role: "user", text: question});
-  const thinking = {role: "thinking", text: ""};
+  const thinking = {
+    role: "thinking",
+    title: photo ? "Looking at the photo" : "Working on the answer",
+    steps: photo
+      ? (first ? "Running the photo checks, then asking the local model" : "Asking the local model, with the checks already run")
+      : (first ? "Reading the file, then the question, searching the file and writing a cited answer" : "Reading the question, searching the file and writing a cited answer"),
+    usual: photo
+      ? (first ? "Usually 1 to 2 minutes for the first question on a photo." : "Usually under a minute.")
+      : (first ? "The first question on a file takes longest; later ones usually 20 to 60 seconds." : "Usually 20 to 60 seconds on this laptop."),
+  };
   record.messages.push(thinking);
-  renderThread();
+  renderFiles();
+  renderThread(true);
 
   const started = Date.now();
-  const first = record.messages.filter((message) => message.role === "assistant").length === 0;
-  const step = record.info.kind === "photo"
-    ? (first ? "Running the photo checks and asking the local model" : "Asking the local model")
-    : (first ? "Reading and indexing the document, then asking the local model" : "Searching the document and asking the local model");
   const tick = () => {
-    if (thinking.statusNode) thinking.statusNode.textContent = step + "… " + Math.round((Date.now() - started) / 1000) + " s";
+    if (thinking.statusNode) thinking.statusNode.textContent = Math.round((Date.now() - started) / 1000) + " s";
   };
   tick();
   timer = setInterval(tick, 1000);
@@ -772,7 +1250,7 @@ async function send() {
   record.messages.splice(record.messages.indexOf(thinking), 1);
   record.messages.push(reply.error ? {role: "error", text: reply.error} : {role: "assistant", reply: reply});
   busy = false;
-  if (currentId === id) renderThread();
+  if (currentId === id) renderThread(true);
   updateSend();
 }
 
@@ -782,8 +1260,9 @@ $("question").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); }
 });
 
+applyTheme(savedTheme());
 renderFiles();
-renderThread();
+renderThread(true);
 </script>
 </body>
 </html>
