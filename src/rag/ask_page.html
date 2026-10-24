@@ -433,6 +433,23 @@
 
   .more { margin-top: 8px; }
 
+  .also-read { margin-top: 10px; }
+
+  .also-read summary {
+    list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12.5px; color: var(--muted); border-radius: 8px; padding: 3px 9px 3px 5px;
+  }
+
+  .also-read summary::-webkit-details-marker { display: none; }
+
+  .also-read summary:hover { color: var(--ink); background: var(--surface-2); }
+
+  .also-read summary svg { transform: rotate(-90deg); transition: transform .15s; }
+
+  .also-read[open] summary svg { transform: none; }
+
+  .also-read .sources { margin-top: 8px; opacity: .8; }
+
   /* Photo checks */
 
   .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
@@ -1043,6 +1060,21 @@ function checksBlock(findingsText) {
   return grid;
 }
 
+function sourceGrid(list, limited) {
+  const grid = el("div", "sources");
+  list.forEach((source, index) => {
+    const item = el("button", "source" + (limited && index >= SOURCES_SHOWN ? " extra" : ""));
+    item.type = "button";
+    item.dataset.source = source.source;
+    const where = el("div", "where");
+    where.append(el("span", "cite", source.source), el("span", "", source.location));
+    item.append(where, el("div", "excerpt", source.excerpt));
+    item.addEventListener("click", () => item.classList.toggle("expanded"));
+    grid.appendChild(item);
+  });
+  return grid;
+}
+
 function sectionTitle(text, count) {
   const title = el("div", "section-title", text);
   if (count) title.appendChild(el("span", "count", "· " + count));
@@ -1055,19 +1087,12 @@ function fillReply(container, reply) {
     return;
   }
   const sources = reply.sources || [];
+  // Answers from before the "cited" flag count every passage as cited.
+  const cited = sources.filter((source) => source.cited !== false);
+  const others = sources.filter((source) => source.cited === false);
   let sourcesBox = null;
-  if (reply.kind !== "photo" && sources.length) {
-    sourcesBox = el("div", "sources");
-    sources.forEach((source, index) => {
-      const item = el("button", "source" + (index >= SOURCES_SHOWN ? " extra" : ""));
-      item.type = "button";
-      item.dataset.source = source.source;
-      const where = el("div", "where");
-      where.append(el("span", "cite", source.source), el("span", "", source.location));
-      item.append(where, el("div", "excerpt", source.excerpt));
-      item.addEventListener("click", () => item.classList.toggle("expanded"));
-      sourcesBox.appendChild(item);
-    });
+  if (reply.kind !== "photo" && cited.length) {
+    sourcesBox = sourceGrid(cited, true);
   }
 
   answerText(container, reply.answer, sources, sourcesBox);
@@ -1078,14 +1103,25 @@ function fillReply(container, reply) {
     container.appendChild(sectionTitle("What the checks found", (reply.findings_text || "").split(/\r?\n/).filter(Boolean).length + " checks"));
     container.appendChild(checksBlock(reply.findings_text));
     container.appendChild(photoCard(reply.boxes || []));
-  } else if (sourcesBox) {
-    container.appendChild(sectionTitle("Sources", sources.length + (sources.length === 1 ? " passage" : " passages")));
-    container.appendChild(sourcesBox);
-    if (sources.length > SOURCES_SHOWN) {
-      const more = el("button", "ghost more", "Show all " + sources.length + " sources");
-      more.type = "button";
-      more.addEventListener("click", () => { sourcesBox.classList.add("all"); more.remove(); });
-      container.appendChild(more);
+  } else {
+    if (sourcesBox) {
+      container.appendChild(sectionTitle("Sources", cited.length + (cited.length === 1 ? " passage cited" : " passages cited")));
+      container.appendChild(sourcesBox);
+      if (cited.length > SOURCES_SHOWN) {
+        const more = el("button", "ghost more", "Show all " + cited.length + " sources");
+        more.type = "button";
+        more.addEventListener("click", () => { sourcesBox.classList.add("all"); more.remove(); });
+        container.appendChild(more);
+      }
+    }
+    // Passages the model read but did not cite are not evidence for the
+    // answer, so they stay folded away.
+    if (others.length) {
+      const details = el("details", "also-read");
+      const summary = el("summary");
+      summary.append(icon("chevron", 13), document.createTextNode("Also read, not cited · " + others.length + (others.length === 1 ? " passage" : " passages")));
+      details.append(summary, sourceGrid(others, false));
+      container.appendChild(details);
     }
   }
 

@@ -466,3 +466,11 @@ Changes to the question page are judged on a fixed set of 30 everyday questions 
 The words a right answer must contain were written down before the first run.
 
 The set was written for the demo and is used to improve it, so it is a development set: a high score shows that everyday questions work, not that any question will. The test of unseen questions is the demo itself, and later a second set that is not used for changes.
+
+---
+
+## Decision 39 - Counts Are Computed, Not Generated; Sources Show Only What Is Cited
+
+How often a word or name appears in a file is counted by the code over the whole file, with every place listed and quoted, and never left to the model, which sees only a few passages.
+
+Answers list as sources only the passages they cite; the other passages the model read are kept, folded away, as "Also read, not cited", so they cannot be mistaken for evidence.

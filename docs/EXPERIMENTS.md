@@ -948,3 +948,31 @@ The failure, katz-12 ("Did the Court find a Fourth Amendment violation?"), answe
 ### Conclusion
 
 On a document it had never seen, the page answered 11 of 12 everyday questions, and the one failure led to a general fix. Answers vary from run to run, because the reading step's search words vary; a wrong answer is visible through its citations, which is why every answer carries them.
+
+---
+
+## Experiment 28 - Exact Counting Checked Against an Independent Count
+
+### Method
+
+9 counting questions on the two demonstration documents were answered by the new counting code, which uses the project's readers (pages for the PDF, paragraphs and table rows for the DOCX). Each total was compared with an independent count: the same whole-word, any-capitals match run on text taken directly from the file (PyMuPDF for the PDF, python-docx for the DOCX).
+
+### Results
+
+| File | Term | Counted | Independent count |
+|---|---|---|---|
+| Katz opinion (28 pages) | Katz | 15 (14 places) | 15 |
+| Katz opinion | warrant | 13 | 13 |
+| Katz opinion | FBI | 2 | 2 |
+| Katz opinion | Olmstead | 22 | 22 |
+| Katz opinion | telephone booth | 17 | 17 |
+| Katz opinion | Napoleon | 0 (not in the file) | 0 |
+| Fictional DOCX (35 paragraphs and rows) | Reyes | 6 | 6 |
+| Fictional DOCX | van | 11 | 11 |
+| Fictional DOCX | laptop | 5 | 5 |
+
+All 9 agree. In the demonstration the model had answered "twice" for a name; for "Katz" the true count is 15.
+
+### Notes
+
+Counts include running page headers in PDFs ("KATZ v. UNITED STATES" heads many pages), and the answer says so. Plurals and other forms of a word are not counted.

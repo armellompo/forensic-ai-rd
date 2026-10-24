@@ -795,3 +795,30 @@ A fictional DOCX test (Experiment 27) then showed one more weakness: the reading
 ### Lesson
 
 A rehearsal by a person finds what a keyword check passes: three answers had already passed the 30-question check with these flaws.
+
+---
+
+## Issue 37 - "How Many Times Is X Mentioned?" Was Guessed, With Unrelated Sources
+
+### Problem
+
+In the demonstration on 2026-10-22, "how many times is X mentioned" questions were answered "twice", and every answer listed 6 sources, of which 2 contained the word and 4 had nothing to do with it.
+
+### Root Cause
+
+- For a specific question the page always gives the model the 5 best search matches plus the document card, which makes 6 sources. The search has no minimum relevance, so it returns 5 passages even when only 2 are relevant.
+- The page listed every passage the model read, not only the ones it cited.
+- The model sees only those passages, so it can only count what is in them. "Katz" appears 15 times in the Katz opinion; the model said twice.
+
+### Resolution
+
+- Counting questions ("how many times is X mentioned", "how often does the word X appear", "how many mentions of X") are answered by the code, not the model: X is counted as a whole word, ignoring capitals, in every page of a PDF or every paragraph and table row of a DOCX, and the answer lists each place with a quote, each cited. "He" or "she" in such a question is first resolved by the reading step; the model never counts.
+- Every source now says whether the answer cites it. The page shows the cited passages as source cards and folds the rest under "Also read, not cited"; the command line lists them apart too.
+
+### Result
+
+Experiment 28: 9 of 9 counts on the two demonstration documents equal an independent count made directly from the files.
+
+### Lesson
+
+A language model shown a few passages cannot count across a document; anything exact (counts, lists of every place) should be computed, with the model only for language.

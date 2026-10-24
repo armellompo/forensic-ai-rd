@@ -183,6 +183,44 @@ class TestAskDocument(
             second["reused_index"]
         )
 
+    def test_sources_say_which_passages_the_answer_cites(
+        self,
+    ):
+        path = self.root / "statement.docx"
+        document = Document()
+        document.add_paragraph(SENTENCE)
+        document.save(path)
+
+        def answerer(
+            question,
+            corpus_directory,
+            index_directory,
+            server_url,
+            history=None,
+            file_name=None,
+        ):
+            return (
+                "It was signed in Geneva [Source 2].",
+                [
+                    {"evidence": "Copies were sent to the registry.", "paragraph_number": 4},
+                    {"evidence": SENTENCE, "paragraph_number": 1},
+                ],
+                [],
+            )
+
+        result = ask_document(
+            path,
+            "Where was it signed?",
+            work_directory=self.work,
+            index_builder=FakeIndex(),
+            answerer=answerer,
+        )
+
+        self.assertEqual(
+            [(source["source"], source["cited"]) for source in result["sources"]],
+            [(1, False), (2, True)],
+        )
+
     def test_conversation_and_file_name_reach_the_answerer(
         self,
     ):

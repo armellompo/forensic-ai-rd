@@ -10,6 +10,7 @@ from src.rag.file_answers import (
     attribute_citations,
     build_document_card,
     card_passage,
+    count_term,
     interpret_question,
     load_or_build_card,
     question_mode,
@@ -374,6 +375,7 @@ class TestInterpretation(
                 "intent": "role",
                 "question": "Who was convicted in this case?",
                 "search": "petitioner convicted charged",
+                "term": "",
                 "interpreted": True,
             },
         )
@@ -396,6 +398,7 @@ class TestInterpretation(
                 "intent": "role",
                 "question": "Is there a perpetror?",
                 "search": "Is there a perpetror?",
+                "term": "",
                 "interpreted": False,
             },
         )
@@ -567,6 +570,113 @@ class TestAnswerFileQuestion(
 
         self.assertEqual(answer, "Passage 3 says it [Source 1].")
         self.assertEqual(self.queries[0], "When was it signed?")
+
+
+def refusing_caller(
+    messages,
+    server_url,
+    maximum_tokens,
+    response_format=None,
+):
+    raise AssertionError("The model must not be asked to count.")
+
+
+class TestCounting(
+    unittest.TestCase
+):
+
+    PAGES = [
+        "Katz called from the booth. KATZ v. UNITED STATES. Katz's calls were recorded.",
+        "Nothing about him here.",
+        "The petitioner Katz was convicted.",
+        "Katzenbach is a different word.",
+    ]
+
+    def ask(
+        self,
+        question,
+        caller=refusing_caller,
+        history=None,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            corpus = Path(directory) / "corpus"
+            corpus.mkdir()
+            (corpus / "case.json").write_text(
+                json.dumps(
+                    {
+                        "file_name": "case.pdf",
+                        "pages": [
+                            {"page_number": number, "normalized_text": text}
+                            for number, text in enumerate(self.PAGES, start=1)
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            return answer_file_question(
+                question,
+                corpus,
+                index_directory(directory),
+                URL,
+                caller=caller,
+                searcher=fake_search([]),
+                embedder=FakeEmbedder({}),
+                entity_finder=no_entities,
+                history=history,
+                file_name="case.pdf",
+            )
+
+    def test_terms_are_read_from_everyday_wordings(
+        self,
+    ):
+        self.assertEqual(count_term("How many times is Katz mentioned?"), "Katz")
+        self.assertEqual(count_term("How often does the word 'warrant' appear?"), "warrant")
+        self.assertEqual(count_term("How many mentions of the Fourth Amendment are there?"), "Fourth Amendment")
+        self.assertEqual(count_term("how many times was the FBI mentioned in the document"), "FBI")
+        self.assertEqual(count_term("How many times does Reyes appear"), "Reyes")
+        self.assertIsNone(count_term("How many people are in it?"))
+        self.assertIsNone(count_term("Who is the petitioner?"))
+
+    def test_mentions_are_counted_in_the_whole_file_without_the_model(
+        self,
+    ):
+        answer, passages, notes = self.ask("How many times is Katz mentioned?")
+
+        # Whole words, any capitals, possessives included; "Katzenbach" is not Katz.
+        self.assertIn("appears 4 times in case.pdf", answer)
+        self.assertIn("page 1 (3 times) [Source 1]", answer)
+        self.assertIn("page 3 [Source 2]", answer)
+        self.assertEqual([item["location_label"] for item in passages], ["Page 1", "Page 3"])
+        self.assertIn("Katz", passages[1]["evidence"])
+        self.assertTrue(any("Counted exactly" in note for note in notes))
+
+    def test_a_term_that_is_absent_is_reported_as_absent(
+        self,
+    ):
+        answer, passages, _ = self.ask("How many times is Olmstead mentioned?")
+
+        self.assertIn("does not appear in case.pdf", answer)
+        self.assertEqual(passages, [])
+
+    def test_he_or_she_is_resolved_by_the_reading_step(
+        self,
+    ):
+        sent = []
+
+        answer, _, _ = self.ask(
+            "How many times was he mentioned?",
+            caller=scripted_caller(
+                '{"intent": "count", "question": "How many times was Katz mentioned?", '
+                '"search": "Katz", "term": "Katz"}',
+                "The model must not answer a count.",
+                sent,
+            ),
+            history=[{"question": "Who is the petitioner?", "answer": "Katz [Source 1]."}],
+        )
+
+        self.assertIn("appears 4 times", answer)
+        self.assertEqual([response_format for _, response_format in sent], [{"type": "json_object"}])
 
 
 class TestCitations(

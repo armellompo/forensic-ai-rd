@@ -246,6 +246,10 @@ def ask_document(
         file_name=path.name,
     )
 
+    # The model reads more passages than it uses; only the cited ones are
+    # evidence for the answer, and the page shows them apart.
+    cited = {int(number) for number in re.findall(r"\[Source (\d+)\]", answer)}
+
     return {
         "file_name": path.name,
         "kind": kind,
@@ -259,6 +263,7 @@ def ask_document(
                 "excerpt": str(result.get("evidence", "")).strip()[
                     :EXCERPT_CHARACTERS
                 ],
+                "cited": number in cited,
             }
             for number, result in enumerate(results, start=1)
         ],
@@ -890,11 +895,20 @@ def print_result(
             print(f"  {line}")
 
     else:
-        print("Sources:")
+        cited = [source for source in result["sources"] if source.get("cited", True)]
+        others = [source for source in result["sources"] if not source.get("cited", True)]
 
-        for source in result["sources"]:
+        print("Sources cited:" if cited else "No passage cited.")
+
+        for source in cited:
             print(f"  [Source {source['source']}] {source['location']}")
             print(f"    {source['excerpt'][:300]}")
+
+        if others:
+            print(
+                "Also read, not cited: "
+                + ", ".join(f"[{source['source']}] {source['location']}" for source in others)
+            )
 
     seconds = result["seconds"]
 

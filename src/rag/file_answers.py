@@ -25,6 +25,9 @@ almost everything, so single-file questions use their own steps:
 - If the model gives no citations anyway, each sentence is matched to
   its closest passage with the search model; citations are added only
   for close matches, and the answer says they were matched.
+- "How many times is X mentioned?" is not left to the model, which sees
+  only a few passages: the code counts X in every page or paragraph of
+  the file and lists where it appears, each place with a quote.
 
 The corpus RAG and its evaluation are unchanged.
 """
@@ -68,7 +71,56 @@ READING_TOKENS = 150
 HISTORY_TURNS = 2
 HISTORY_ANSWER_CHARACTERS = 300
 
-INTENTS = ("overview", "people", "role", "specific", "small_talk")
+INTENTS = ("overview", "people", "role", "specific", "count", "small_talk")
+
+# Counting questions: "How many times is Katz mentioned?", "How often does
+# the word 'warrant' appear?", "How many mentions of the FBI are there?"
+COUNT_PATTERN = re.compile(
+    r"\bhow (many times|often)\b"
+    r"|\bhow many (mentions|references|occurrences)\b"
+    r"|\b(count|number of) (the )?(mentions|references|occurrences|times)\b",
+    re.IGNORECASE,
+)
+
+COUNT_LEAD = r"(?:the (?:word|name|term|phrase) )?"
+
+# Where the counted term sits in those wordings; a quoted term comes first.
+COUNT_TERMS = [
+    re.compile(r"[\"“'‘]([^\"”'’]{1,60})[\"”'’]"),
+    re.compile(
+        rf"\bhow (?:many times|often) (?:is|was|are|were|does|did|do|has|have) {COUNT_LEAD}(.+?) "
+        r"(?:been )?(?:mentioned|named|cited|used|written|said|referred to|referenced|"
+        r"appear|appears|appeared|occur|occurs|show up|shows up|come up|comes up)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"\bhow many times {COUNT_LEAD}(.+?) "
+        r"(?:appears|occurs|shows up|comes up|is mentioned|was mentioned|is named|was named)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"\bhow many (?:mentions|references|occurrences) (?:of|to) {COUNT_LEAD}(.+?)"
+        r"(?: are there| in (?:this|the) (?:document|file|report|text))?\s*[?.!]*\s*$",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"\b(?:count|number of) (?:the )?(?:mentions|references|occurrences|times) (?:of|to) {COUNT_LEAD}(.+?)"
+        r"(?: in (?:this|the) (?:document|file|report|text))?\s*[?.!]*\s*$",
+        re.IGNORECASE,
+    ),
+]
+
+# Words that stand for someone named earlier: the reading step resolves them.
+PRONOUNS = {"he", "she", "it", "they", "him", "her", "them", "this", "that", "this person", "that person"}
+
+MAXIMUM_COUNT_WORDS = 6
+COUNT_PLACES_LISTED = 12
+QUOTE_CHARACTERS = 150
+
+COUNT_NOTE = (
+    "Counted exactly in the file's text, not by the model: whole words, any "
+    "capitals; other forms such as plurals are not included."
+)
 
 # Questions about everyone named in the document.
 NAMES_PATTERN = re.compile(
@@ -170,18 +222,22 @@ ENTITY_KINDS = {
 
 READING_PROMPT = (
     "You prepare an investigator's question about one document for a search "
-    "of that document. Reply with JSON only, with three keys. "
+    "of that document. Reply with JSON only, with four keys. "
     "\"intent\": one of \"overview\" (what the document is or says overall, a "
     "summary), \"people\" (who is named or involved), \"role\" (who did "
     "something or is in a role: perpetrator, suspect, accused, victim, "
     "witness, who was charged or convicted), \"specific\" (any other "
-    "question about the content) or \"small_talk\" (thanks or greetings, "
+    "question about the content), \"count\" (how many times or how often "
+    "something is mentioned) or \"small_talk\" (thanks or greetings, "
     "nothing to look up). "
     "\"question\": the question as one standalone question, with spelling "
     "corrected and words such as he, she, it or that replaced by what they "
     "refer to in the conversation. "
     "\"search\": 5 to 12 words likely to appear in the passages that answer "
-    "it, worded as the document would word them."
+    "it, worded as the document would word them. "
+    "\"term\": for a count, the word or name to count as the document would "
+    "write it, with he, she or it replaced by who or what they refer to; "
+    "otherwise an empty string."
 )
 
 SMALL_TALK_ANSWER = "Glad to help. Ask me anything else about this file."
@@ -222,6 +278,9 @@ def rule_intent(
     question: str,
 ) -> str:
     """The intent the word rules give, used when the model's reading fails."""
+
+    if COUNT_PATTERN.search(question):
+        return "count"
 
     if asks_about_role(question):
         return "role"
@@ -293,6 +352,7 @@ def interpret_question(
         "intent": rule_intent(question),
         "question": question,
         "search": question,
+        "term": "",
         "interpreted": False,
     }
 
@@ -332,6 +392,7 @@ def interpret_question(
         "intent": intent if intent in INTENTS else rule_intent(rewrite),
         "question": rewrite,
         "search": search,
+        "term": " ".join(str(data.get("term") or "").split()),
         "interpreted": True,
     }
 
@@ -789,6 +850,112 @@ def search_embedder():
 SEARCH_MODEL = None
 
 
+def count_term(
+    question: str,
+) -> str | None:
+    """What a counting question asks to count, or None."""
+
+    if not COUNT_PATTERN.search(question):
+        return None
+
+    for pattern in COUNT_TERMS:
+        match = pattern.search(question)
+
+        if match is None:
+            continue
+
+        term = match.group(1).strip(" ?.!,;:\"'“”‘’")
+        term = re.sub(r"^(the|a|an) (?=\S)", "", term, flags=re.IGNORECASE)
+
+        if term and len(term.split()) <= MAXIMUM_COUNT_WORDS:
+            return term
+
+    return None
+
+
+def load_units(
+    corpus_directory: Path,
+) -> list[dict[str, object]]:
+    """The file's pages (PDF) or paragraphs and table rows (DOCX), in order.
+
+    Counting uses these rather than the search chunks, which overlap and
+    would count some mentions twice.
+    """
+
+    units = []
+
+    for path in sorted(Path(corpus_directory).glob("*.json")):
+        record = json.loads(path.read_text(encoding="utf-8"))
+
+        for item in record.get("pages") or record.get("blocks") or []:
+            text = item.get("normalized_text") or item.get("raw_text") or item.get("text") or ""
+            units.append({**item, "text": " ".join(str(text).split())})
+
+    return units
+
+
+def count_answer(
+    term: str,
+    units: list[dict[str, object]],
+    file_name: str,
+) -> tuple[str, list[dict[str, object]], list[str]]:
+    """How often a term appears in the whole file, and where, with quotes."""
+
+    words = term.split()
+    pattern = re.compile(
+        r"(?<!\w)" + r"\s+".join(re.escape(word) for word in words) + r"(?!\w)",
+        re.IGNORECASE,
+    )
+
+    name = "this file" if file_name == "The document" else file_name
+    pages = bool(units) and all(unit.get("page_number") for unit in units)
+    notes = [COUNT_NOTE + (" On PDF pages, running headers and footers are counted too." if pages else "")]
+    places = []
+
+    for unit in units:
+        found = list(pattern.finditer(unit["text"]))
+
+        if found:
+            places.append((location(unit), len(found), unit["text"], found[0]))
+
+    total = sum(count for _, count, _, _ in places)
+
+    if not total:
+        kind = "pages" if pages else "paragraphs and table rows"
+
+        return (
+            f"“{term}” does not appear in {name}. It was looked for as a whole "
+            f"word, ignoring capitals, in all {len(units)} {kind}.",
+            [],
+            notes,
+        )
+
+    passages = []
+    listed = []
+
+    for number, (label, count, text, match) in enumerate(places[:COUNT_PLACES_LISTED], start=1):
+        start = max(0, match.start() - QUOTE_CHARACTERS)
+        end = min(len(text), match.end() + QUOTE_CHARACTERS)
+        quote = ("… " if start else "") + text[start:end] + (" …" if end < len(text) else "")
+
+        passages.append({"evidence": quote, "location_label": label})
+        listed.append(
+            label.lower()
+            + (f" ({count} times)" if count > 1 else "")
+            + f" [Source {number}]"
+        )
+
+    more = len(places) - len(listed)
+    where = ", ".join(listed) + (f", and {more} more places" if more else "")
+
+    answer = (
+        f"“{term}” appears {total} {'time' if total == 1 else 'times'} in {name}, "
+        f"in {len(places)} {'place' if len(places) == 1 else 'places'}: {where}."
+    )
+
+    return answer, passages, notes
+
+
 def answer_file_question(
     question: str,
     corpus_directory: Path,
@@ -825,6 +992,13 @@ def answer_file_question(
             maximum_results=count,
         )
 
+    # Counting is exact and needs no model, unless "he" or "she" must be
+    # resolved from the conversation first.
+    term = count_term(question)
+
+    if term and term.lower() not in PRONOUNS:
+        return count_answer(term, load_units(corpus_directory), file_name)
+
     chunks = load_chunks(index_directory)
     notes = []
 
@@ -838,6 +1012,9 @@ def answer_file_question(
 
     reading = interpret_question(question, history, card, caller, server_url)
     standalone = reading["question"]
+
+    if reading["term"] and (reading["intent"] == "count" or COUNT_PATTERN.search(question)):
+        return count_answer(reading["term"], load_units(corpus_directory), file_name)
 
     if reading["intent"] == "small_talk" and not REQUEST_WORDS.search(question):
         return SMALL_TALK_ANSWER, [], notes
