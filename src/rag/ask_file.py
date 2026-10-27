@@ -7,7 +7,7 @@ is kept, so further questions about the same file start at once.
 
 Photos get the project's photo checks (metadata, file structure, faces
 matched against the people labelled in outputs/faces, objects,
-copy-move and the trained splice network). The question then goes to
+copy-move and the pre-trained PSCC-Net splice check). The question then goes to
 the local vision model with the photo and what the checks found.
 
 One local llama-server answers both, running Qwen2.5-VL-7B:
@@ -42,6 +42,7 @@ from src.ingestion.images.face_analyzer import (
     load_person_labels,
 )
 from src.ingestion.images.jpeg_structure import (
+    JPEG_FORMATS,
     read_jpeg_structure,
 )
 from src.ingestion.images.photo_describer import (
@@ -51,10 +52,6 @@ from src.ingestion.images.photo_describer import (
 from src.ingestion.images.photo_reader import (
     calculate_sha256,
     extract_photo_record,
-)
-from src.ingestion.images.splice_check import (
-    SPLICE_MODEL_PATH,
-    load_splice_flag_level,
 )
 from src.rag.file_answers import (
     HISTORY_TURNS,
@@ -90,6 +87,12 @@ PHOTO_EXTENSIONS = {
 
 EXCERPT_CHARACTERS = 500
 PHOTO_ANSWER_TOKENS = 400
+
+# The splice check runs here only up to about 5 minutes (24 tiles, about
+# 25 megapixels; 9-14 s per tile measured); larger photos are checked from
+# the command line.
+SPLICE_TILE_LIMIT = 24
+SECONDS_PER_TILE = 12
 
 PHOTO_INSTRUCTIONS = (
     "You are a forensic photo analysis assistant working offline. "
@@ -417,21 +420,28 @@ def load_photo_tools() -> dict[str, object]:
         tools["objects"] = unavailable(str(error))
 
     try:
-        from src.ingestion.images.splice_model import (
-            load_model,
-            score_photo,
+        from src.ingestion.images.pscc_check import (
+            load_networks,
+            score_tiled,
+            tile_count,
         )
 
-        model, _ = load_model(SPLICE_MODEL_PATH)
-        flag_level = load_splice_flag_level()
+        networks = load_networks()
 
+        # Full resolution, in tiles for large photos (Decision 41).
         def splice(
             image: Image.Image,
         ) -> dict[str, object]:
-            return {
-                **score_photo(model, image, level=flag_level),
-                "flag_level": flag_level,
-            }
+            tiles = tile_count(*image.size)
+
+            if tiles > SPLICE_TILE_LIMIT:
+                raise ValueError(
+                    f"not run here: {tiles} full-resolution tiles would take about "
+                    f"{tiles * SECONDS_PER_TILE / 60:.0f} minutes; run "
+                    "python -m src.ingestion.images.pscc_check check <photo>"
+                )
+
+            return score_tiled(networks, image)
 
         tools["splice"] = splice
 
@@ -496,17 +506,19 @@ def run_photo_checks(
     def splice() -> dict[str, object]:
         with Image.open(path) as image:
             image.load()
+            is_jpeg = image.format in JPEG_FORMATS
             result = tools["splice"](image)
-
-        level = result.get("flag_level")
 
         return {
             "score": result["score"],
+            "suspected": bool(result["suspected"]),
+            "flag_level": result["flag_level"],
+            "box": result["box"],
             "peak": result["peak"],
-            "flag_level": level,
-            "suspected": level is not None and result["score"] >= level,
-            "windows": result.get("windows"),
-            "windows_above": result.get("windows_above"),
+            "mask_share": result["mask_share"],
+            "tiles": result.get("tiles", 1),
+            "tiles_flagged": result.get("tiles_flagged", int(result["suspected"])),
+            "jpeg": is_jpeg,
         }
 
     attempt(
@@ -628,27 +640,30 @@ def findings_text(
 
     splice = findings.get("splice", {})
 
-    if not failed("Splice network", splice):
-        level = splice.get("flag_level")
+    if not failed("Splice check", splice):
+        tiles = splice.get("tiles") or 1
+        where = f" in {splice.get('tiles_flagged')} of {tiles} full-resolution tiles" if tiles > 1 else ""
 
         verdict = (
-            "flag level unknown"
-            if level is None
-            else (
-                f"above the flag level {level:.4f}: suspected, at {splice['peak']}, "
-                f"{splice.get('windows_above')} of {splice.get('windows')} pieces "
-                "at or above it"
-                if splice["suspected"]
-                else f"below the flag level {level:.4f}: not flagged"
-            )
+            f"at or above its authors' rule {splice['flag_level']}: suspected{where}; "
+            f"marked region {splice['box']} (pixel box: left, top, right, bottom), "
+            f"{splice['mask_share']:.1%} of the photo"
+            if splice["suspected"]
+            else f"below its authors' rule {splice['flag_level']}: not flagged"
         )
 
-        # Four decimals: the flag level is 0.9952, which two would show as 1.00.
+        # The CASIA v2 measurements (Experiment 29), so the model weighs it right.
         lines.append(
-            f"Splice network: most suspicious piece scores {splice['score']:.4f}, "
-            f"{verdict} (experimental: it found splices made like its training "
-            "ones, but did no better than chance on hand-made splices, so give "
-            "it little weight)"
+            f"Splice check (PSCC-Net): probability edited {splice['score']:.3f}, {verdict}. "
+            "On hand-made splices it flagged 0.7% of untouched JPEG photos but caught "
+            "only 15% of spliced ones, so a flag is a lead to verify and no flag does "
+            "not clear the photo."
+            + (
+                ""
+                if splice.get("jpeg", True)
+                else " This file is not a JPEG: uncompressed files were flagged far "
+                "more often, edited or not, so a flag here is weaker."
+            )
         )
 
     return "\n".join(lines)

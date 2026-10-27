@@ -99,7 +99,7 @@ class TestPieces(
                 "status": "suspected",
                 "boxes": {"a": [0, 0, 50, 25], "b": [100, 50, 150, 75]},
             },
-            "splice": {"suspected": False, "peak": [0, 0, 64, 64]},
+            "splice": {"suspected": False, "box": None, "peak": [10, 10]},
         }
 
         boxes = overlay_boxes(
@@ -131,6 +131,19 @@ class TestPieces(
         self.assertNotIn(
             "splice",
             by_kind,
+        )
+
+    def test_a_suspected_splice_draws_its_marked_region(
+        self,
+    ):
+        boxes = overlay_boxes(
+            {"splice": {"suspected": True, "box": [0, 0, 100, 50], "peak": [50, 25]}},
+            (200, 100),
+        )
+
+        self.assertEqual(
+            [(box["kind"], box["box"]) for box in boxes],
+            [("splice", [0.0, 0.0, 0.5, 0.5])],
         )
 
     def test_failed_checks_draw_nothing(

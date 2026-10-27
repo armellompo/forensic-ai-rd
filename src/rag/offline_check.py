@@ -277,10 +277,6 @@ def run_checks() -> tuple[list[dict[str, object]], str | None]:
     from src.ingestion.images.object_detector import (
         MODEL_FILE as OBJECT_MODEL,
     )
-    from src.ingestion.images.splice_check import (
-        SPLICE_MODEL_PATH,
-        load_splice_flag_level,
-    )
     from src.rag.ask_file import (
         DEMO_SERVER_URL,
     )
@@ -296,20 +292,25 @@ def run_checks() -> tuple[list[dict[str, object]], str | None]:
             ("Object detector (YOLOX)", MODEL_DIRECTORY / OBJECT_MODEL, True),
             ("Vision-language model (Qwen2.5-VL-7B)", model, True),
             ("Its image projector (mmproj)", projector, True),
-            ("Splice network (experimental)", SPLICE_MODEL_PATH, False),
         ]
     )
 
-    flag_level = load_splice_flag_level()
-
-    results.append(
-        result(
-            "Splice flag level",
-            flag_level is not None,
-            False,
-            f"{flag_level}" if flag_level is not None else "benchmark results missing",
+    # Imported here: the splice check needs PyTorch, which may be missing.
+    try:
+        from src.ingestion.images.pscc_check import (
+            MODEL_DIRECTORY as PSCC_DIRECTORY,
+            WEIGHTS as PSCC_WEIGHTS,
         )
-    )
+
+        results += check_files(
+            [
+                (f"Splice check weights (PSCC-Net {name})", PSCC_DIRECTORY / Path(relative).name, False)
+                for name, (relative, _) in PSCC_WEIGHTS.items()
+            ]
+        )
+
+    except ImportError as error:
+        results.append(result("Splice check (PSCC-Net)", False, False, f"cannot load: {error}"))
 
     labels = load_person_labels(FACES_DIRECTORY / LABELS_FILE_NAME)
 

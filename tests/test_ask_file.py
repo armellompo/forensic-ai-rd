@@ -347,7 +347,7 @@ class TestAskPhoto(
         def splice(
             image,
         ):
-            return {"score": 0.12, "peak": [0, 0, 64, 64], "flag_level": 0.8}
+            return {"score": 0.12, "suspected": False, "flag_level": 0.5, "box": None, "peak": [10, 10], "mask_share": 0.0}
 
         return {"faces": faces, "objects": objects, "splice": splice}
 
@@ -423,19 +423,42 @@ class TestAskPhoto(
             any(part["type"] == "image_url" for part in content)
         )
 
-    def test_close_scores_are_not_rounded_away(
+    def test_the_splice_check_is_reported_as_a_lead(
         self,
     ):
-        text = findings_text(
+        flagged = findings_text(
             {
                 "copy_move": {"status": "none"},
-                "splice": {"score": 0.95, "flag_level": 0.9952, "suspected": False, "peak": [0, 0, 64, 64]},
+                "splice": {
+                    "score": 0.9731,
+                    "suspected": True,
+                    "flag_level": 0.5,
+                    "box": [10, 20, 110, 220],
+                    "peak": [60, 120],
+                    "mask_share": 0.034,
+                    "tiles": 12,
+                    "tiles_flagged": 2,
+                    "jpeg": False,
+                },
             }
         )
 
-        # "0.95, below the flag level 1.00" read as a wide margin.
-        self.assertIn("scores 0.9500", text)
-        self.assertIn("flag level 0.9952", text)
+        self.assertIn("probability edited 0.973", flagged)
+        self.assertIn("suspected in 2 of 12 full-resolution tiles", flagged)
+        self.assertIn("marked region [10, 20, 110, 220]", flagged)
+        self.assertIn("This file is not a JPEG", flagged)
+
+        quiet = findings_text(
+            {
+                "copy_move": {"status": "none"},
+                "splice": {"score": 0.012, "suspected": False, "flag_level": 0.5, "box": None, "mask_share": 0.0, "jpeg": True},
+            }
+        )
+
+        self.assertIn("not flagged", quiet)
+        self.assertIn("no flag does not clear the photo", quiet)
+        self.assertNotIn("suspected", quiet)
+        self.assertNotIn("This file is not a JPEG", quiet)
 
     def test_unmatched_faces_and_named_software_are_explained(
         self,

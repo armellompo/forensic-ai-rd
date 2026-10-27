@@ -716,10 +716,10 @@
 
 <script>
 const COLOURS = {face: "--face", object: "--object", copy_move: "--copy_move", splice: "--splice"};
-const NAMES = {face: "Faces", object: "Objects", copy_move: "Copy-move regions", splice: "Possible splice (experimental)"};
+const NAMES = {face: "Faces", object: "Objects", copy_move: "Copy-move regions", splice: "Possible splice (PSCC-Net)"};
 const KIND_NAME = {pdf: "PDF", docx: "Word", photo: "Photo"};
 const FILE_ICON = {pdf: "doc", docx: "doc", photo: "photo"};
-const PILLS = {ok: "Clear", info: "Found", warn: "Worth a look", bad: "Flagged", none: "Unavailable"};
+const PILLS = {ok: "Clear", info: "Found", warn: "Worth a look", bad: "Flagged", none: "Unavailable", quiet: "Not flagged"};
 const SOURCES_SHOWN = 4;
 const SUGGESTIONS = {
   pdf: ["Summarise this document", "Who is mentioned, and in what role?", "What dates and events does it give?"],
@@ -1036,7 +1036,8 @@ function tone(line) {
   const text = line.toLowerCase();
   if (text.includes("not available")) return "none";
   if (text.startsWith("copy-move")) return text.includes("suspected") ? "bad" : text.includes("weak") ? "warn" : "ok";
-  if (text.startsWith("splice")) return text.includes("suspected") ? "warn" : "ok";
+  // It misses most splices, so "not flagged" is not shown as clear.
+  if (text.startsWith("splice")) return text.includes("suspected") ? "warn" : "quiet";
   if (text.startsWith("file structure")) return text.includes("editing program is named") ? "bad" : "ok";
   if (text.startsWith("metadata")) return /flags: none\s*$/.test(text) ? "ok" : "warn";
   if (text.startsWith("faces")) return text.includes("none found") ? "ok" : "info";

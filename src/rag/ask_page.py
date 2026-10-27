@@ -157,12 +157,12 @@ def overlay_boxes(
 
     splice = findings.get("splice")
 
-    if isinstance(splice, dict) and splice.get("suspected"):
+    if isinstance(splice, dict) and splice.get("suspected") and splice.get("box"):
         boxes.append(
             {
                 "kind": "splice",
-                "label": "splice? (experimental)",
-                "box": shares(splice["peak"], size),
+                "label": "possible splice (PSCC-Net)",
+                "box": shares(splice["box"], size),
             }
         )
 

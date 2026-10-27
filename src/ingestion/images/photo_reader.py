@@ -639,6 +639,7 @@ LATER_STAGE_FIELDS = (
     "resave_check",
     "copy_move_check",
     "splice_check",
+    "pscc_check",
 )
 
 

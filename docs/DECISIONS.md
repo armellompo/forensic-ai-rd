@@ -494,12 +494,13 @@ PSCC-Net is judged by its authors' own decision rule (probability 0.5 or more), 
 
 ## Decision 41 - PSCC-Net Is the Splice Check, as a Lead with a Place to Look
 
-On CASIA v2 (Experiment 29), PSCC-Net reached AUC 0.79 on JPEG files, against 0.50 for the project's own splice network, and flagged 0.7% of untouched JPEG photos. It is to replace that network in the pipeline and on the question page.
+On CASIA v2 (Experiment 29), PSCC-Net reached AUC 0.79 on JPEG files, against 0.50 for the project's own splice network, and flagged 0.7% of untouched JPEG photos. It replaced that network in the pipeline (the splice stage now runs pscc_check collection, skipping photos already checked) and on the question page (2026-10-27).
 
 - The authors' rule (0.5 or more) is kept; nothing was set on CASIA.
 - A flag is a lead, shown with its box and most suspicious point (in the pasted region 79% of the time, 5 times chance). "Not flagged" never clears a photo: 85% of JPEG splices were missed.
-- Photos larger than 1,024 pixels are checked in full-resolution tiles by default, with the number of tiles flagged. Shrinking was never measured and proved unstable (Issue 38); it remains only as a quick look (`--shrink`), marked unreliable. A 12-megapixel photo takes about 3 minutes.
+- Photos larger than 1,024 pixels are checked in full-resolution tiles by default, with the number of tiles flagged. Shrinking was never measured and proved unstable (Issue 38); it remains only as a quick look (`--shrink`), marked unreliable. A 12-megapixel photo takes about 2-3 minutes (9-14 s per tile). The question page runs it only up to 24 tiles (about 25 megapixels, about 5 minutes); a larger photo shows the check as not run, with the command that checks it.
 - A flag on a file that is not a JPEG is labelled weaker: on CASIA, uncompressed files were flagged far more often, edited or not (TIFF splices 77%, untouched BMP 2 / 10).
+- On the page, "not flagged" shows as a grey "Not flagged", never as "Clear".
 - Copy-moves stay with the project's own detector, which caught as many (31% against 28%) and shows what was copied where.
 
 ---

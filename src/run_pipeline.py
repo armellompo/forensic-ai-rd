@@ -250,12 +250,15 @@ STAGES = (
         inputs=("outputs/source_images",),
         outputs=("outputs/source_images",),
     ),
-    # Needs PyTorch and the trained model (splice_training); photos are
-    # never shrunk, so about 15 seconds per 12-megapixel photo.
+    # PSCC-Net (Decision 41): needs PyTorch and its weights (pscc_check
+    # download, once). Full-resolution tiles take about 3 minutes per
+    # 12-megapixel photo; photos already checked are skipped, so an
+    # interrupted run resumes.
     Stage(
         name="splice",
         group="photos",
-        module="src.ingestion.images.splice_check",
+        module="src.ingestion.images.pscc_check",
+        arguments=("collection",),
         inputs=("outputs/source_images",),
         outputs=("outputs/source_images",),
     ),

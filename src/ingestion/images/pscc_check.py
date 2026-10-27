@@ -19,16 +19,27 @@ it blurs the traces the network looks for and made its result on a large
 photo depend on the resizing filter (Issue 38), so shrunk results are
 marked and should not be relied on.
 
-Like every check here, a flag is a lead for a person to verify.
+Like every check here, a flag is a lead for a person to verify. On CASIA
+v2 it flagged 0.7% of untouched JPEG photos but caught only 15% of the
+spliced ones (Experiment 29), so no flag does not clear a photo; and it
+flagged uncompressed files far more often, so a flag on a file that is not
+a JPEG is weaker.
+
+collection runs it over every photo record of the pipeline (the record's
+pscc_check); photos already checked are skipped, so an interrupted run
+picks up where it stopped.
 
 Examples:
     python -m src.ingestion.images.pscc_check download
     python -m src.ingestion.images.pscc_check check photo.jpg
     python -m src.ingestion.images.pscc_check check photo.jpg --shrink
+    python -m src.ingestion.images.pscc_check collection
 """
 
 import argparse
 import hashlib
+import json
+import time
 from pathlib import Path
 from urllib.request import urlretrieve
 
@@ -261,6 +272,15 @@ def tile_starts(
     return starts
 
 
+def tile_count(
+    width: int,
+    height: int,
+) -> int:
+    """How many tiles score_tiled checks for a photo of this size."""
+
+    return len(tile_starts(width, min(MAX_SIDE, width))) * len(tile_starts(height, min(MAX_SIDE, height)))
+
+
 def score_tiled(
     networks: dict[str, object],
     image: Image.Image,
@@ -326,16 +346,156 @@ def score_tiled(
     }
 
 
+def process_pscc_checks(
+    record_directory: Path,
+    source_root: Path | None = None,
+    scorer=None,
+    redo: bool = False,
+) -> dict[str, object]:
+    """Add PSCC-Net's check to every photo record that does not have it yet."""
+
+    from src.ingestion.images.jpeg_structure import JPEG_FORMATS
+    from src.ingestion.images.photo_describer import find_record_paths, load_source_root
+    from src.ingestion.images.photo_reader import calculate_sha256
+
+    if source_root is None:
+        source_root = load_source_root(record_directory)
+
+    if scorer is None:
+        networks = load_networks()
+        scorer = lambda image: score_tiled(networks, image)
+
+    started = time.perf_counter()
+    counts = {"JPEG": {"photos": 0, "flagged": 0}, "other": {"photos": 0, "flagged": 0}}
+    flagged = []
+    failures = []
+    checked = 0
+    skipped = 0
+
+    for record_path in find_record_paths(record_directory):
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+
+        if not (isinstance(record.get("sha256"), str) and isinstance(record.get("relative_path"), str)):
+            continue
+
+        relative_path = record["relative_path"]
+        check = record.get("pscc_check")
+
+        if redo or not (isinstance(check, dict) and check.get("sha256") == record["sha256"]):
+            try:
+                file_path = source_root / relative_path
+
+                if calculate_sha256(file_path) != record["sha256"]:
+                    raise ValueError(f"Photo has changed since metadata extraction: {relative_path}")
+
+                photo_started = time.perf_counter()
+
+                with Image.open(file_path) as image:
+                    image.load()
+                    result = scorer(image)
+
+            except (ValueError, OSError) as error:
+                failures.append({"relative_path": relative_path, "error": str(error)})
+                print(f"FAILED: {relative_path}: {error}")
+                continue
+
+            check = {
+                "detector": "PSCC-Net",
+                "score": result["score"],
+                "suspected": bool(result["suspected"]),
+                "flag_level": result["flag_level"],
+                "box": result["box"],
+                "peak": result["peak"],
+                "mask_share": result["mask_share"],
+                "tiles": result.get("tiles", 1),
+                "tiles_flagged": result.get("tiles_flagged", int(result["suspected"])),
+                "jpeg": record.get("image_format") in JPEG_FORMATS,
+                "sha256": record["sha256"],
+                "seconds": round(time.perf_counter() - photo_started, 1),
+            }
+
+            # Re-read so fields another stage saved meanwhile are kept.
+            current = json.loads(record_path.read_text(encoding="utf-8"))
+            current["pscc_check"] = check
+            record_path.write_text(json.dumps(current, indent=2, ensure_ascii=False), encoding="utf-8")
+            checked += 1
+
+            print(f"  {checked} checked ({check['seconds']} s, {check['tiles']} tiles)", flush=True)
+
+        else:
+            skipped += 1
+
+        family = "JPEG" if check["jpeg"] else "other"
+        counts[family]["photos"] += 1
+
+        if check["suspected"]:
+            counts[family]["flagged"] += 1
+            flagged.append(
+                {
+                    "relative_path": relative_path,
+                    "format_family": family,
+                    "score": check["score"],
+                    "tiles_flagged": check["tiles_flagged"],
+                    "tiles": check["tiles"],
+                    "box": check["box"],
+                }
+            )
+
+    return {
+        "checked": checked,
+        "skipped": skipped,
+        "flag_level": FLAG_LEVEL,
+        "by_format": counts,
+        "flagged": flagged,
+        "failed_files": len(failures),
+        "failures": failures,
+        "minutes": round((time.perf_counter() - started) / 60, 1),
+    }
+
+
+def print_summary(
+    summary: dict[str, object],
+) -> None:
+    """Print counts and the names of flagged photos (no content)."""
+
+    print()
+    print("=" * 80)
+    print("PSCC-NET SPLICE CHECK SUMMARY")
+    print("=" * 80)
+    print(f"Checked now:     {summary['checked']}")
+    print(f"Already checked: {summary['skipped']}")
+    print(f"Failed files:    {summary['failed_files']}")
+    print(f"Rule:            edited when the probability is {summary['flag_level']} or more")
+    print(f"Time:            {summary['minutes']} min")
+    print()
+    print("By format (non-JPEG flags are weaker; Experiment 29):")
+
+    for family, result in summary["by_format"].items():
+        print(f"  {family:<6} {result['photos']:>3} photos, flagged {result['flagged']}")
+
+    print()
+    print(f"Flagged: {len(summary['flagged'])}")
+
+    for item in summary["flagged"]:
+        print(
+            f"  {item['relative_path']}  [{item['format_family']}]  score {item['score']}  "
+            f"tiles flagged {item['tiles_flagged']}/{item['tiles']}  box {item['box']}"
+        )
+
+
 def main() -> None:
-    """Download the weights, or check one photo."""
+    """Download the weights, check one photo, or check the photo collection."""
 
     parser = argparse.ArgumentParser(
         description="Splice check with the pre-trained PSCC-Net, offline.",
     )
 
-    parser.add_argument("step", choices=["download", "check"])
+    parser.add_argument("step", choices=["download", "check", "collection"])
     parser.add_argument("photo", nargs="?", type=Path)
     parser.add_argument("--directory", type=Path, default=MODEL_DIRECTORY)
+    parser.add_argument("--record-directory", type=Path, default=None)
+    parser.add_argument("--source-root", type=Path, default=None)
+    parser.add_argument("--redo", action="store_true", help="Check photos again even if already checked.")
     parser.add_argument(
         "--shrink",
         action="store_true",
@@ -347,6 +507,22 @@ def main() -> None:
     if arguments.step == "download":
         for path in download_weights(arguments.directory):
             print(f"OK  {path}")
+
+        return
+
+    if arguments.step == "collection":
+        from src.ingestion.images.photo_reader import DEFAULT_OUTPUT_DIRECTORY
+
+        networks = load_networks(arguments.directory)
+
+        print_summary(
+            process_pscc_checks(
+                arguments.record_directory or DEFAULT_OUTPUT_DIRECTORY,
+                source_root=arguments.source_root,
+                scorer=lambda image: score_tiled(networks, image),
+                redo=arguments.redo,
+            )
+        )
 
         return
 

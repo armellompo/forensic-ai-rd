@@ -1,4 +1,5 @@
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from src.ingestion.images.pscc_check import (
     build_networks,
     download_weights,
     load_networks,
+    process_pscc_checks,
     score_image,
     score_tiled,
 )
@@ -238,6 +240,126 @@ class TestTiles(
         self.assertFalse(result["suspected"])
         self.assertEqual(result["tiles_flagged"], 0)
         self.assertIsNone(result["box"])
+
+
+def fake_scorer(
+    image,
+):
+    # The "spliced" photo is recognised by its size.
+    spliced = image.size == (200, 150)
+
+    return {
+        "score": 0.97 if spliced else 0.01,
+        "suspected": spliced,
+        "flag_level": 0.5,
+        "box": [20, 30, 80, 90] if spliced else None,
+        "peak": [50, 60],
+        "mask_share": 0.12 if spliced else 0.0,
+        "mask": None,
+        "tiles": 1,
+        "tiles_flagged": int(spliced),
+    }
+
+
+class TestCollection(
+    unittest.TestCase
+):
+
+    def setUp(
+        self,
+    ):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        root = Path(self.temporary_directory.name)
+
+        self.source_root = root / "Photo data"
+        self.record_directory = root / "source_images"
+        self.source_root.mkdir()
+        self.record_directory.mkdir()
+
+        (self.record_directory / "photo_ingestion_summary.json").write_text(
+            json.dumps({"source_root": str(self.source_root)}),
+            encoding="utf-8",
+        )
+
+        self.spliced = self.add_photo("spliced.png", "PNG", (200, 150))
+        self.plain = self.add_photo("plain.jpg", "JPEG", (160, 120))
+
+    def tearDown(
+        self,
+    ):
+        self.temporary_directory.cleanup()
+
+    def add_photo(
+        self,
+        name,
+        image_format,
+        size,
+    ):
+        path = self.source_root / name
+        photo(*size).save(path, image_format)
+
+        record_path = self.record_directory / f"{name}.json"
+        record_path.write_text(
+            json.dumps(
+                {
+                    "relative_path": name,
+                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "image_format": image_format,
+                    "visual_description": {"description": "kept"},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        return record_path
+
+    def load(
+        self,
+        record_path,
+    ):
+        return json.loads(record_path.read_text(encoding="utf-8"))
+
+    def test_checks_are_saved_and_flags_counted_by_format(
+        self,
+    ):
+        summary = process_pscc_checks(self.record_directory, scorer=fake_scorer)
+
+        check = self.load(self.spliced)["pscc_check"]
+
+        self.assertTrue(check["suspected"])
+        self.assertFalse(check["jpeg"])
+        self.assertEqual(check["box"], [20, 30, 80, 90])
+        self.assertNotIn("mask", check)
+        self.assertEqual(self.load(self.plain)["visual_description"]["description"], "kept")
+        self.assertEqual(summary["by_format"], {"JPEG": {"photos": 1, "flagged": 0}, "other": {"photos": 1, "flagged": 1}})
+        self.assertEqual([item["relative_path"] for item in summary["flagged"]], ["spliced.png"])
+
+    def test_photos_already_checked_are_skipped(
+        self,
+    ):
+        process_pscc_checks(self.record_directory, scorer=fake_scorer)
+
+        def refuse(
+            image,
+        ):
+            raise AssertionError("checked twice")
+
+        summary = process_pscc_checks(self.record_directory, scorer=refuse)
+
+        self.assertEqual((summary["checked"], summary["skipped"]), (0, 2))
+        self.assertEqual(len(summary["flagged"]), 1)
+
+    def test_changed_photo_is_refused(
+        self,
+    ):
+        record = self.load(self.plain)
+        record["sha256"] = "1" * 64
+        self.plain.write_text(json.dumps(record), encoding="utf-8")
+
+        summary = process_pscc_checks(self.record_directory, scorer=fake_scorer)
+
+        self.assertEqual(summary["failed_files"], 1)
+        self.assertNotIn("pscc_check", self.load(self.plain))
 
 
 if __name__ == "__main__":
