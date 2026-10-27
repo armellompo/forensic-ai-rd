@@ -13,6 +13,7 @@ from src.ingestion.images.pscc_check import (
     download_weights,
     load_networks,
     score_image,
+    score_tiled,
 )
 
 
@@ -152,6 +153,91 @@ class TestScoring(
         result = score_image(FakeNetworks(0.9, mask).as_dict(), photo(width, height))
 
         self.assertEqual(result["box"], [0, 0, width, height])
+
+
+class BrightSpotNetworks:
+    """Stand-ins that mark bright pixels as edited and score by them."""
+
+    def __init__(
+        self,
+    ):
+        self.inputs = []
+
+    def as_dict(
+        self,
+    ):
+        def backbone(
+            tensor,
+        ):
+            self.inputs.append(tuple(tensor.shape))
+            return [tensor]
+
+        def mask(
+            features,
+        ):
+            return ((features[0].mean(dim=1, keepdim=True) > 0.5).float() * 0.9,)
+
+        def detection(
+            features,
+        ):
+            bright = bool((features[0] > 0.5).any())
+            return torch.tensor([[0.0, 2.2 if bright else -2.2]])
+
+        return {"HRNet": backbone, "NLCDetection": mask, "DetectionHead": detection}
+
+
+def dark_photo_with_spot(
+    width,
+    height,
+    spot,
+):
+    pixels = np.zeros((height, width, 3), dtype=np.uint8)
+    left, top, right, bottom = spot
+    pixels[top:bottom, left:right] = 255
+
+    return Image.fromarray(pixels)
+
+
+class TestTiles(
+    unittest.TestCase
+):
+
+    def test_small_photos_are_checked_whole(
+        self,
+    ):
+        fake = BrightSpotNetworks()
+        result = score_tiled(fake.as_dict(), dark_photo_with_spot(800, 600, (10, 10, 20, 20)))
+
+        self.assertEqual(fake.inputs, [(1, 3, 600, 800)])
+        self.assertEqual((result["tiles"], result["tiles_flagged"]), (1, 1))
+
+    def test_large_photos_are_checked_in_full_resolution_tiles(
+        self,
+    ):
+        # 2500 x 1100 in 1024-pixel tiles overlapping by 64: three across, two down.
+        fake = BrightSpotNetworks()
+        result = score_tiled(
+            fake.as_dict(),
+            dark_photo_with_spot(2500, 1100, (1500, 300, 1600, 400)),
+        )
+
+        self.assertEqual(fake.inputs, [(1, 3, MAX_SIDE, MAX_SIDE)] * 6)
+        self.assertEqual(result["tiles"], 6)
+        self.assertEqual(result["tiles_flagged"], 4)
+        self.assertTrue(result["suspected"])
+        self.assertFalse(result["shrunk"])
+        self.assertEqual(result["box"], [1500, 300, 1600, 400])
+        self.assertTrue(1500 <= result["peak"][0] < 1600 and 300 <= result["peak"][1] < 400)
+        self.assertAlmostEqual(result["mask_share"], 100 * 100 / (2500 * 1100), places=5)
+
+    def test_a_clean_large_photo_is_not_flagged(
+        self,
+    ):
+        result = score_tiled(BrightSpotNetworks().as_dict(), dark_photo_with_spot(2100, 1500, (0, 0, 0, 0)))
+
+        self.assertFalse(result["suspected"])
+        self.assertEqual(result["tiles_flagged"], 0)
+        self.assertIsNone(result["box"])
 
 
 if __name__ == "__main__":

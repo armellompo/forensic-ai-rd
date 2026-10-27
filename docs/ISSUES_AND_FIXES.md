@@ -847,6 +847,8 @@ At full resolution the mask found the pasted region almost exactly, and real det
 
 Results on shrunk photos are marked as such and the command warns that they are unreliable. CASIA v2 images (at most 800 pixels) are scored at full size. Whether photos should be checked in full-resolution tiles is decided after the CASIA v2 test; at about 13 microseconds per pixel, a 12-megapixel photo would take about 2.5 minutes on the CPU.
 
+A full-resolution tiled check was then added (overlapping 1,024-pixel tiles; the most suspicious tile gives the score and the box, and the marked share counts each pixel once). It was first used only when asked for, until the CASIA v2 test (Experiment 29) measured the network's false alarms on untouched photos: 0.7% of JPEG files. If tiles behaved like those photos, an untouched 12-tile photo would have one flagged tile 8% of the time (4-16%). Since shrinking was never measured, tiles became the default (Decision 41), with the number of flagged tiles reported. Shrinking remains as `--shrink`, with its warning. The moon backdrop shows that smooth areas can push the real rate higher, so a single flagged tile in a large photo is a weak lead.
+
 ### Lesson
 
 Resizing is itself a trace that forgery detectors respond to: a detector must see the photo as it was saved.

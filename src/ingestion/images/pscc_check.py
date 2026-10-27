@@ -13,16 +13,18 @@ removal) and released with its weights under the MIT licence. It gives:
 The weights are downloaded once (about 15 MB) into the local model folder
 and checked against their SHA-256 hashes; after that nothing goes online.
 The network works on the image at full size, which takes about 13 seconds
-at 1,024 pixels on this laptop's CPU, so larger photos are shrunk to
-MAX_SIDE pixels first. Shrinking blurs the traces the network looks for
-and made its result on a large photo depend on the resizing filter
-(Issue 38), so shrunk results are marked and should not be relied on.
+at 1,024 pixels on this laptop's CPU. Larger photos are checked in
+full-resolution tiles (Decision 41). Shrinking them instead is faster, but
+it blurs the traces the network looks for and made its result on a large
+photo depend on the resizing filter (Issue 38), so shrunk results are
+marked and should not be relied on.
 
 Like every check here, a flag is a lead for a person to verify.
 
 Examples:
     python -m src.ingestion.images.pscc_check download
     python -m src.ingestion.images.pscc_check check photo.jpg
+    python -m src.ingestion.images.pscc_check check photo.jpg --shrink
 """
 
 import argparse
@@ -72,7 +74,7 @@ WEIGHTS = {
     ),
 }
 
-# Larger photos are shrunk to this longest side before scoring.
+# Larger photos are checked in tiles of this side, or shrunk to it.
 MAX_SIDE = 1024
 
 # The authors' decision rule: edited when the probability is 0.5 or more.
@@ -80,6 +82,10 @@ FLAG_LEVEL = 0.5
 
 # A pixel counts as marked when the mask reaches this value.
 MASK_LEVEL = 0.5
+
+# Full-resolution tiles overlap by this many pixels, so an edit on a tile
+# border is seen whole by at least one tile.
+TILE_OVERLAP = 64
 
 DOWNLOAD_HINT = (
     "Download them once, with the internet on: "
@@ -239,6 +245,87 @@ def score_image(
     }
 
 
+def tile_starts(
+    length: int,
+    side: int,
+    overlap: int = TILE_OVERLAP,
+) -> list[int]:
+    """Where tiles of this side start along one edge, the last flush with it."""
+
+    if length <= side:
+        return [0]
+
+    starts = list(range(0, length - side, side - overlap))
+    starts.append(length - side)
+
+    return starts
+
+
+def score_tiled(
+    networks: dict[str, object],
+    image: Image.Image,
+) -> dict[str, object]:
+    """Check a photo of any size at full resolution, tile by tile.
+
+    Shrinking a large photo blurs the traces the network looks for
+    (Issue 38), so a photo larger than MAX_SIDE is checked in overlapping
+    MAX_SIDE tiles instead. The most suspicious tile gives the score and
+    the box; the marked share counts each pixel once. On the laptop's CPU
+    this takes about 13 seconds per tile, so a 12-megapixel photo (12
+    tiles) takes about 3 minutes.
+    """
+
+    rgb = image.convert("RGB")
+    width, height = rgb.size
+    tile_width, tile_height = min(MAX_SIDE, width), min(MAX_SIDE, height)
+
+    marked = np.zeros((height, width), dtype=bool)
+    best = None
+    peak = None
+    flagged = 0
+    tiles = 0
+
+    for top in tile_starts(height, tile_height):
+        for left in tile_starts(width, tile_width):
+            result = score_image(
+                networks,
+                rgb.crop((left, top, left + tile_width, top + tile_height)),
+            )
+            tiles += 1
+            flagged += int(result["suspected"])
+
+            marked[top : top + tile_height, left : left + tile_width] |= result["mask"] >= MASK_LEVEL
+
+            if best is None or result["score"] > best[0]["score"]:
+                best = (result, left, top)
+
+            strongest = float(result["mask"].max())
+
+            if peak is None or strongest > peak[0]:
+                peak = (strongest, result["peak"][0] + left, result["peak"][1] + top)
+
+    result, left, top = best
+    box = result["box"]
+
+    return {
+        "score": result["score"],
+        "suspected": result["score"] >= FLAG_LEVEL,
+        "flag_level": FLAG_LEVEL,
+        "mask_share": round(float(marked.mean()), 6),
+        "box": (
+            [box[0] + left, box[1] + top, box[2] + left, box[3] + top]
+            if box
+            else None
+        ),
+        "peak": [peak[1], peak[2]],
+        "mask": None,
+        "scale": 1.0,
+        "shrunk": False,
+        "tiles": tiles,
+        "tiles_flagged": flagged,
+    }
+
+
 def main() -> None:
     """Download the weights, or check one photo."""
 
@@ -249,6 +336,11 @@ def main() -> None:
     parser.add_argument("step", choices=["download", "check"])
     parser.add_argument("photo", nargs="?", type=Path)
     parser.add_argument("--directory", type=Path, default=MODEL_DIRECTORY)
+    parser.add_argument(
+        "--shrink",
+        action="store_true",
+        help="Shrink a large photo instead of checking it in full-resolution tiles (faster, unreliable).",
+    )
 
     arguments = parser.parse_args()
 
@@ -264,9 +356,15 @@ def main() -> None:
     networks = load_networks(arguments.directory)
 
     with Image.open(arguments.photo) as image:
-        result = score_image(networks, image)
+        if arguments.shrink:
+            result = score_image(networks, image)
+        else:
+            result = score_tiled(networks, image)
 
     verdict = "suspected" if result["suspected"] else "not flagged"
+
+    if not arguments.shrink:
+        print(f"{result['tiles_flagged']} of {result['tiles']} full-resolution tiles flagged")
 
     print(
         f"{arguments.photo.name}: probability edited {result['score']:.4f} "

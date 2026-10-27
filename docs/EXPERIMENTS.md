@@ -993,6 +993,61 @@ Test: the same fixed CASIA v2 sample as Experiment 25 (1,000 untouched, 750 spli
 
 `python -m src.evaluation.casia_benchmark score-pscc`
 
-### Results
+### Results (2026-10-27; 64 minutes, median 1.12 s per photo)
 
-Pending: run on the laptop, about 1-2 hours.
+Rates are with Wilson 95% intervals, as in Experiment 25.
+
+| Check on CASIA v2 | AUC, all / JPEG | Caught, all files | Caught, JPEG only | Untouched flagged, all / JPEG |
+|---|---|---|---|---|
+| Splices: PSCC-Net | 0.860 / 0.790 | 295 / 750 (39%, 36-43%) | 68 / 455 (15%, 12-19%) | 9 / 1,000 (0.9%, 0.5-1.7%) / 7 / 990 (0.7%, 0.3-1.5%) |
+| Splices: project's network (Experiment 25) | 0.554 / 0.498 | 46 / 750 (6%) | 23 / 455 (5%) | 23 / 1,000 (2.3%) / 21 / 990 (2.1%) |
+| Copy-moves: PSCC-Net | 0.832 / 0.780 | 207 / 750 (28%, 25-31%) | 26 / 216 (12%, 8-17%) | as above |
+| Copy-moves: project's detector (Experiment 25) | - | 236 / 750 (31%, 28-35%) | not computed | 7 / 1,000 (0.7%) |
+
+Location, on all 747 splices with a corrected mask (flagged or not):
+
+- most suspicious point inside the pasted region: 592 / 747 (79%, 76-82%), against 16% by luck (the regions' mean share of the photo);
+- overlap of the marked pixels with the region: mean F1 0.503.
+
+### Calculations
+
+By format, by subtraction (all files minus JPEG files):
+
+- TIFF splices caught: 295 - 68 = 227 of 750 - 455 = 295 (77%, 72-81%), against 15% for JPEG splices;
+- TIFF copy-moves caught: 207 - 26 = 181 of 534 (34%, 30-38%), against 12% for JPEG;
+- BMP untouched photos flagged: 9 - 7 = 2 of 10 (20%, 6-51%), against 0.7% for JPEG.
+
+Location against chance: 79.3% / 16% = about 5 times the by-luck rate.
+
+F1 at the authors' rule, to compare with the copy-move detector's 47.5% (Experiment 25): copy-moves 2 x 207 / (2 x 207 + 9 + 543) = 414 / 966 = 42.9%; splices 2 x 295 / (2 x 295 + 9 + 455) = 590 / 1,054 = 56.0%.
+
+Speed: 64 min x 60 / 2,500 photos = 1.54 s per photo, reading included.
+
+Large photos (Issue 38): a 4,000 x 3,000 photo is 4 x 3 = 12 tiles of 1,024 pixels. If each tile false-alarmed like an untouched CASIA JPEG (0.71%, 0.34-1.45%), the chance that at least one tile of an untouched photo is flagged would be 1 - (1 - 0.0071)^12 = 8.2% (4.0-16.1%). Time: 12 tiles x 1.05 megapixels x 13-17 microseconds per pixel = about 3 minutes.
+
+### Analysis
+
+PSCC-Net, never trained on CASIA, is far better on hand-made splices than the project's own network: AUC 0.79 against 0.50 on JPEG files, with a third of the false alarms (0.7% against 2.1%).
+
+At the authors' rule it is cautious. It rarely flags an untouched photo, but it misses 85% of JPEG splices, so "not flagged" does not clear a photo.
+
+Most of its "all files" catch comes from uncompressed TIFF splices (77% caught). The 10 untouched BMP photos were flagged at 20%. Two causes are possible: JPEG compression erases the traces it looks for, or it partly reacts to the absence of compression. Ten photos cannot separate them.
+
+Its strongest result is location: even on splices it did not flag, its most suspicious point falls in the pasted region 79% of the time, 5 times chance.
+
+On copy-moves it catches about as many as the project's own detector (28% against 31%), with slightly more false alarms. Unlike PSCC-Net, the project's detector also shows which region was copied where.
+
+The 8.2% estimate for large photos assumes tiles behave like CASIA photos. CASIA photos are small and mostly detailed, whereas the untouched Apollo photo's smooth moon backdrop scored 1.000 at full resolution (Issue 38). The real rate on large photos is therefore unmeasured, and probably higher.
+
+### Figures
+
+`python -m src.evaluation.casia_benchmark figures` draws the saved results into docs/figures/casia (Decision 42):
+
+- casia_roc.png: ROC curves on JPEG files, PSCC-Net against the project's own splice network and copy-move detector, with each fixed rule as a dot;
+- casia_formats.png: PSCC-Net's rates by file format, with 95% intervals;
+- casia_location.png: the most suspicious point inside the pasted region, against chance;
+- casia_scores.png: how PSCC-Net's scores spread for untouched and spliced JPEG photos, against the 0.5 rule.
+
+### Conclusion
+
+PSCC-Net replaces the project's splice network as the splice check (Decision 41). It is reported as a lead with a place to look, never as a verdict either way. JPEG-only figures are the ones to quote.

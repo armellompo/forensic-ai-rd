@@ -489,3 +489,25 @@ To replace the experimental splice network, a published, pre-trained detector wa
 The repository does not state in words which version its released weights are; its test lists (CASIA-D, NIST16 "for pretrained") point to the pre-trained one. This is recorded as an uncertainty.
 
 PSCC-Net is judged by its authors' own decision rule (probability 0.5 or more), with nothing set on CASIA. Its code is kept in src/ingestion/images/pscc with its MIT licence; its weights are downloaded once from a pinned commit and checked against their SHA-256 hashes.
+
+---
+
+## Decision 41 - PSCC-Net Is the Splice Check, as a Lead with a Place to Look
+
+On CASIA v2 (Experiment 29), PSCC-Net reached AUC 0.79 on JPEG files, against 0.50 for the project's own splice network, and flagged 0.7% of untouched JPEG photos. It is to replace that network in the pipeline and on the question page.
+
+- The authors' rule (0.5 or more) is kept; nothing was set on CASIA.
+- A flag is a lead, shown with its box and most suspicious point (in the pasted region 79% of the time, 5 times chance). "Not flagged" never clears a photo: 85% of JPEG splices were missed.
+- Photos larger than 1,024 pixels are checked in full-resolution tiles by default, with the number of tiles flagged. Shrinking was never measured and proved unstable (Issue 38); it remains only as a quick look (`--shrink`), marked unreliable. A 12-megapixel photo takes about 3 minutes.
+- A flag on a file that is not a JPEG is labelled weaker: on CASIA, uncompressed files were flagged far more often, edited or not (TIFF splices 77%, untouched BMP 2 / 10).
+- Copy-moves stay with the project's own detector, which caught as many (31% against 28%) and shows what was copied where.
+
+---
+
+## Decision 42 - Every Test and Training Run Gets Figures
+
+Results are drawn as well as tabled, so they can be understood at a glance and reused in reports. The figures are made by code from the saved results, never by hand, using the shared style in src/evaluation/charts.py: two colours from a validated palette, plus line styles or hatching so they still read in black and white, 95% intervals on rates, and IEEE column widths.
+
+Figures of public datasets go into docs/figures/<dataset>. Figures about the case collection stay in outputs/, like everything else about it.
+
+The first set is the CASIA v2 test (Experiment 29): `python -m src.evaluation.casia_benchmark figures`.

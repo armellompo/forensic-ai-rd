@@ -28,6 +28,10 @@ Steps (unzip the download into data/ first):
     python -m src.evaluation.casia_benchmark prepare
     python -m src.evaluation.casia_benchmark score
     python -m src.evaluation.casia_benchmark score-pscc
+    python -m src.evaluation.casia_benchmark figures
+
+figures draws the saved results into docs/figures/casia (rates over this
+public dataset only).
 """
 
 import argparse
@@ -76,6 +80,8 @@ DATA_DIRECTORY = "data"
 PREPARED_FILE = "casia.json"
 RESULTS_FILE = "results.json"
 PSCC_RESULTS_FILE = "results_pscc.json"
+
+FIGURES_DIRECTORY = PROJECT_ROOT / "docs" / "figures" / "casia"
 
 DEFAULT_SEED = 2026
 DEFAULT_AUTHENTIC = 1000
@@ -723,6 +729,180 @@ def print_report(
     )
 
 
+def make_figures(
+    directory: Path = DEFAULT_DIRECTORY,
+    figures_directory: Path = FIGURES_DIRECTORY,
+) -> list[Path]:
+    """Charts of the saved results: ROC curves, formats, location, scores.
+
+    Needs PSCC-Net's results; the other detectors' curves are added when
+    their results are there too. Only rates over this public dataset are
+    drawn, nothing about single photos.
+    """
+
+    import matplotlib.pyplot as plt
+
+    from src.evaluation import charts
+
+    charts.use_style()
+
+    pscc = json.loads((directory / PSCC_RESULTS_FILE).read_text(encoding="utf-8"))
+    own_path = directory / RESULTS_FILE
+    own = json.loads(own_path.read_text(encoding="utf-8")) if own_path.is_file() else None
+
+    def jpeg(
+        rows: list[dict[str, object]],
+        kind: str,
+    ) -> list[dict[str, object]]:
+        return [row for row in rows if row["kind"] == kind and row["format"] == "JPEG"]
+
+    saved = []
+
+    # ROC curves on JPEG files, with each check's fixed rule as a dot.
+    figure, axes = plt.subplots(1, 2, figsize=(charts.DOUBLE_COLUMN, 3.5), layout="constrained")
+    panels = (
+        (
+            "Splices, JPEG files",
+            "splice",
+            ("PSCC-Net", pscc["rows"], "pscc_score", pscc["flag_level"]),
+            ("Own splice network", own and own["rows"], "splice_score", own and own["flag_level"]),
+        ),
+        (
+            "Copy-moves, JPEG files",
+            "copy_move",
+            ("PSCC-Net", pscc["rows"], "pscc_score", pscc["flag_level"]),
+            ("Own copy-move detector", own and own["rows"], "inliers", own and own["minimum_inliers"]),
+        ),
+    )
+
+    for axis, (title, kind, *curves) in zip(axes, panels):
+        for (name, rows, key, level), colour, style in zip(curves, (charts.FIRST, charts.SECOND), ("-", "--")):
+            if not rows:
+                continue
+
+            edited, untouched = jpeg(rows, kind), jpeg(rows, "authentic")
+            scores = np.array([row[key] for row in edited + untouched], dtype=float)
+            labels = np.array([True] * len(edited) + [False] * len(untouched))
+            false_alarms, caught = charts.roc_points(scores, labels)
+
+            axis.plot(
+                false_alarms,
+                caught,
+                color=colour,
+                linestyle=style,
+                linewidth=1.6,
+                label=f"{name}, AUC {roc_auc(scores, labels):.2f}",
+            )
+
+            if level is not None:
+                x, y = charts.rule_point(scores, labels, level)
+                axis.plot(x, y, "o", color=colour, markersize=6, markeredgecolor="white", markeredgewidth=1, zorder=3)
+
+        axis.plot([0, 1], [0, 1], color=charts.MUTED, linestyle=":", linewidth=1, label="Chance")
+        axis.set_title(title)
+        axis.set_xlabel("Untouched photos flagged (false alarms)")
+        axis.set_ylabel("Edited photos caught")
+        axis.set_xlim(0, 1)
+        axis.set_ylim(0, 1)
+        axis.set_aspect("equal")
+        axis.xaxis.set_major_formatter(plt.matplotlib.ticker.PercentFormatter(1.0))
+        axis.yaxis.set_major_formatter(plt.matplotlib.ticker.PercentFormatter(1.0))
+        axis.legend(loc="lower right", fontsize=7, handlelength=2.4)
+
+    figure.supxlabel(
+        "Dots: each check's fixed rule (PSCC-Net: its authors' 0.5; the project's own checks: set on COCO).",
+        fontsize=7,
+        color=charts.SECONDARY_INK,
+    )
+    saved.append(charts.save(figure, figures_directory / "casia_roc.png"))
+
+    # PSCC-Net's rates by file format, at its authors' rule.
+    rows = pscc["rows"]
+    others = sorted({row["format"] for row in rows} - {"JPEG"})
+
+    def flagged(
+        kind: str,
+        is_jpeg: bool,
+    ) -> tuple[int, int]:
+        group = [row for row in rows if row["kind"] == kind and (row["format"] == "JPEG") == is_jpeg]
+        return sum(row["pscc_flagged"] for row in group), len(group)
+
+    figure, axis = plt.subplots(figsize=(charts.SINGLE_COLUMN, 2.3))
+    charts.interval_bars(
+        axis,
+        [
+            (label, [flagged(kind, True), flagged(kind, False)])
+            for label, kind in (
+                ("Splices caught", "splice"),
+                ("Copy-moves caught", "copy_move"),
+                ("Untouched photos\nflagged", "authentic"),
+            )
+        ],
+        ["JPEG files", f"Other formats ({', '.join(others)})"],
+    )
+    axis.set_title("PSCC-Net at its authors' rule, by file format")
+    axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, fontsize=7)
+    saved.append(charts.save(figure, figures_directory / "casia_formats.png"))
+
+    # Where it points, against chance.
+    located = [row for row in rows if row["kind"] == "splice" and row["has_mask"]]
+    inside = describe_rate(sum(row["peak_inside"] for row in located), len(located))
+    luck = statistics.mean(row["region_share"] for row in located)
+
+    figure, axis = plt.subplots(figsize=(charts.SINGLE_COLUMN, 1.5))
+    axis.barh(1, inside["rate"], height=0.55, color=charts.FIRST)
+    axis.errorbar(
+        inside["rate"],
+        1,
+        xerr=[[inside["rate"] - inside["ci_low"]], [inside["ci_high"] - inside["rate"]]],
+        color=charts.INK,
+        linewidth=0.8,
+        capsize=2,
+    )
+    axis.barh(0, luck, height=0.55, color=charts.MUTED, hatch="////", edgecolor="white", linewidth=0)
+    axis.text(inside["ci_high"] + 0.015, 1, f"{charts.percent(inside['rate'])}  ({inside['count']} of {len(located)})", va="center", fontsize=7)
+    axis.text(luck + 0.015, 0, f"{charts.percent(luck)}  (the regions' mean share of the photo)", va="center", fontsize=7)
+    axis.set_yticks([1, 0], ["PSCC-Net's most\nsuspicious point", "A point picked\nat random"])
+    axis.set_xlim(0, 1)
+    axis.xaxis.set_major_formatter(plt.matplotlib.ticker.PercentFormatter(1.0))
+    axis.grid(axis="y", visible=False)
+    axis.tick_params(axis="y", length=0)
+    axis.set_title(f"Inside the pasted region ({len(located)} splices)")
+    saved.append(charts.save(figure, figures_directory / "casia_location.png"))
+
+    # How PSCC-Net's scores spread, against its authors' rule.
+    edges = np.linspace(0, 1, 21)
+    figure, axes = plt.subplots(2, 1, figsize=(charts.SINGLE_COLUMN, 3.0), sharex=True, sharey=True, layout="constrained")
+
+    for axis, (label, kind, colour, hatch) in zip(
+        axes,
+        (("Untouched", "authentic", charts.FIRST, ""), ("Spliced", "splice", charts.SECOND, "////")),
+    ):
+        scores = [row["pscc_score"] for row in jpeg(rows, kind)]
+        counts, _ = np.histogram(scores, bins=edges)
+        axis.bar(
+            edges[:-1],
+            counts / max(1, len(scores)),
+            width=0.05,
+            align="edge",
+            color=colour,
+            hatch=hatch,
+            edgecolor="white",
+            linewidth=1,
+        )
+        axis.axvline(pscc["flag_level"], color=charts.INK, linestyle="--", linewidth=0.9)
+        axis.set_title(f"{label} JPEG photos ({len(scores)})", loc="left")
+        axis.set_ylabel("Share")
+        axis.yaxis.set_major_formatter(plt.matplotlib.ticker.PercentFormatter(1.0))
+        axis.grid(axis="x", visible=False)
+
+    axes[0].text(pscc["flag_level"] + 0.01, 0.9, "Flagged from here (0.5)", transform=axes[0].get_xaxis_transform(), fontsize=6.5)
+    axes[1].set_xlabel("PSCC-Net's probability that the photo was edited")
+    saved.append(charts.save(figure, figures_directory / "casia_scores.png"))
+
+    return saved
+
+
 def main() -> None:
     """Prepare or score the CASIA v2 test from the command line."""
 
@@ -730,7 +910,7 @@ def main() -> None:
         description="Test both forgery detectors on CASIA v2.",
     )
 
-    parser.add_argument("step", choices=["prepare", "score", "score-pscc"])
+    parser.add_argument("step", choices=["prepare", "score", "score-pscc", "figures"])
     parser.add_argument("--directory", type=Path, default=DEFAULT_DIRECTORY)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--authentic", type=int, default=DEFAULT_AUTHENTIC)
@@ -756,6 +936,12 @@ def main() -> None:
 
         for warning in prepared["warnings"]:
             print(f"Warning: {warning}")
+
+        return
+
+    if arguments.step == "figures":
+        for path in make_figures(arguments.directory):
+            print(f"Saved {path}")
 
         return
 
