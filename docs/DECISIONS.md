@@ -474,3 +474,18 @@ The set was written for the demo and is used to improve it, so it is a developme
 How often a word or name appears in a file is counted by the code over the whole file, with every place listed and quoted, and never left to the model, which sees only a few passages.
 
 Answers list as sources only the passages they cite; the other passages the model read are kept, folded away, as "Also read, not cited", so they cannot be mistaken for evidence.
+
+---
+
+## Decision 40 - A Published Splice Detector Must Never Have Seen the Test Set
+
+To replace the experimental splice network, a published, pre-trained detector was looked for that runs offline on the CPU, has weights and a licence that can be used, and was not trained on the data it will be tested on.
+
+- CAT-Net (Kwon et al.): the best licence (code Apache 2.0, weights CC-BY 4.0), but trained on CASIA v2, so a CASIA v2 test would measure memory, not generalisation.
+- TruFor (Guillaro et al., CVPR 2023): strong, but licensed for informational and non-profit use only, and trained on a set that includes CASIA v2.
+- ManTra-Net (Wu et al., CVPR 2019): trained on synthetic data only, but academic and non-commercial use only, and written for TensorFlow 1.
+- PSCC-Net (Liu et al., IEEE TCSVT 2022): chosen. MIT licence, PyTorch, about 3.6 million parameters (15 MB of weights) and runs on the CPU. The paper states that the pre-trained model learned only from a synthetic dataset of about 380,000 images (COCO, KCMI, VISION and Dresden), and that CASIA v2 was used only for a separately fine-tuned version.
+
+The repository does not state in words which version its released weights are; its test lists (CASIA-D, NIST16 "for pretrained") point to the pre-trained one. This is recorded as an uncertainty.
+
+PSCC-Net is judged by its authors' own decision rule (probability 0.5 or more), with nothing set on CASIA. Its code is kept in src/ingestion/images/pscc with its MIT licence; its weights are downloaded once from a pinned commit and checked against their SHA-256 hashes.

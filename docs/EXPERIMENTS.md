@@ -976,3 +976,23 @@ All 9 agree. In the demonstration the model had answered "twice" for a name; for
 ### Notes
 
 Counts include running page headers in PDFs ("KATZ v. UNITED STATES" heads many pages), and the answer says so. Plurals and other forms of a word are not counted.
+
+---
+
+## Experiment 29 - Pre-Trained PSCC-Net on CASIA v2
+
+### Setup
+
+PSCC-Net (Liu et al., 2022), pre-trained by its authors on synthetic forgeries only (Decision 40), run offline on the CPU from src/ingestion/images/pscc_check with weights from commit 53e5ff7 of the authors' repository, checked by SHA-256. All released weights loaded into the project's copy with every layer matching.
+
+Implementation check (not an evaluation; the authors' own demonstration images): the 6 untouched images scored 0.001-0.004 and the 6 edited ones (2 splices, 2 copy-moves, 2 removals) scored 1.000, as in the authors' repository.
+
+Speed on the laptop's CPU: about 0.9 s for 256 x 256, 1.6 s for 384 x 288, 13.4 s for 1,024 x 768.
+
+Test: the same fixed CASIA v2 sample as Experiment 25 (1,000 untouched, 750 splices, 750 copy-moves; seed 2026), at full size, judged by the authors' rule (probability 0.5 or more), also on JPEG files only (Decision 32). Location, on splices with a corrected mask: whether the most suspicious point falls in the pasted region, against the chance of that (the region's share of the photo), and the mean overlap (F1) of the marked pixels with the region.
+
+`python -m src.evaluation.casia_benchmark score-pscc`
+
+### Results
+
+Pending: run on the laptop, about 1-2 hours.

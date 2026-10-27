@@ -19,9 +19,15 @@ The masks (Tp_*_gt.png) come separately, from the corrected set at
 github.com/namtpham/casia2groundtruth; without them, location is not
 scored.
 
+score-pscc tests the pre-trained PSCC-Net (src/ingestion/images/pscc_check)
+on the same sample. Its weights were trained on synthetic forgeries, not
+on CASIA, so this is an unseen test for it too; it is judged by its
+authors' own rule (probability 0.5 or more), with nothing set on CASIA.
+
 Steps (unzip the download into data/ first):
     python -m src.evaluation.casia_benchmark prepare
     python -m src.evaluation.casia_benchmark score
+    python -m src.evaluation.casia_benchmark score-pscc
 """
 
 import argparse
@@ -69,6 +75,7 @@ DEFAULT_DIRECTORY = (
 DATA_DIRECTORY = "data"
 PREPARED_FILE = "casia.json"
 RESULTS_FILE = "results.json"
+PSCC_RESULTS_FILE = "results_pscc.json"
 
 DEFAULT_SEED = 2026
 DEFAULT_AUTHENTIC = 1000
@@ -447,6 +454,203 @@ def score(
     }
 
 
+def pscc_measures(
+    edited: list[dict[str, object]],
+    authentic: list[dict[str, object]],
+) -> dict[str, object]:
+    """AUC, detection and false alarms of PSCC-Net at its own 0.5 rule."""
+
+    auc = None
+
+    if edited and authentic:
+        auc = round(
+            roc_auc(
+                np.array([row["pscc_score"] for row in edited + authentic]),
+                np.array([True] * len(edited) + [False] * len(authentic)),
+            ),
+            4,
+        )
+
+    return {
+        "edited": len(edited),
+        "authentic": len(authentic),
+        "auc": auc,
+        "detected": describe_rate(sum(row["pscc_flagged"] for row in edited), len(edited)),
+        "false_alarms": describe_rate(sum(row["pscc_flagged"] for row in authentic), len(authentic)),
+    }
+
+
+def mask_at_size(
+    mask: np.ndarray,
+    size: tuple[int, int],
+) -> np.ndarray:
+    """A predicted mask at the photo's own size (width, height)."""
+
+    if mask.shape == (size[1], size[0]):
+        return mask
+
+    shrunk = Image.fromarray(np.clip(mask * 255, 0, 255).astype(np.uint8))
+
+    return np.asarray(shrunk.resize(size, Image.BILINEAR), dtype=np.float32) / 255
+
+
+def score_pscc(
+    directory: Path = DEFAULT_DIRECTORY,
+    scorer=None,
+) -> dict[str, object]:
+    """Run PSCC-Net on the prepared sample and measure it.
+
+    Location, on splices with a usable mask: whether the most suspicious
+    point is in the pasted region, against the chance of that (the
+    region's share of the photo), and the overlap (F1) of the marked
+    pixels with the region.
+    """
+
+    from src.ingestion.images.pscc_check import FLAG_LEVEL, MASK_LEVEL
+
+    prepared = json.loads(
+        (directory / PREPARED_FILE).read_text(
+            encoding="utf-8"
+        )
+    )
+
+    rows = []
+    seconds = []
+
+    for index, entry in enumerate(prepared["entries"], start=1):
+        started = time.perf_counter()
+
+        with Image.open(directory / entry["path"]) as image:
+            image.load()
+            size = image.size
+            result = scorer(image)
+
+        row = {
+            "path": entry["path"],
+            "kind": entry["kind"],
+            "format": entry["format"],
+            "pscc_score": result["score"],
+            "pscc_flagged": bool(result["suspected"]),
+            "has_mask": False,
+        }
+
+        region = load_mask(directory, entry, size)
+
+        if region is not None and entry["kind"] == "splice":
+            marked = mask_at_size(result["mask"], size) >= MASK_LEVEL
+            overlap = int((marked & region).sum())
+            total = int(marked.sum() + region.sum())
+            column = min(max(int(result["peak"][0]), 0), size[0] - 1)
+            line = min(max(int(result["peak"][1]), 0), size[1] - 1)
+
+            row.update(
+                {
+                    "has_mask": True,
+                    "peak_inside": bool(region[line, column]),
+                    "region_share": float(region.mean()),
+                    "f1": 2 * overlap / total if total else 0.0,
+                }
+            )
+
+        rows.append(row)
+        seconds.append(time.perf_counter() - started)
+
+        if index % 100 == 0:
+            left = statistics.mean(seconds) * (len(prepared["entries"]) - index)
+
+            print(
+                f"  {index}/{len(prepared['entries'])} photos, "
+                f"about {left / 60:.0f} min left",
+                flush=True,
+            )
+
+    def of_kind(
+        kind: str,
+        jpeg_only: bool = False,
+    ) -> list[dict[str, object]]:
+        return [
+            row
+            for row in rows
+            if row["kind"] == kind
+            and (not jpeg_only or row["format"] == "JPEG")
+        ]
+
+    located = [row for row in of_kind("splice") if row["has_mask"]]
+
+    return {
+        "flag_level": FLAG_LEVEL,
+        "sampled": prepared["sampled"],
+        "splices": {
+            "all": pscc_measures(of_kind("splice"), of_kind("authentic")),
+            "jpeg_only": pscc_measures(of_kind("splice", True), of_kind("authentic", True)),
+        },
+        "copy_moves": {
+            "all": pscc_measures(of_kind("copy_move"), of_kind("authentic")),
+            "jpeg_only": pscc_measures(of_kind("copy_move", True), of_kind("authentic", True)),
+        },
+        "location": {
+            "with_mask": len(located),
+            "peak_inside": describe_rate(sum(row["peak_inside"] for row in located), len(located)),
+            "by_luck": (
+                round(statistics.mean(row["region_share"] for row in located), 4)
+                if located
+                else None
+            ),
+            "mean_f1": (
+                round(statistics.mean(row["f1"] for row in located), 4)
+                if located
+                else None
+            ),
+        },
+        "median_seconds": (
+            round(statistics.median(seconds), 3)
+            if seconds
+            else None
+        ),
+        "rows": rows,
+    }
+
+
+def print_pscc_report(
+    report: dict[str, object],
+) -> None:
+    """Print PSCC-Net's results on CASIA v2."""
+
+    print()
+    print("=" * 80)
+    print("PSCC-Net (pre-trained, never trained on CASIA) on CASIA v2")
+    print("=" * 80)
+    print(f"Sample: {report['sampled']}")
+    print(f"Median time per photo: {report['median_seconds']} s")
+    print(f"Rule: edited when the probability is {report['flag_level']} or more (the authors' own)")
+
+    for title, key in (("Splices", "splices"), ("Copy-moves", "copy_moves")):
+        print()
+        print(f"{title}:")
+
+        for label, part in (("All files", "all"), ("JPEG files only", "jpeg_only")):
+            result = report[key][part]
+            auc = f"{result['auc']:.3f}" if result["auc"] is not None else "-"
+
+            print(
+                f"  {label:<16} AUC {auc}   caught "
+                f"{rate_text(result['detected'], result['edited'])}   "
+                f"untouched flagged {rate_text(result['false_alarms'], result['authentic'])}"
+            )
+
+    location = report["location"]
+
+    if location["with_mask"]:
+        print()
+        print(f"Location (splices with a mask: {location['with_mask']}):")
+        print(
+            f"  Most suspicious point in the pasted region: "
+            f"{rate_text(location['peak_inside'], location['with_mask'])}   "
+            f"by luck: {location['by_luck']:.0%}"
+        )
+        print(f"  Overlap of marked pixels with the region (mean F1): {location['mean_f1']:.3f}")
+
+
 def rate_text(
     rate: dict[str, object],
     total: int,
@@ -526,7 +730,7 @@ def main() -> None:
         description="Test both forgery detectors on CASIA v2.",
     )
 
-    parser.add_argument("step", choices=["prepare", "score"])
+    parser.add_argument("step", choices=["prepare", "score", "score-pscc"])
     parser.add_argument("--directory", type=Path, default=DEFAULT_DIRECTORY)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--authentic", type=int, default=DEFAULT_AUTHENTIC)
@@ -552,6 +756,29 @@ def main() -> None:
 
         for warning in prepared["warnings"]:
             print(f"Warning: {warning}")
+
+        return
+
+    if arguments.step == "score-pscc":
+        from src.ingestion.images.pscc_check import load_networks, score_image
+
+        networks = load_networks()
+        started = time.perf_counter()
+
+        report = score_pscc(
+            arguments.directory,
+            scorer=lambda image: score_image(networks, image),
+        )
+
+        (arguments.directory / PSCC_RESULTS_FILE).write_text(
+            json.dumps(report, indent=2),
+            encoding="utf-8",
+        )
+
+        print_pscc_report(report)
+        print()
+        print(f"Took {(time.perf_counter() - started) / 60:.0f} min")
+        print(f"Results: {arguments.directory / PSCC_RESULTS_FILE}")
 
         return
 

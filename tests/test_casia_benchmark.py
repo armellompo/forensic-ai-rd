@@ -2,12 +2,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 from src.evaluation.casia_benchmark import (
     parse_casia_name,
     prepare,
     score,
+    score_pscc,
 )
 
 
@@ -229,6 +231,59 @@ class TestCasiaBenchmark(
             copy_move["on_splices"]["count"],
             0,
         )
+
+    def test_pscc_is_scored_with_its_own_rule_and_the_masks(
+        self,
+    ):
+        prepare(
+            self.directory,
+            seed=0,
+            authentic=2,
+            per_type=2,
+        )
+
+        def pscc_scorer(
+            image,
+        ):
+            width, height = image.size
+            edited = image.size != SIZES["authentic"]
+            spliced = image.size == SIZES["splice"]
+            mask = np.zeros((height, width))
+
+            # Inside the true pasted region, which is (10, 10) to (40, 40).
+            if spliced:
+                mask[15:35, 15:35] = 0.9
+
+            return {
+                "score": 0.9 if edited else 0.1,
+                "suspected": edited,
+                "mask": mask,
+                "peak": [20, 20] if spliced else [0, 0],
+            }
+
+        report = score_pscc(
+            self.directory,
+            scorer=pscc_scorer,
+        )
+
+        splices = report["splices"]
+
+        self.assertEqual(report["flag_level"], 0.5)
+        self.assertEqual(splices["all"]["auc"], 1.0)
+        self.assertEqual(
+            (splices["all"]["detected"]["count"], splices["all"]["false_alarms"]["count"]),
+            (2, 0),
+        )
+        self.assertEqual(splices["jpeg_only"]["edited"], 1)
+        self.assertEqual(report["copy_moves"]["all"]["detected"]["count"], 2)
+
+        location = report["location"]
+
+        # One splice has a mask; its peak is inside and its mask overlaps.
+        self.assertEqual(location["with_mask"], 1)
+        self.assertEqual(location["peak_inside"]["count"], 1)
+        self.assertGreater(location["mean_f1"], 0.3)
+        self.assertLess(location["by_luck"], 0.5)
 
 
 if __name__ == "__main__":

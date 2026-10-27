@@ -822,3 +822,31 @@ Experiment 28: 9 of 9 counts on the two demonstration documents equal an indepen
 ### Lesson
 
 A language model shown a few passages cannot count across a document; anything exact (counts, lists of every place) should be computed, with the model only for language.
+
+---
+
+## Issue 38 - PSCC-Net Is Unreliable on Shrunk Photos and Smooth Areas
+
+### Problem
+
+The network works on the image at full size, about 13 seconds per 1,024-pixel image on the laptop's CPU, so large photos were shrunk to 1,024 pixels first. On the Apollo 11 portrait (8,164 x 6,552), both the original and the copy-move version then scored 0.99 with the whole photo marked; shrinking with a different filter gave 0.72 and 6-14% marked.
+
+### Investigation
+
+1,024-pixel crops at full resolution, without shrinking:
+
+| Crop | Original photo | Copy-move version |
+|---|---|---|
+| Around the pasted flag | 0.008, nothing marked | 0.367, 6.5% marked: box (1,247, 791)-(1,835, 1,361), where the flag was pasted at (1,250, 800)-(1,830, 1,350) |
+| A face | 0.003, nothing marked | 0.010, nothing marked |
+| Smooth moon backdrop | 1.000, 99.6% marked | 1.000, nothing marked |
+
+At full resolution the mask found the pasted region almost exactly, and real detail scored near 0. The smooth backdrop was flagged as edited in the untouched photo.
+
+### Resolution
+
+Results on shrunk photos are marked as such and the command warns that they are unreliable. CASIA v2 images (at most 800 pixels) are scored at full size. Whether photos should be checked in full-resolution tiles is decided after the CASIA v2 test; at about 13 microseconds per pixel, a 12-megapixel photo would take about 2.5 minutes on the CPU.
+
+### Lesson
+
+Resizing is itself a trace that forgery detectors respond to: a detector must see the photo as it was saved.

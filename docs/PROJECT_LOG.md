@@ -510,6 +510,8 @@ Held-out tests on hand-made forgeries:
 
 The splice network is therefore reported as experimental. The next step for splicing is training on realistic forgeries, or adopting a published detector.
 
+On 2026-10-24 a published detector was adopted for testing: the pre-trained PSCC-Net (Liu et al., 2022; MIT licence), chosen because its authors trained it on synthetic forgeries only, so CASIA v2 is an unseen test for it (Decision 40). It runs offline on the CPU, its weights are checked by SHA-256, and on the authors' own sample images it reproduced their results. On a large photo it proved unreliable once shrunk, but at full resolution it marked a pasted region almost exactly (Issue 38). Its CASIA v2 test is Experiment 29.
+
 ---
 
 ## 22. Offline Question Answering on a Single File (2026-10-20 to 2026-10-21)
