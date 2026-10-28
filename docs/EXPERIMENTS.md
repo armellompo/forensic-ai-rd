@@ -1100,6 +1100,31 @@ False alarms matter more here than misses. Each one costs a reviewer time. When 
 
 The share of each photo's tiles that were flagged separates the two: `python -m src.ingestion.images.pscc_check stats` (counts only, with a chart in outputs/figures).
 
+### Tile Counts (2026-10-28)
+
+`python -m src.ingestion.images.pscc_check stats`, from the saved results (counts only; chart in outputs/figures/pscc_collection.png).
+
+| Measure | Value |
+|---|---|
+| Photos checked whole (one tile) | 0 of 100 |
+| Tiles per photo | 1,877 / 100 = 18.8 |
+| Tiles flagged | 969 of 1,877 (51.6%, 49.4-53.9%; too narrow, as tiles of one photo are not independent) |
+| Photos with no tile flagged | 19 |
+| Photos with up to 10% of tiles flagged | 7 |
+| Photos with 10-25% | 8 |
+| Photos with 25-50% | 12 |
+| Photos with over 50% | 54 (44-63%) |
+| Score quartiles (most suspicious tile) | 0.748, 0.994, 1.000 |
+| Median share of the photo marked, when flagged | 90.4% |
+
+Calculations:
+
+- At the CASIA rate, 1,877 tiles would give about 1,877 x 0.0071 = 13 flagged tiles; 969 is about 73 times that.
+- A quarter of the photos had a most suspicious tile below 0.748; half scored 0.994 or more.
+- On CASIA, a pasted region covered 16% of the photo on average; a flagged project photo had 90% of its pixels marked.
+
+The second cause is the right one. Half of all tiles were flagged, not one or two per photo, and when a photo was flagged almost all of it was marked. So the network reacts to full-size phone photos as a whole (their noise, sharpening and noise reduction), not to a local edit, and having many tiles is not the problem. A rule based on how many tiles are flagged cannot fix this: even a single full-size tile was flagged about half the time.
+
 ### Conclusion
 
 On photos larger than 1,024 pixels, a PSCC-Net flag at its authors' rule says almost nothing (Decision 43). It stays the splice check for photos the size it was measured at.

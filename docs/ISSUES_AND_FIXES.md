@@ -870,7 +870,13 @@ The collection is not known to hold more than a few edited photos: the owner nam
 - If PSCC-Net caught every edited photo, at most 5 / 81 = 6.2% of its flags would be right (1 / 81 = 1.2% if only the named photo is edited).
 - JPEG and HEIC or PNG were flagged at the same rate, so the file format is not the cause.
 
-Two causes remain: many tiles per photo, or full-size phone photos looking edited to the network (smooth areas, sharpening, noise reduction). `python -m src.ingestion.images.pscc_check stats` separates them from the saved results, counting only (photos by the share of their tiles flagged).
+Two causes were possible: many tiles per photo, or full-size phone photos looking edited to the network (smooth areas, sharpening, noise reduction). `python -m src.ingestion.images.pscc_check stats` separated them from the saved results, counting only:
+
+- 969 of 1,877 tiles were flagged (51.6%), about 73 times the 13 expected at the CASIA rate;
+- 54 of the 100 photos had more than half of their tiles flagged, and only 19 had none;
+- a flagged photo had a median 90% of its pixels marked as edited, against a 16% mean pasted region on CASIA.
+
+So it is the second cause: the network reacts to full-size phone photos themselves, all over the photo. Fewer tiles, or a rule on how many tiles are flagged, cannot fix it.
 
 ### Resolution
 
@@ -880,7 +886,7 @@ Decision 43: PSCC-Net is used only on photos up to 1,024 pixels, the size its ru
 - The pipeline leaves larger photos out unless `--all-sizes` is given.
 - The single-photo command warns that its result on a large photo is not calibrated.
 
-A rule for full-size photos is to be set on public, untouched phone photos (VISION), never on the case collection.
+Whether PSCC-Net can be used on full-size photos at all is to be measured on public, untouched phone photos (VISION), never on the case collection: at full size in tiles, and shrunk to 1,024 pixels like the CASIA photos it handled well.
 
 ### Lesson
 

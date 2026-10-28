@@ -523,5 +523,5 @@ In full-resolution tiles, PSCC-Net flagged 81 of the 100 project photos (Experim
 
 - The question page runs it only on photos up to 1,024 pixels. On a larger photo the check shows as not run, with the reason.
 - The pipeline checks only photos up to 1,024 pixels, unless `--all-sizes` is given (for research).
-- Before it is used on larger photos again, a rule must be set for them on public, untouched phone photos (for example VISION's), never on the case collection.
+- Before it is used on larger photos again, a rule must be set for them on public, untouched phone photos (for example VISION's), never on the case collection. A rule on how many tiles are flagged cannot work: half of all tiles of the project photos were flagged (Experiment 30).
 - The single-photo command still tiles a large photo, and warns that the result is not calibrated.
