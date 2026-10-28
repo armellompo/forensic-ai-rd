@@ -1051,3 +1051,55 @@ The 8.2% estimate for large photos assumes tiles behave like CASIA photos. CASIA
 ### Conclusion
 
 PSCC-Net replaces the project's splice network as the splice check (Decision 41). It is reported as a lead with a place to look, never as a verdict either way. JPEG-only figures are the ones to quote.
+
+---
+
+## Experiment 30 - PSCC-Net on the 100 Project Photos (Full Size, in Tiles)
+
+### Setup
+
+The 100 photos of the project collection (63 JPEG, 37 HEIC or PNG), checked at full resolution in overlapping 1,024-pixel tiles (Decision 41), and judged by the authors' rule: flagged when the most suspicious tile reaches 0.5.
+
+The collection has no ground truth. Its owner named one photo as edited, and the re-save check flagged 5 of the 100.
+
+`python -m src.ingestion.images.pscc_check collection` (only counts were reported back)
+
+### Results (2026-10-28; 246.5 min, no failed files)
+
+| Format | Photos | Flagged |
+|---|---|---|
+| JPEG | 63 | 51 (81%, 70-89%) |
+| HEIC or PNG | 37 | 30 (81%, 66-91%) |
+| All | 100 | 81 (81%, 72-87%) |
+
+For comparison, the project's old splice network flagged 3 of 63 JPEG (4.8%) and 0 of 37 others on the same photos (Experiment 24).
+
+### Calculations
+
+- Against untouched CASIA JPEGs (Experiment 29): 81% / 0.71% = about 114 times the false-alarm rate measured there.
+- Against the estimate made before this run (Experiment 29: 8.2%, 4.0-16.1%, if tiles behaved like CASIA photos): 81% / 8.2% = about 10 times, far outside its interval.
+- Time: 246.5 min / 100 photos = 2.5 min per photo.
+- What a flag is worth: if the collection holds k edited photos and PSCC-Net flagged every one of them, at most k of its 81 flags are right, a share of k / 81. With k = 5 (every photo the re-save check flagged, a generous count), 5 / 81 = 6.2%; with k = 1 (the photo named as edited), 1 / 81 = 1.2%. At best, about 1 flag in 16 could point at a real edit.
+
+### Why the estimate before the run was wrong
+
+The 8.2% estimate made two assumptions: that each 1,024-pixel tile of a phone photo false-alarms as rarely as a whole untouched CASIA photo, and that tiles false-alarm independently. Neither held. CASIA photos are small and were scaled down, which removes much of a camera's fine noise. A full-size phone tile keeps the sensor noise, the sharpening and the noise reduction that phones apply, and often a large smooth area such as sky or a wall. The moon backdrop of Issue 38 was already one such case; the estimate wrongly treated it as rare.
+
+### Analysis
+
+The collection is not known to hold more than a few edited photos, so most of the 81 flags are false alarms. The authors' rule held on CASIA (small photos, checked whole), but not on full-size phone photos in tiles.
+
+JPEG and HEIC or PNG photos were flagged at the same rate (81% each). This points to the photos' size and content rather than their file format.
+
+Two causes are still possible:
+
+- many tiles per photo, each one another chance of a false alarm;
+- the photos themselves looking edited to the network: smooth areas such as the moon backdrop of Issue 38, and the sharpening and noise reduction that phones apply.
+
+False alarms matter more here than misses. Each one costs a reviewer time. When most photos are flagged, a flag stops meaning anything. Worst of all, it can wrongly cast doubt on a genuine photo, which in an investigation is a serious error.
+
+The share of each photo's tiles that were flagged separates the two: `python -m src.ingestion.images.pscc_check stats` (counts only, with a chart in outputs/figures).
+
+### Conclusion
+
+On photos larger than 1,024 pixels, a PSCC-Net flag at its authors' rule says almost nothing (Decision 43). It stays the splice check for photos the size it was measured at.

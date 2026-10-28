@@ -12,6 +12,7 @@ from src.evaluation.casia_benchmark import (
     make_figures,
 )
 from src.evaluation.charts import (
+    open_figures,
     roc_points,
     rule_point,
 )
@@ -126,6 +127,28 @@ class TestCasiaFigures(
             (directory / PSCC_RESULTS_FILE).write_text(json.dumps(pscc), encoding="utf-8")
 
             self.assertEqual(len(make_figures(directory, directory / "figures")), 4)
+
+
+class TestOpenFigures(
+    unittest.TestCase
+):
+
+    def test_every_chart_is_opened_and_a_failure_does_not_stop_the_rest(
+        self,
+    ):
+        opened = []
+
+        def opener(
+            path,
+        ):
+            if path.name == "broken.png":
+                raise OSError("no image viewer")
+
+            opened.append(path.name)
+
+        open_figures([Path("roc.png"), Path("broken.png"), Path("scores.png")], opener=opener)
+
+        self.assertEqual(opened, ["roc.png", "scores.png"])
 
 
 if __name__ == "__main__":

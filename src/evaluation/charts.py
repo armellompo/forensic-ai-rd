@@ -7,8 +7,14 @@ second cue (line style or hatching) so they still read in black and white.
 
 Only public-dataset results go into docs/figures; charts about the case
 collection stay in outputs/, like everything else about it.
+
+Commands that draw charts open them at the end in the computer's own
+image viewer (offline), unless they are run with --no-show.
 """
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -173,6 +179,27 @@ def interval_bars(
     axis.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
     axis.grid(axis="y", visible=False)
     axis.tick_params(axis="y", length=0)
+
+
+def open_figures(
+    paths: list[Path],
+    opener=None,
+) -> None:
+    """Show saved charts in the default image viewer; a failure only prints why."""
+
+    if opener is None:
+        if sys.platform == "win32":
+            opener = os.startfile
+        else:
+            command = "open" if sys.platform == "darwin" else "xdg-open"
+            opener = lambda path: subprocess.run([command, str(path)], check=False)
+
+    for path in paths:
+        try:
+            opener(path)
+
+        except OSError as error:
+            print(f"Could not open {path}: {error}")
 
 
 def save(

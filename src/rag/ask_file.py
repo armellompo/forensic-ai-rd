@@ -88,11 +88,12 @@ PHOTO_EXTENSIONS = {
 EXCERPT_CHARACTERS = 500
 PHOTO_ANSWER_TOKENS = 400
 
-# The splice check runs here only up to about 5 minutes (24 tiles, about
-# 25 megapixels; 9-14 s per tile measured); larger photos are checked from
-# the command line.
-SPLICE_TILE_LIMIT = 24
-SECONDS_PER_TILE = 12
+# Why the splice check is not run on larger photos (Decision 43).
+SPLICE_SIZE_NOTE = (
+    "not run on photos larger than {side} pixels: at full size it flagged "
+    "81 of 100 project photos, far more than are plausibly edited "
+    "(Experiment 30), so its rule is not calibrated for them"
+)
 
 PHOTO_INSTRUCTIONS = (
     "You are a forensic photo analysis assistant working offline. "
@@ -421,25 +422,19 @@ def load_photo_tools() -> dict[str, object]:
 
     try:
         from src.ingestion.images.pscc_check import (
+            MAX_SIDE,
             load_networks,
             score_tiled,
-            tile_count,
         )
 
         networks = load_networks()
 
-        # Full resolution, in tiles for large photos (Decision 41).
+        # Only at the size its rule was measured at (Decisions 41 and 43).
         def splice(
             image: Image.Image,
         ) -> dict[str, object]:
-            tiles = tile_count(*image.size)
-
-            if tiles > SPLICE_TILE_LIMIT:
-                raise ValueError(
-                    f"not run here: {tiles} full-resolution tiles would take about "
-                    f"{tiles * SECONDS_PER_TILE / 60:.0f} minutes; run "
-                    "python -m src.ingestion.images.pscc_check check <photo>"
-                )
+            if max(image.size) > MAX_SIDE:
+                raise ValueError(SPLICE_SIZE_NOTE.format(side=f"{MAX_SIDE:,}"))
 
             return score_tiled(networks, image)
 

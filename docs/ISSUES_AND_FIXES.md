@@ -847,8 +847,41 @@ At full resolution the mask found the pasted region almost exactly, and real det
 
 Results on shrunk photos are marked as such and the command warns that they are unreliable. CASIA v2 images (at most 800 pixels) are scored at full size. Whether photos should be checked in full-resolution tiles is decided after the CASIA v2 test; at about 13 microseconds per pixel, a 12-megapixel photo would take about 2.5 minutes on the CPU.
 
-A full-resolution tiled check was then added (overlapping 1,024-pixel tiles; the most suspicious tile gives the score and the box, and the marked share counts each pixel once). It was first used only when asked for, until the CASIA v2 test (Experiment 29) measured the network's false alarms on untouched photos: 0.7% of JPEG files. If tiles behaved like those photos, an untouched 12-tile photo would have one flagged tile 8% of the time (4-16%). Since shrinking was never measured, tiles became the default (Decision 41), with the number of flagged tiles reported. Shrinking remains as `--shrink`, with its warning. The moon backdrop shows that smooth areas can push the real rate higher, so a single flagged tile in a large photo is a weak lead.
+A full-resolution tiled check was then added (overlapping 1,024-pixel tiles; the most suspicious tile gives the score and the box, and the marked share counts each pixel once). It was first used only when asked for, until the CASIA v2 test (Experiment 29) measured the network's false alarms on untouched photos: 0.7% of JPEG files. If tiles behaved like those photos, an untouched 12-tile photo would have one flagged tile 8% of the time (4-16%). Since shrinking was never measured, tiles became the default (Decision 41), with the number of flagged tiles reported. Shrinking remains as `--shrink`, with its warning. The moon backdrop shows that smooth areas can push the real rate higher, so a single flagged tile in a large photo is a weak lead. On the 100 project photos the tiled check then flagged 81 (Experiment 30), so PSCC-Net is now used only on photos up to 1,024 pixels (Decision 43).
 
 ### Lesson
 
 Resizing is itself a trace that forgery detectors respond to: a detector must see the photo as it was saved.
+
+---
+
+## Issue 39 - PSCC-Net Flags Most Full-Size Phone Photos (False Alarms)
+
+### Problem
+
+On CASIA v2, PSCC-Net flagged 7 of 990 untouched JPEG photos (0.7%), at its authors' rule of 0.5 (Experiment 29). Run over the 100 project photos at full resolution, in 1,024-pixel tiles, it flagged 81 (72-87%): 51 of 63 JPEG and 30 of 37 HEIC or PNG (Experiment 30).
+
+The collection is not known to hold more than a few edited photos: the owner named one, and the re-save check flagged 5. So most of the 81 flags are false alarms.
+
+### Investigation
+
+- 81% / 0.71% = about 114 times the CASIA false-alarm rate.
+- 81% / 8.2% = about 10 times the estimate made before the run, far outside its 4.0-16.1% interval.
+- If PSCC-Net caught every edited photo, at most 5 / 81 = 6.2% of its flags would be right (1 / 81 = 1.2% if only the named photo is edited).
+- JPEG and HEIC or PNG were flagged at the same rate, so the file format is not the cause.
+
+Two causes remain: many tiles per photo, or full-size phone photos looking edited to the network (smooth areas, sharpening, noise reduction). `python -m src.ingestion.images.pscc_check stats` separates them from the saved results, counting only (photos by the share of their tiles flagged).
+
+### Resolution
+
+Decision 43: PSCC-Net is used only on photos up to 1,024 pixels, the size its rule was measured at.
+
+- On the question page, a larger photo shows the splice check as not run, with the reason.
+- The pipeline leaves larger photos out unless `--all-sizes` is given.
+- The single-photo command warns that its result on a large photo is not calibrated.
+
+A rule for full-size photos is to be set on public, untouched phone photos (VISION), never on the case collection.
+
+### Lesson
+
+A false-alarm rate measured on one kind of photo does not carry over to another. Before a rule is trusted on the photos a case will hold, it must be measured on untouched photos of the same kind, at the same size.

@@ -25,15 +25,21 @@ spliced ones (Experiment 29), so no flag does not clear a photo; and it
 flagged uncompressed files far more often, so a flag on a file that is not
 a JPEG is weaker.
 
+At full size, in tiles, it flagged 81 of the 100 project photos, far more
+than are plausibly edited (Experiment 30): its rule holds only for photos
+the size it was measured at, up to MAX_SIDE pixels (Decision 43).
+
 collection runs it over every photo record of the pipeline (the record's
-pscc_check); photos already checked are skipped, so an interrupted run
-picks up where it stopped.
+pscc_check), by default only on photos up to MAX_SIDE pixels; photos
+already checked are skipped, so an interrupted run picks up where it
+stopped. stats prints counts only, and draws them into outputs/figures.
 
 Examples:
     python -m src.ingestion.images.pscc_check download
     python -m src.ingestion.images.pscc_check check photo.jpg
     python -m src.ingestion.images.pscc_check check photo.jpg --shrink
     python -m src.ingestion.images.pscc_check collection
+    python -m src.ingestion.images.pscc_check stats
 """
 
 import argparse
@@ -93,6 +99,9 @@ FLAG_LEVEL = 0.5
 
 # A pixel counts as marked when the mask reaches this value.
 MASK_LEVEL = 0.5
+
+# Charts about the case collection stay with the case outputs.
+FIGURES_DIRECTORY = Path(__file__).resolve().parents[3] / "outputs" / "figures"
 
 # Full-resolution tiles overlap by this many pixels, so an edit on a tile
 # border is seen whole by at least one tile.
@@ -351,8 +360,13 @@ def process_pscc_checks(
     source_root: Path | None = None,
     scorer=None,
     redo: bool = False,
+    all_sizes: bool = False,
 ) -> dict[str, object]:
-    """Add PSCC-Net's check to every photo record that does not have it yet."""
+    """Add PSCC-Net's check to every photo record that does not have it yet.
+
+    Photos larger than MAX_SIDE pixels are left out unless all_sizes is
+    set: its rule was not calibrated for them (Decision 43).
+    """
 
     from src.ingestion.images.jpeg_structure import JPEG_FORMATS
     from src.ingestion.images.photo_describer import find_record_paths, load_source_root
@@ -371,6 +385,7 @@ def process_pscc_checks(
     failures = []
     checked = 0
     skipped = 0
+    too_large = 0
 
     for record_path in find_record_paths(record_directory):
         record = json.loads(record_path.read_text(encoding="utf-8"))
@@ -380,6 +395,11 @@ def process_pscc_checks(
 
         relative_path = record["relative_path"]
         check = record.get("pscc_check")
+        width, height = record.get("width"), record.get("height")
+
+        if not all_sizes and isinstance(width, int) and isinstance(height, int) and max(width, height) > MAX_SIDE:
+            too_large += 1
+            continue
 
         if redo or not (isinstance(check, dict) and check.get("sha256") == record["sha256"]):
             try:
@@ -444,6 +464,7 @@ def process_pscc_checks(
     return {
         "checked": checked,
         "skipped": skipped,
+        "too_large": too_large,
         "flag_level": FLAG_LEVEL,
         "by_format": counts,
         "flagged": flagged,
@@ -464,6 +485,7 @@ def print_summary(
     print("=" * 80)
     print(f"Checked now:     {summary['checked']}")
     print(f"Already checked: {summary['skipped']}")
+    print(f"Left out:        {summary['too_large']} larger than {MAX_SIDE} pixels (--all-sizes checks them)")
     print(f"Failed files:    {summary['failed_files']}")
     print(f"Rule:            edited when the probability is {summary['flag_level']} or more")
     print(f"Time:            {summary['minutes']} min")
@@ -483,6 +505,89 @@ def print_summary(
         )
 
 
+def collection_stats(
+    record_directory: Path,
+) -> dict[str, object]:
+    """Counts over the photos already checked: how many of their tiles were flagged."""
+
+    from src.evaluation.photo_description_eval import describe_rate
+    from src.ingestion.images.photo_describer import find_record_paths
+
+    checks = []
+
+    for record_path in find_record_paths(record_directory):
+        check = json.loads(record_path.read_text(encoding="utf-8")).get("pscc_check")
+
+        if isinstance(check, dict):
+            checks.append(check)
+
+    shares = [check["tiles_flagged"] / check["tiles"] for check in checks]
+    tiles = sum(check["tiles"] for check in checks)
+    tiles_flagged = sum(check["tiles_flagged"] for check in checks)
+    scores = np.array([check["score"] for check in checks]) if checks else np.zeros(1)
+
+    def group(
+        chosen: list[dict[str, object]],
+    ) -> dict[str, int]:
+        return {"photos": len(chosen), "flagged": sum(check["suspected"] for check in chosen)}
+
+    return {
+        "photos": len(checks),
+        "flagged": sum(check["suspected"] for check in checks),
+        "tiles": tiles,
+        "tiles_flagged": describe_rate(tiles_flagged, tiles),
+        "one_tile": group([check for check in checks if check["tiles"] == 1]),
+        "several_tiles": group([check for check in checks if check["tiles"] > 1]),
+        "share_of_tiles_flagged": {
+            label: sum(low < share <= high if low >= 0 else share == 0 for share in shares)
+            for label, low, high in TILE_SHARE_BINS
+        },
+        "score_quartiles": [round(float(value), 3) for value in np.percentile(scores, [25, 50, 75])],
+        "median_marked_share_when_flagged": (
+            round(float(np.median([check["mask_share"] for check in checks if check["suspected"]])), 4)
+            if any(check["suspected"] for check in checks)
+            else None
+        ),
+    }
+
+
+# Photos grouped by the share of their tiles flagged; "none" is exactly 0.
+TILE_SHARE_BINS = (
+    ("none", -1, 0),
+    ("up to 10%", 0, 0.1),
+    ("10-25%", 0.1, 0.25),
+    ("25-50%", 0.25, 0.5),
+    ("over 50%", 0.5, 1),
+)
+
+
+def stats_figure(
+    stats: dict[str, object],
+    path: Path,
+) -> Path:
+    """Bar chart of photos by the share of their tiles flagged (counts only)."""
+
+    import matplotlib.pyplot as plt
+
+    from src.evaluation import charts
+
+    charts.use_style()
+    labels = list(stats["share_of_tiles_flagged"])
+    counts = [stats["share_of_tiles_flagged"][label] for label in labels]
+
+    figure, axis = plt.subplots(figsize=(charts.SINGLE_COLUMN, 2.2))
+    axis.bar(labels, counts, color=charts.FIRST, width=0.7)
+
+    for position, count in enumerate(counts):
+        axis.text(position, count, f"{count}", ha="center", va="bottom", fontsize=7, color=charts.SECONDARY_INK)
+
+    axis.set_title(f"PSCC-Net: share of each photo's tiles flagged ({stats['photos']} photos)")
+    axis.set_ylabel("Photos")
+    axis.grid(axis="x", visible=False)
+
+    return charts.save(figure, path)
+
+
 def main() -> None:
     """Download the weights, check one photo, or check the photo collection."""
 
@@ -490,12 +595,18 @@ def main() -> None:
         description="Splice check with the pre-trained PSCC-Net, offline.",
     )
 
-    parser.add_argument("step", choices=["download", "check", "collection"])
+    parser.add_argument("step", choices=["download", "check", "collection", "stats"])
     parser.add_argument("photo", nargs="?", type=Path)
     parser.add_argument("--directory", type=Path, default=MODEL_DIRECTORY)
     parser.add_argument("--record-directory", type=Path, default=None)
     parser.add_argument("--source-root", type=Path, default=None)
     parser.add_argument("--redo", action="store_true", help="Check photos again even if already checked.")
+    parser.add_argument(
+        "--all-sizes",
+        action="store_true",
+        help=f"Also check photos larger than {MAX_SIDE} pixels, in tiles (not calibrated; Decision 43).",
+    )
+    parser.add_argument("--no-show", action="store_true", help="Save the stats chart without opening it.")
     parser.add_argument(
         "--shrink",
         action="store_true",
@@ -521,8 +632,35 @@ def main() -> None:
                 source_root=arguments.source_root,
                 scorer=lambda image: score_tiled(networks, image),
                 redo=arguments.redo,
+                all_sizes=arguments.all_sizes,
             )
         )
+
+        return
+
+    if arguments.step == "stats":
+        from src.ingestion.images.photo_reader import DEFAULT_OUTPUT_DIRECTORY
+
+        stats = collection_stats(arguments.record_directory or DEFAULT_OUTPUT_DIRECTORY)
+        rate = stats["tiles_flagged"]
+
+        print(f"Photos checked:  {stats['photos']}, flagged {stats['flagged']}")
+        print(f"  one tile:      {stats['one_tile']['photos']} photos, flagged {stats['one_tile']['flagged']}")
+        print(f"  several tiles: {stats['several_tiles']['photos']} photos, flagged {stats['several_tiles']['flagged']}")
+        print(
+            f"Tiles flagged:   {rate['count']} of {stats['tiles']} "
+            f"({rate['rate']:.1%}, {rate['ci_low']:.1%}-{rate['ci_high']:.1%}; tiles of one photo are not independent)"
+        )
+        print(f"Photos by share of their tiles flagged: {stats['share_of_tiles_flagged']}")
+        print(f"Score quartiles: {stats['score_quartiles']}")
+        print(f"Median marked share when flagged: {stats['median_marked_share_when_flagged']}")
+        chart = stats_figure(stats, FIGURES_DIRECTORY / "pscc_collection.png")
+        print(f"Chart: {chart}")
+
+        if not arguments.no_show:
+            from src.evaluation.charts import open_figures
+
+            open_figures([chart])
 
         return
 
@@ -547,6 +685,12 @@ def main() -> None:
         f"({verdict} at {FLAG_LEVEL}); marked share {result['mask_share']:.1%}; "
         f"box {result['box']}"
     )
+
+    if result.get("tiles", 1) > 1:
+        print(
+            f"Warning: the rule is not calibrated for photos larger than {MAX_SIDE} pixels; "
+            "at full size it flagged 81 of 100 project photos (Experiment 30, Decision 43)."
+        )
 
     if result["shrunk"]:
         print(

@@ -250,10 +250,9 @@ STAGES = (
         inputs=("outputs/source_images",),
         outputs=("outputs/source_images",),
     ),
-    # PSCC-Net (Decision 41): needs PyTorch and its weights (pscc_check
-    # download, once). Full-resolution tiles take about 3 minutes per
-    # 12-megapixel photo; photos already checked are skipped, so an
-    # interrupted run resumes.
+    # PSCC-Net (Decisions 41 and 43): needs PyTorch and its weights
+    # (pscc_check download, once). Only photos up to 1,024 pixels are
+    # checked, a few seconds each; photos already checked are skipped.
     Stage(
         name="splice",
         group="photos",

@@ -11,11 +11,13 @@ from PIL import Image
 from src.ingestion.images.pscc_check import (
     MAX_SIDE,
     build_networks,
+    collection_stats,
     download_weights,
     load_networks,
     process_pscc_checks,
     score_image,
     score_tiled,
+    stats_figure,
 )
 
 
@@ -360,6 +362,46 @@ class TestCollection(
 
         self.assertEqual(summary["failed_files"], 1)
         self.assertNotIn("pscc_check", self.load(self.plain))
+
+    def test_photos_larger_than_measured_are_left_out_unless_asked(
+        self,
+    ):
+        record = self.load(self.plain)
+        record.update({"width": MAX_SIDE * 4, "height": MAX_SIDE * 3})
+        self.plain.write_text(json.dumps(record), encoding="utf-8")
+
+        summary = process_pscc_checks(self.record_directory, scorer=fake_scorer)
+
+        self.assertEqual((summary["checked"], summary["too_large"]), (1, 1))
+        self.assertNotIn("pscc_check", self.load(self.plain))
+
+        summary = process_pscc_checks(self.record_directory, scorer=fake_scorer, all_sizes=True)
+
+        self.assertEqual((summary["checked"], summary["skipped"]), (1, 1))
+        self.assertIn("pscc_check", self.load(self.plain))
+
+    def test_stats_count_tiles_and_draw_a_chart(
+        self,
+    ):
+        process_pscc_checks(self.record_directory, scorer=fake_scorer)
+
+        record = self.load(self.plain)
+        record["pscc_check"].update({"tiles": 12, "tiles_flagged": 2, "suspected": True})
+        self.plain.write_text(json.dumps(record), encoding="utf-8")
+
+        stats = collection_stats(self.record_directory)
+
+        self.assertEqual((stats["photos"], stats["flagged"], stats["tiles"]), (2, 2, 13))
+        self.assertEqual(stats["tiles_flagged"]["count"], 3)
+        self.assertEqual(stats["one_tile"], {"photos": 1, "flagged": 1})
+        self.assertEqual(stats["several_tiles"], {"photos": 1, "flagged": 1})
+        self.assertEqual(
+            stats["share_of_tiles_flagged"],
+            {"none": 0, "up to 10%": 0, "10-25%": 1, "25-50%": 0, "over 50%": 1},
+        )
+
+        chart = stats_figure(stats, Path(self.temporary_directory.name) / "chart.png")
+        self.assertTrue(chart.is_file())
 
 
 if __name__ == "__main__":

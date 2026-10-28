@@ -498,7 +498,7 @@ On CASIA v2 (Experiment 29), PSCC-Net reached AUC 0.79 on JPEG files, against 0.
 
 - The authors' rule (0.5 or more) is kept; nothing was set on CASIA.
 - A flag is a lead, shown with its box and most suspicious point (in the pasted region 79% of the time, 5 times chance). "Not flagged" never clears a photo: 85% of JPEG splices were missed.
-- Photos larger than 1,024 pixels are checked in full-resolution tiles by default, with the number of tiles flagged. Shrinking was never measured and proved unstable (Issue 38); it remains only as a quick look (`--shrink`), marked unreliable. A 12-megapixel photo takes about 2-3 minutes (9-14 s per tile). The question page runs it only up to 24 tiles (about 25 megapixels, about 5 minutes); a larger photo shows the check as not run, with the command that checks it.
+- Photos larger than 1,024 pixels are checked in full-resolution tiles by default, with the number of tiles flagged. Shrinking was never measured and proved unstable (Issue 38); it remains only as a quick look (`--shrink`), marked unreliable. A 12-megapixel photo takes about 2-3 minutes (9-14 s per tile). The question page runs it only up to 24 tiles (about 25 megapixels, about 5 minutes); a larger photo shows the check as not run, with the command that checks it. Superseded for photos larger than 1,024 pixels by Decision 43.
 - A flag on a file that is not a JPEG is labelled weaker: on CASIA, uncompressed files were flagged far more often, edited or not (TIFF splices 77%, untouched BMP 2 / 10).
 - On the page, "not flagged" shows as a grey "Not flagged", never as "Clear".
 - Copy-moves stay with the project's own detector, which caught as many (31% against 28%) and shows what was copied where.
@@ -512,3 +512,16 @@ Results are drawn as well as tabled, so they can be understood at a glance and r
 Figures of public datasets go into docs/figures/<dataset>. Figures about the case collection stay in outputs/, like everything else about it.
 
 The first set is the CASIA v2 test (Experiment 29): `python -m src.evaluation.casia_benchmark figures`.
+
+Every command that draws charts opens them at the end in the computer's own image viewer (offline), so results are seen as soon as a run finishes; `--no-show` saves them without opening. This is done so far for casia_benchmark (score, score-pscc and figures) and pscc_check stats; the older benchmarks get charts when they are next run.
+
+---
+
+## Decision 43 - PSCC-Net Only on Photos the Size It Was Measured At
+
+In full-resolution tiles, PSCC-Net flagged 81 of the 100 project photos (Experiment 30). Its rule was measured on CASIA photos of at most 1,024 pixels, each checked whole.
+
+- The question page runs it only on photos up to 1,024 pixels. On a larger photo the check shows as not run, with the reason.
+- The pipeline checks only photos up to 1,024 pixels, unless `--all-sizes` is given (for research).
+- Before it is used on larger photos again, a rule must be set for them on public, untouched phone photos (for example VISION's), never on the case collection.
+- The single-photo command still tiles a large photo, and warns that the result is not calibrated.

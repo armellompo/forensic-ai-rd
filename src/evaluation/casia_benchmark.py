@@ -915,6 +915,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--authentic", type=int, default=DEFAULT_AUTHENTIC)
     parser.add_argument("--per-type", type=int, default=DEFAULT_PER_TYPE)
+    parser.add_argument("--no-show", action="store_true", help="Save the charts without opening them.")
 
     arguments = parser.parse_args()
 
@@ -939,9 +940,24 @@ def main() -> None:
 
         return
 
+    def draw() -> None:
+        # Needs PSCC-Net's results; drawn again after every scoring run.
+        if not (arguments.directory / PSCC_RESULTS_FILE).is_file():
+            print("Charts: run score-pscc first.")
+            return
+
+        from src.evaluation.charts import open_figures
+
+        saved = make_figures(arguments.directory)
+
+        for path in saved:
+            print(f"Chart: {path}")
+
+        if not arguments.no_show:
+            open_figures(saved)
+
     if arguments.step == "figures":
-        for path in make_figures(arguments.directory):
-            print(f"Saved {path}")
+        draw()
 
         return
 
@@ -965,6 +981,7 @@ def main() -> None:
         print()
         print(f"Took {(time.perf_counter() - started) / 60:.0f} min")
         print(f"Results: {arguments.directory / PSCC_RESULTS_FILE}")
+        draw()
 
         return
 
@@ -993,6 +1010,7 @@ def main() -> None:
 
     print()
     print(f"Results: {arguments.directory / RESULTS_FILE}")
+    draw()
 
 
 if __name__ == "__main__":
