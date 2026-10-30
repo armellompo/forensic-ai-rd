@@ -17,15 +17,19 @@ It uses the photos the VISION benchmark downloaded (vision_benchmark
 prepare), and draws its charts into docs/figures/vision.
 
 sizes shrinks every native photo to 256, 384, 512 and 1,024 pixels, to see
-whether the false alarms depend on the scale (a few minutes).
+whether the false alarms depend on the scale (a few minutes). With
+--jpeg-quality, each shrunk photo is saved as a JPEG at that quality before
+it is checked, to see whether they depend on compression instead.
 
 Examples:
     python -m src.evaluation.vision_pscc_benchmark
     python -m src.evaluation.vision_pscc_benchmark figures
     python -m src.evaluation.vision_pscc_benchmark sizes
+    python -m src.evaluation.vision_pscc_benchmark sizes --jpeg-quality 75
 """
 
 import argparse
+import io
 import json
 import random
 import statistics
@@ -279,19 +283,36 @@ def make_figures(
 def shrink_to(
     image: Image.Image,
     side: int,
+    jpeg_quality: int | None = None,
 ) -> Image.Image:
-    """The photo with its longest side at this many pixels, shrunk as score_image does."""
+    """The photo with its longest side at this many pixels, shrunk as score_image does.
+
+    With a JPEG quality, the shrunk photo is saved as a JPEG in memory and
+    read back, so it carries compression at the size it is checked, as
+    CASIA's photos do.
+    """
 
     rgb = image.convert("RGB")
     scale = side / max(rgb.size)
+    shrunk = rgb.resize((round(rgb.width * scale), round(rgb.height * scale)), Image.BILINEAR)
 
-    return rgb.resize((round(rgb.width * scale), round(rgb.height * scale)), Image.BILINEAR)
+    if jpeg_quality is None:
+        return shrunk
+
+    buffer = io.BytesIO()
+    shrunk.save(buffer, "JPEG", quality=jpeg_quality)
+    buffer.seek(0)
+    compressed = Image.open(buffer)
+    compressed.load()
+
+    return compressed
 
 
 def run_sizes(
     directory: Path,
     scorer,
     sizes: tuple[int, ...] = DEFAULT_SIZES,
+    jpeg_quality: int | None = None,
 ) -> dict[str, object]:
     """Every native photo shrunk to each size: do false alarms depend on the scale?
 
@@ -311,7 +332,7 @@ def run_sizes(
             by_size = {}
 
             for side in sizes:
-                result = scorer(shrink_to(image, side))
+                result = scorer(shrink_to(image, side, jpeg_quality))
                 by_size[str(side)] = {key: result[key] for key in ("score", "suspected", "mask_share")}
 
         rows.append({"device": device, "path": path, "by_size": by_size})
@@ -323,6 +344,7 @@ def run_sizes(
         "dataset": "VISION native photos (untouched)",
         "flag_level": 0.5,
         "sizes": list(sizes),
+        "jpeg_quality": jpeg_quality,
         "minutes": round((time.perf_counter() - started) / 60, 1),
         "summary": {
             str(side): {
@@ -341,10 +363,14 @@ def print_sizes(
     """Print the false-alarm rate at each size."""
 
     photos = len(report["rows"])
+    quality = report.get("jpeg_quality")
 
     print()
     print("=" * 80)
     print("PSCC-Net on untouched VISION phone photos, by size (every flag is a false alarm)")
+
+    if quality:
+        print(f"Each shrunk photo saved as JPEG at quality {quality} before the check")
     print("=" * 80)
 
     for side in report["sizes"]:
@@ -383,7 +409,11 @@ def sizes_figure(
         ],
         ["Untouched photos flagged"],
     )
-    axis.set_title("PSCC-Net false alarms by photo size")
+    quality = report.get("jpeg_quality")
+    axis.set_title(
+        "PSCC-Net false alarms by photo size"
+        + (f", saved as JPEG (quality {quality})" if quality else "")
+    )
 
     return charts.save(figure, path)
 
@@ -400,6 +430,12 @@ def main() -> None:
     parser.add_argument("--per-phone", type=int, default=DEFAULT_PER_PHONE)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--no-show", action="store_true", help="Save the charts without opening them.")
+    parser.add_argument(
+        "--jpeg-quality",
+        type=int,
+        default=None,
+        help="sizes: save each shrunk photo as a JPEG at this quality before checking it.",
+    )
 
     arguments = parser.parse_args()
     results_path = arguments.directory / RESULTS_FILE
@@ -409,12 +445,14 @@ def main() -> None:
         from src.ingestion.images.pscc_check import load_networks, score_image
 
         networks = load_networks()
-        report = run_sizes(arguments.directory, lambda image: score_image(networks, image))
-        sizes_path = arguments.directory / SIZES_FILE
+        quality = arguments.jpeg_quality
+        report = run_sizes(arguments.directory, lambda image: score_image(networks, image), jpeg_quality=quality)
+        suffix = f"_q{quality}" if quality else ""
+        sizes_path = arguments.directory / SIZES_FILE.replace(".json", f"{suffix}.json")
         sizes_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
         print_sizes(report)
-        chart = sizes_figure(report, FIGURES_DIRECTORY / "vision_sizes.png")
+        chart = sizes_figure(report, FIGURES_DIRECTORY / f"vision_sizes{suffix}.png")
         print(f"Chart: {chart}")
         print(f"Results: {sizes_path}")
 

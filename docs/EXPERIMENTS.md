@@ -1180,3 +1180,45 @@ The next test shrinks the same 70 photos to 256 and 384 pixels. If the false ala
 ### Conclusion
 
 At the sizes tested, PSCC-Net flags nearly every untouched phone photo, so it cannot be used on phone photos. Decision 43's limit of 1,024 pixels was set from CASIA alone: a phone photo of that size would most likely be flagged too.
+
+---
+
+## Experiment 32 - Does Photo Size Explain PSCC-Net's False Alarms?
+
+### Setup
+
+The same 70 untouched VISION native photos as Experiment 31, each shrunk in memory (bilinear, as the check itself shrinks) so that its longest side is 256, 384, 512 or 1,024 pixels, then judged by the authors' rule (0.5). PSCC-Net was trained on 256-pixel crops, and most CASIA photos are about 384 x 256 pixels, so if scale caused the false alarms they would fall at the smaller sizes.
+
+`python -m src.evaluation.vision_pscc_benchmark sizes` (chart: docs/figures/vision/vision_sizes.png)
+
+### Results (2026-10-30; 12.2 min)
+
+| Longest side | Flagged (every flag is a false alarm) | Median score |
+|---|---|---|
+| 256 px | 68 of 70 (97.1%, 90.2-99.2%) | 0.9999 |
+| 384 px | 67 of 70 (95.7%, 88.1-98.5%) | 0.9986 |
+| 512 px | 66 of 70 (94.3%, 86.2-97.8%) | 0.9974 |
+| 1,024 px | 67 of 70 (95.7%, 88.1-98.5%) | 0.9935 |
+| Untouched CASIA JPEGs, checked whole (Experiment 29) | 7 of 990 (0.7%, 0.3-1.5%) | - |
+
+The 1,024-pixel result repeats Experiment 31 exactly (67 of 70), as it should: the check is deterministic.
+
+### Calculations
+
+- The four sizes differ by at most 2 photos (66 to 68 of 70), well inside one another's intervals.
+- At the training scale: 97.1% / 0.71% = about 137 times the CASIA rate.
+- The median score rises as the photos get smaller (0.9935 at 1,024 px to 0.9999 at 256 px): smaller is, if anything, worse.
+
+### Analysis
+
+Scale is not the cause: at the size the network was trained at, it flagged 68 of the 70 untouched photos, almost all with a score near 1.
+
+One explanation fits every result so far: compression. CASIA's untouched photos are stored as JPEG at the size they are checked. The shrunk VISION photos were resized in memory, so they carry no JPEG compression at the size checked. The full-size tiles carry only the phones' light, high-quality compression, and many project photos are HEIC or PNG.
+
+On CASIA itself, uncompressed files were flagged far more often (TIFF splices 77% against 15% for JPEG; untouched BMP 2 of 10 against 0.7% of JPEG, Experiment 29). The network may therefore treat the absence of visible JPEG compression as a sign of editing.
+
+The next test compresses the shrunk photos as JPEG (quality 75) before checking them. If the false alarms then fall towards the CASIA level, compression is the cause.
+
+### Conclusion
+
+Shrinking cannot rescue PSCC-Net on phone photos at any size tested. The open question is whether it judges compression rather than editing.

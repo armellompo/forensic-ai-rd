@@ -131,6 +131,28 @@ class TestVisionPscc(
         self.assertEqual(report["summary"]["64"]["flagged"]["count"], 6)
         self.assertTrue(sizes_figure(report, self.directory / "sizes.png").is_file())
 
+    def test_photos_can_be_compressed_before_the_check(
+        self,
+    ):
+        formats = []
+
+        def scorer(
+            image,
+        ):
+            formats.append(image.format)
+
+            return {"score": 0.1, "suspected": False, "mask_share": 0.0}
+
+        report = run_sizes(self.directory, scorer, sizes=(32,), jpeg_quality=75)
+
+        self.assertEqual(set(formats), {"JPEG"})
+        self.assertEqual(report["jpeg_quality"], 75)
+
+        formats.clear()
+        run_sizes(self.directory, scorer, sizes=(32,))
+
+        self.assertEqual(set(formats), {None})
+
 
 if __name__ == "__main__":
     unittest.main()
