@@ -878,6 +878,8 @@ Two causes were possible: many tiles per photo, or full-size phone photos lookin
 
 So it is the second cause: the network reacts to full-size phone photos themselves, all over the photo. Fewer tiles, or a rule on how many tiles are flagged, cannot fix it.
 
+On public, untouched VISION phone photos (Experiment 31), shrinking did not help either: 67 of 70 were flagged shrunk to 1,024 pixels and 13 of 14 at full size. Since CASIA's small untouched photos were flagged only 0.7% of the time, the remaining suspects are the scale the network was trained at (256-pixel crops) and the difference between camera photos and CASIA's older web photos.
+
 ### Resolution
 
 Decision 43: PSCC-Net is used only on photos up to 1,024 pixels, the size its rule was measured at.

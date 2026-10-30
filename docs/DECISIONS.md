@@ -525,3 +525,5 @@ In full-resolution tiles, PSCC-Net flagged 81 of the 100 project photos (Experim
 - The pipeline checks only photos up to 1,024 pixels, unless `--all-sizes` is given (for research).
 - Before it is used on larger photos again, a rule must be set for them on public, untouched phone photos (for example VISION's), never on the case collection. A rule on how many tiles are flagged cannot work: half of all tiles of the project photos were flagged (Experiment 30).
 - The single-photo command still tiles a large photo, and warns that the result is not calibrated.
+
+Update (2026-10-29): on untouched VISION phone photos, shrinking to 1,024 pixels did not help (67 of 70 flagged, Experiment 31). The 1,024-pixel limit is therefore safe only for photos like CASIA's; a phone photo of that size would most likely be flagged too.

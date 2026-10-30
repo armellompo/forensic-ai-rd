@@ -103,6 +103,9 @@ def percent(
 ) -> str:
     """'15%', or '0.7%' below 10%, so small rates are not rounded away."""
 
+    if rate == 0:
+        return "0%"
+
     return f"{rate:.1%}" if rate < 0.1 else f"{rate:.0%}"
 
 
@@ -136,7 +139,8 @@ def interval_bars(
     positions = np.arange(len(rows))[::-1]
 
     for index, name in enumerate(series):
-        offset = (0.5 - index) * height
+        # Bars of one row are centred on its label.
+        offset = ((len(series) - 1) / 2 - index) * height
 
         for position, (_, counts) in zip(positions, rows):
             count, total = counts[index]

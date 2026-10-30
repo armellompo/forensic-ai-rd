@@ -1128,3 +1128,55 @@ The second cause is the right one. Half of all tiles were flagged, not one or tw
 ### Conclusion
 
 On photos larger than 1,024 pixels, a PSCC-Net flag at its authors' rule says almost nothing (Decision 43). It stays the splice check for photos the size it was measured at.
+
+---
+
+## Experiment 31 - PSCC-Net on Untouched VISION Phone Photos (Shrunk and Full Size)
+
+### Setup
+
+The 70 native photos of the VISION sample (Experiment 20): 10 from each of 7 phones (two Galaxy S3 Mini, two iPhone 4s, three iPhone 5c), straight from the phone and untouched, so every flag is a false alarm.
+
+- All 70 shrunk to 1,024 pixels (the longest side), about the size of the CASIA photos.
+- 2 per phone (14, fixed by seed 2026) also at full size, in 1,024-pixel tiles, as on the project photos.
+
+The authors' rule (0.5) was used, with nothing set on these photos. This is public data, so it replaces the case collection for this question (Decision 43).
+
+`python -m src.evaluation.vision_pscc_benchmark` (charts in docs/figures/vision)
+
+### Results (2026-10-29; 30.3 min)
+
+| Check | Flagged |
+|---|---|
+| Shrunk to 1,024 pixels | 67 of 70 (95.7%, 88.1-98.5%) |
+| Full size, in tiles | 13 of 14 (92.9%, 68.5-98.7%) |
+| Their tiles | 108 of 144 (75.0%; too narrow, as tiles of one photo are not independent) |
+| The same 14 photos, shrunk | 14 of 14 |
+| Untouched CASIA JPEGs, checked whole (Experiment 29) | 7 of 990 (0.7%, 0.3-1.5%) |
+
+By phone, shrunk: D01 Galaxy S3 Mini 10 / 10, D02 iPhone 4s 10 / 10, D05 iPhone 5c 9 / 10, D10 iPhone 4s 10 / 10, D14 iPhone 5c 10 / 10, D18 iPhone 5c 10 / 10, D26 Galaxy S3 Mini 8 / 10.
+
+Shrunk: median score 0.9935; median share of the photo marked when flagged 100%.
+
+### Calculations
+
+- Shrunk: 95.7% / 0.71% = about 135 times the CASIA false-alarm rate; full size: 92.9% / 0.71% = about 131 times.
+- Tiles: 5 iPhones x 2 photos x 12 tiles + 2 Galaxy S3 Mini x 2 photos x 6 tiles = 120 + 24 = 144; 108 / 144 = 75.0%. On the project photos it was 969 / 1,877 = 51.6% (Experiment 30).
+- If the shrunk check were right on these photos, flagging them at the CASIA rate would give about 70 x 0.0071 = 0.5 flags; there were 67.
+
+### Analysis
+
+Shrinking does not help: 96% shrunk against 93% at full size, and every one of the 14 photos flagged at full size was also flagged when shrunk. The whole photo is usually marked, as on the project photos, so the network is not reacting to a local area.
+
+These phones date from 2011 to 2013, before heavy multi-frame processing, so modern computational photography is not the explanation.
+
+Size alone does not explain it either: the CASIA photos are small too, and only 0.7% of them were flagged. Two causes remain:
+
+- scale: the network was trained on 256-pixel crops, and CASIA's photos are mostly about 384 x 256, while these were checked at 1,024 pixels;
+- source: CASIA's untouched photos are older web photos, scaled down and recompressed, while these come straight from a camera.
+
+The next test shrinks the same 70 photos to 256 and 384 pixels. If the false alarms fall to the CASIA level there, scale is the cause.
+
+### Conclusion
+
+At the sizes tested, PSCC-Net flags nearly every untouched phone photo, so it cannot be used on phone photos. Decision 43's limit of 1,024 pixels was set from CASIA alone: a phone photo of that size would most likely be flagged too.
