@@ -1222,3 +1222,51 @@ The next test compresses the shrunk photos as JPEG (quality 75) before checking 
 ### Conclusion
 
 Shrinking cannot rescue PSCC-Net on phone photos at any size tested. The open question is whether it judges compression rather than editing.
+
+---
+
+## Experiment 33 - JPEG Compression Decides PSCC-Net's False Alarms
+
+### Setup
+
+As Experiment 32, but each shrunk photo was saved as a JPEG at quality 75 in memory and read back before the check, so that it carries compression at the size it is checked, as CASIA's photos do. Same 70 untouched VISION photos, same sizes, same rule (0.5).
+
+`python -m src.evaluation.vision_pscc_benchmark sizes --jpeg-quality 75` (chart: docs/figures/vision/vision_sizes_q75.png)
+
+### Results (2026-10-30; 11.3 min)
+
+| Longest side | Without compression (Experiment 32) | Saved as JPEG, quality 75 | Median score, with JPEG |
+|---|---|---|---|
+| 256 px | 68 of 70 (97.1%) | 0 of 70 (0.0%, 0.0-5.2%) | 0.0097 |
+| 384 px | 67 of 70 (95.7%) | 0 of 70 (0.0%, 0.0-5.2%) | 0.0200 |
+| 512 px | 66 of 70 (94.3%) | 0 of 70 (0.0%, 0.0-5.2%) | 0.0071 |
+| 1,024 px | 67 of 70 (95.7%) | 56 of 70 (80.0%, 69.2-87.7%) | 0.9723 |
+| Untouched CASIA JPEGs (Experiment 29) | 7 of 990 (0.7%, 0.3-1.5%) | | |
+
+### Calculations
+
+- At 384 px, all 67 photos flagged without compression were cleared by it, and none went the other way. A sign test on these paired results gives a two-sided p = 2 x 0.5^67 = 1.4 x 10^-20.
+- With compression, 0 of 70 (0.0-5.2%) is in line with CASIA's 0.7% (0.3-1.5%): the intervals overlap.
+- At 1,024 px, compression lowered the rate only from 95.7% to 80.0%.
+
+### Analysis
+
+At the sizes it handles (up to 512 pixels), whether PSCC-Net calls a photo edited depends almost entirely on whether the photo shows JPEG compression at the size checked. The same photos at the same size went from 94-97% flagged to none, with nothing else changed.
+
+This explains every result so far:
+
+- Untouched CASIA photos are JPEGs stored at the size checked: few false alarms (0.7%).
+- Uncompressed CASIA files were flagged far more often (TIFF splices 77%; untouched BMP 2 of 10).
+- Phone photos shrunk in memory, full-size tiles of high-quality phone JPEGs, and HEIC or PNG project photos are all flagged.
+
+The network appears to have learned "visible JPEG compression" as a sign of an untouched photo, probably because of how its synthetic training forgeries were saved. Its CASIA AUC of 0.86 on all files is partly that format cue; the 0.79 on JPEG files only is less affected.
+
+At 1,024 pixels a size effect remains even with compression, so photos should not be checked larger than 512 pixels.
+
+### What this does not show
+
+A fixed recipe (shrink to at most 512 pixels, save as JPEG at quality 75, then check) removes the false alarms on these photos. It may also remove the traces of real splices: re-saving is a known way to hide them. The recipe must be tested on CASIA's real forgeries before it is used. Its settings were chosen here, on VISION, and are fixed before that test: longest side at most 512 pixels, JPEG quality 75.
+
+### Conclusion
+
+PSCC-Net's false alarms on phone photos come mainly from the absence of JPEG compression at the size checked, plus a size effect above 512 pixels. Whether a compress-then-check recipe keeps its ability to find splices is the next test.

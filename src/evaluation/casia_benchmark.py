@@ -81,6 +81,9 @@ PREPARED_FILE = "casia.json"
 RESULTS_FILE = "results.json"
 PSCC_RESULTS_FILE = "results_pscc.json"
 
+# PSCC-Net through the compress-then-check recipe (Experiment 33).
+RECIPE_RESULTS_FILE = "results_pscc_recipe.json"
+
 FIGURES_DIRECTORY = PROJECT_ROOT / "docs" / "figures" / "casia"
 
 DEFAULT_SEED = 2026
@@ -732,6 +735,8 @@ def print_report(
 def make_figures(
     directory: Path = DEFAULT_DIRECTORY,
     figures_directory: Path = FIGURES_DIRECTORY,
+    pscc_file: str = PSCC_RESULTS_FILE,
+    prefix: str = "casia",
 ) -> list[Path]:
     """Charts of the saved results: ROC curves, formats, location, scores.
 
@@ -746,7 +751,7 @@ def make_figures(
 
     charts.use_style()
 
-    pscc = json.loads((directory / PSCC_RESULTS_FILE).read_text(encoding="utf-8"))
+    pscc = json.loads((directory / pscc_file).read_text(encoding="utf-8"))
     own_path = directory / RESULTS_FILE
     own = json.loads(own_path.read_text(encoding="utf-8")) if own_path.is_file() else None
 
@@ -814,7 +819,7 @@ def make_figures(
         fontsize=7,
         color=charts.SECONDARY_INK,
     )
-    saved.append(charts.save(figure, figures_directory / "casia_roc.png"))
+    saved.append(charts.save(figure, figures_directory / f"{prefix}_roc.png"))
 
     # PSCC-Net's rates by file format, at its authors' rule.
     rows = pscc["rows"]
@@ -842,7 +847,7 @@ def make_figures(
     )
     axis.set_title("PSCC-Net at its authors' rule, by file format")
     axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, fontsize=7)
-    saved.append(charts.save(figure, figures_directory / "casia_formats.png"))
+    saved.append(charts.save(figure, figures_directory / f"{prefix}_formats.png"))
 
     # Where it points, against chance.
     located = [row for row in rows if row["kind"] == "splice" and row["has_mask"]]
@@ -868,7 +873,7 @@ def make_figures(
     axis.grid(axis="y", visible=False)
     axis.tick_params(axis="y", length=0)
     axis.set_title(f"Inside the pasted region ({len(located)} splices)")
-    saved.append(charts.save(figure, figures_directory / "casia_location.png"))
+    saved.append(charts.save(figure, figures_directory / f"{prefix}_location.png"))
 
     # How PSCC-Net's scores spread, against its authors' rule.
     edges = np.linspace(0, 1, 21)
@@ -898,7 +903,7 @@ def make_figures(
 
     axes[0].text(pscc["flag_level"] + 0.01, 0.9, "Flagged from here (0.5)", transform=axes[0].get_xaxis_transform(), fontsize=6.5)
     axes[1].set_xlabel("PSCC-Net's probability that the photo was edited")
-    saved.append(charts.save(figure, figures_directory / "casia_scores.png"))
+    saved.append(charts.save(figure, figures_directory / f"{prefix}_scores.png"))
 
     return saved
 
@@ -916,6 +921,11 @@ def main() -> None:
     parser.add_argument("--authentic", type=int, default=DEFAULT_AUTHENTIC)
     parser.add_argument("--per-type", type=int, default=DEFAULT_PER_TYPE)
     parser.add_argument("--no-show", action="store_true", help="Save the charts without opening them.")
+    parser.add_argument(
+        "--recipe",
+        action="store_true",
+        help="score-pscc and figures: check each photo through the compress-then-check recipe (Experiment 33).",
+    )
 
     arguments = parser.parse_args()
 
@@ -940,15 +950,18 @@ def main() -> None:
 
         return
 
+    pscc_file = RECIPE_RESULTS_FILE if arguments.recipe else PSCC_RESULTS_FILE
+    prefix = "casia_recipe" if arguments.recipe else "casia"
+
     def draw() -> None:
         # Needs PSCC-Net's results; drawn again after every scoring run.
-        if not (arguments.directory / PSCC_RESULTS_FILE).is_file():
+        if not (arguments.directory / pscc_file).is_file():
             print("Charts: run score-pscc first.")
             return
 
         from src.evaluation.charts import open_figures
 
-        saved = make_figures(arguments.directory)
+        saved = make_figures(arguments.directory, pscc_file=pscc_file, prefix=prefix)
 
         for path in saved:
             print(f"Chart: {path}")
@@ -962,25 +975,29 @@ def main() -> None:
         return
 
     if arguments.step == "score-pscc":
-        from src.ingestion.images.pscc_check import load_networks, score_image
+        from src.ingestion.images.pscc_check import RECIPE_QUALITY, RECIPE_SIDE, load_networks, score_image, score_recipe
 
         networks = load_networks()
         started = time.perf_counter()
+        check = score_recipe if arguments.recipe else score_image
 
         report = score_pscc(
             arguments.directory,
-            scorer=lambda image: score_image(networks, image),
+            scorer=lambda image: check(networks, image),
         )
 
-        (arguments.directory / PSCC_RESULTS_FILE).write_text(
+        (arguments.directory / pscc_file).write_text(
             json.dumps(report, indent=2),
             encoding="utf-8",
         )
 
+        if arguments.recipe:
+            print(f"Recipe: each photo shrunk to at most {RECIPE_SIDE} px and saved as JPEG (quality {RECIPE_QUALITY}) first")
+
         print_pscc_report(report)
         print()
         print(f"Took {(time.perf_counter() - started) / 60:.0f} min")
-        print(f"Results: {arguments.directory / PSCC_RESULTS_FILE}")
+        print(f"Results: {arguments.directory / pscc_file}")
         draw()
 
         return

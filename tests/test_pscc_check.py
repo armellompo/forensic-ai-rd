@@ -10,12 +10,16 @@ from PIL import Image
 
 from src.ingestion.images.pscc_check import (
     MAX_SIDE,
+    RECIPE_QUALITY,
+    RECIPE_SIDE,
     build_networks,
     collection_stats,
     download_weights,
     load_networks,
     process_pscc_checks,
+    recipe_image,
     score_image,
+    score_recipe,
     score_tiled,
     stats_figure,
 )
@@ -146,6 +150,32 @@ class TestScoring(
         self.assertFalse(result["suspected"])
         self.assertTrue(result["shrunk"])
         self.assertEqual(result["box"], [0, 0, width // 2, height])
+
+    def test_the_recipe_checks_a_small_jpeg_and_maps_back(
+        self,
+    ):
+        width, height = 2048, 1536
+        mask = np.zeros((384, 512))
+        mask[96:192, 256:384] = 0.9
+
+        fake = FakeNetworks(0.8, mask)
+        result = score_recipe(fake.as_dict(), photo(width, height))
+
+        # The network saw the photo at most RECIPE_SIDE pixels wide, after JPEG.
+        self.assertEqual(fake.inputs[0], (1, 3, 384, 512))
+        self.assertEqual(result["recipe"], {"side": RECIPE_SIDE, "jpeg_quality": RECIPE_QUALITY})
+        self.assertTrue(result["suspected"])
+        # Box and point are back in the photo's own pixels: 4 times larger.
+        self.assertEqual(result["box"], [1024, 384, 1536, 768])
+        self.assertTrue(1024 <= result["peak"][0] < 1536 and 384 <= result["peak"][1] < 768)
+
+    def test_the_recipe_compresses_without_enlarging(
+        self,
+    ):
+        prepared = recipe_image(photo(300, 200))
+
+        self.assertEqual(prepared.format, "JPEG")
+        self.assertEqual(prepared.size, (300, 200))
 
     def test_boxes_never_pass_the_photo_edge(
         self,

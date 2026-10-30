@@ -44,6 +44,7 @@ Examples:
 
 import argparse
 import hashlib
+import io
 import json
 import time
 from pathlib import Path
@@ -99,6 +100,13 @@ FLAG_LEVEL = 0.5
 
 # A pixel counts as marked when the mask reaches this value.
 MASK_LEVEL = 0.5
+
+# A fixed recipe for photos unlike CASIA's (Experiment 33): shrink to at most
+# RECIPE_SIDE pixels and save as JPEG at RECIPE_QUALITY before the check. It
+# removed the false alarms on untouched VISION phone photos; both settings
+# were fixed there, before the recipe was tested on CASIA's forgeries.
+RECIPE_SIDE = 512
+RECIPE_QUALITY = 75
 
 # Charts about the case collection stay with the case outputs.
 FIGURES_DIRECTORY = Path(__file__).resolve().parents[3] / "outputs" / "figures"
@@ -262,6 +270,50 @@ def score_image(
         "scale": scale,
         # Shrinking blurs the traces the network looks for (Issue 38).
         "shrunk": scale < 1,
+    }
+
+
+def recipe_image(
+    image: Image.Image,
+) -> Image.Image:
+    """The photo shrunk to at most RECIPE_SIDE pixels and saved as a JPEG in memory."""
+
+    rgb = image.convert("RGB")
+    scale = min(1.0, RECIPE_SIDE / max(rgb.size))
+
+    if scale < 1:
+        rgb = rgb.resize((round(rgb.width * scale), round(rgb.height * scale)), Image.BILINEAR)
+
+    buffer = io.BytesIO()
+    rgb.save(buffer, "JPEG", quality=RECIPE_QUALITY)
+    buffer.seek(0)
+    prepared = Image.open(buffer)
+    prepared.load()
+
+    return prepared
+
+
+def score_recipe(
+    networks: dict[str, object],
+    image: Image.Image,
+) -> dict[str, object]:
+    """Check the photo through the recipe; the box and point are in its own pixels."""
+
+    width, height = image.size
+    prepared = recipe_image(image)
+    result = score_image(networks, prepared)
+    across, down = width / prepared.width, height / prepared.height
+    box = result["box"]
+
+    return {
+        **result,
+        "box": (
+            [round(box[0] * across), round(box[1] * down), min(width, round(box[2] * across)), min(height, round(box[3] * down))]
+            if box
+            else None
+        ),
+        "peak": [min(width - 1, round(result["peak"][0] * across)), min(height - 1, round(result["peak"][1] * down))],
+        "recipe": {"side": RECIPE_SIDE, "jpeg_quality": RECIPE_QUALITY},
     }
 
 
