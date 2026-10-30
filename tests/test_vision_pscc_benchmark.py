@@ -13,6 +13,8 @@ from src.evaluation.vision_pscc_benchmark import (
     choose_full_size,
     make_figures,
     run,
+    run_sizes,
+    sizes_figure,
 )
 
 
@@ -106,6 +108,28 @@ class TestVisionPscc(
             ["vision_false_alarms.png", "vision_by_phone.png", "vision_scores.png"],
         )
         self.assertTrue(all(path.is_file() for path in saved))
+
+    def test_every_photo_is_scored_at_every_size(
+        self,
+    ):
+        seen = []
+
+        def scorer(
+            image,
+        ):
+            seen.append(max(image.size))
+            # "Flags" only the larger sizes, as if the scale caused the false alarms.
+            flagged = max(image.size) > 40
+
+            return {"score": 0.9 if flagged else 0.1, "suspected": flagged, "mask_share": 0.5 if flagged else 0.0}
+
+        report = run_sizes(self.directory, scorer, sizes=(32, 64))
+
+        self.assertEqual(sorted(set(seen)), [32, 64])
+        self.assertEqual(len(seen), 6 * 2)
+        self.assertEqual(report["summary"]["32"]["flagged"]["count"], 0)
+        self.assertEqual(report["summary"]["64"]["flagged"]["count"], 6)
+        self.assertTrue(sizes_figure(report, self.directory / "sizes.png").is_file())
 
 
 if __name__ == "__main__":

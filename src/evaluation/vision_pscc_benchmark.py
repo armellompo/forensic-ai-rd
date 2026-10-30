@@ -16,9 +16,13 @@ here: the rule is the authors' own (0.5).
 It uses the photos the VISION benchmark downloaded (vision_benchmark
 prepare), and draws its charts into docs/figures/vision.
 
+sizes shrinks every native photo to 256, 384, 512 and 1,024 pixels, to see
+whether the false alarms depend on the scale (a few minutes).
+
 Examples:
     python -m src.evaluation.vision_pscc_benchmark
     python -m src.evaluation.vision_pscc_benchmark figures
+    python -m src.evaluation.vision_pscc_benchmark sizes
 """
 
 import argparse
@@ -50,6 +54,11 @@ DEFAULT_PER_PHONE = 2
 
 # Untouched CASIA JPEGs flagged at the same rule (Experiment 29).
 CASIA_UNTOUCHED = (7, 990)
+
+# The size test: longest sides, from the network's 256-pixel training crops
+# to the 1,024 pixels of Experiment 31.
+SIZES_FILE = "results_pscc_sizes.json"
+DEFAULT_SIZES = (256, 384, 512, 1024)
 
 
 def choose_full_size(
@@ -267,6 +276,118 @@ def make_figures(
     return saved
 
 
+def shrink_to(
+    image: Image.Image,
+    side: int,
+) -> Image.Image:
+    """The photo with its longest side at this many pixels, shrunk as score_image does."""
+
+    rgb = image.convert("RGB")
+    scale = side / max(rgb.size)
+
+    return rgb.resize((round(rgb.width * scale), round(rgb.height * scale)), Image.BILINEAR)
+
+
+def run_sizes(
+    directory: Path,
+    scorer,
+    sizes: tuple[int, ...] = DEFAULT_SIZES,
+) -> dict[str, object]:
+    """Every native photo shrunk to each size: do false alarms depend on the scale?
+
+    PSCC-Net was trained on 256-pixel crops, and CASIA's photos, where it
+    flagged 0.7% of untouched ones, are mostly about 384 x 256 pixels.
+    """
+
+    sample = json.loads((directory / SAMPLE_FILE).read_text(encoding="utf-8"))
+    natives = [(device, path) for device in sorted(sample["files"]) for path in sorted(sample["files"][device]["nat"])]
+
+    rows = []
+    started = time.perf_counter()
+
+    for index, (device, path) in enumerate(natives, start=1):
+        with Image.open(directory / path) as image:
+            image.load()
+            by_size = {}
+
+            for side in sizes:
+                result = scorer(shrink_to(image, side))
+                by_size[str(side)] = {key: result[key] for key in ("score", "suspected", "mask_share")}
+
+        rows.append({"device": device, "path": path, "by_size": by_size})
+
+        elapsed = time.perf_counter() - started
+        print(f"  {index}/{len(natives)} photos, about {elapsed / index * (len(natives) - index) / 60:.0f} min left", flush=True)
+
+    return {
+        "dataset": "VISION native photos (untouched)",
+        "flag_level": 0.5,
+        "sizes": list(sizes),
+        "minutes": round((time.perf_counter() - started) / 60, 1),
+        "summary": {
+            str(side): {
+                "flagged": describe_rate(sum(row["by_size"][str(side)]["suspected"] for row in rows), len(rows)),
+                "median_score": round(statistics.median(row["by_size"][str(side)]["score"] for row in rows), 4) if rows else None,
+            }
+            for side in sizes
+        },
+        "rows": rows,
+    }
+
+
+def print_sizes(
+    report: dict[str, object],
+) -> None:
+    """Print the false-alarm rate at each size."""
+
+    photos = len(report["rows"])
+
+    print()
+    print("=" * 80)
+    print("PSCC-Net on untouched VISION phone photos, by size (every flag is a false alarm)")
+    print("=" * 80)
+
+    for side in report["sizes"]:
+        result = report["summary"][str(side)]
+        rate = result["flagged"]
+
+        print(
+            f"  Longest side {side:>5} px: flagged {rate['count']} of {photos} "
+            f"({rate['rate']:.1%}, {rate['ci_low']:.1%}-{rate['ci_high']:.1%}); median score {result['median_score']}"
+        )
+
+    print(f"  Untouched CASIA JPEGs, for comparison: {CASIA_UNTOUCHED[0]} of {CASIA_UNTOUCHED[1]}")
+    print(f"Took {report['minutes']} min")
+
+
+def sizes_figure(
+    report: dict[str, object],
+    path: Path,
+) -> Path:
+    """False alarms at each size, with CASIA for comparison."""
+
+    import matplotlib.pyplot as plt
+
+    from src.evaluation import charts
+
+    charts.use_style()
+    photos = len(report["rows"])
+
+    figure, axis = plt.subplots(figsize=(charts.SINGLE_COLUMN, 0.45 * (len(report["sizes"]) + 1) + 0.6))
+    charts.interval_bars(
+        axis,
+        [("CASIA photos,\nchecked whole", [CASIA_UNTOUCHED])]
+        + [
+            (f"VISION, {side:,} px", [(report["summary"][str(side)]["flagged"]["count"], photos)])
+            for side in report["sizes"]
+        ],
+        ["Untouched photos flagged"],
+    )
+    axis.set_title("PSCC-Net false alarms by photo size")
+
+    return charts.save(figure, path)
+
+
 def main() -> None:
     """Run the test, or redraw its charts from the saved results."""
 
@@ -274,7 +395,7 @@ def main() -> None:
         description="False alarms of PSCC-Net on untouched VISION phone photos.",
     )
 
-    parser.add_argument("step", nargs="?", default="run", choices=["run", "figures"])
+    parser.add_argument("step", nargs="?", default="run", choices=["run", "figures", "sizes"])
     parser.add_argument("--directory", type=Path, default=DEFAULT_DIRECTORY)
     parser.add_argument("--per-phone", type=int, default=DEFAULT_PER_PHONE)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
@@ -282,6 +403,25 @@ def main() -> None:
 
     arguments = parser.parse_args()
     results_path = arguments.directory / RESULTS_FILE
+
+    if arguments.step == "sizes":
+        from src.evaluation.charts import open_figures
+        from src.ingestion.images.pscc_check import load_networks, score_image
+
+        networks = load_networks()
+        report = run_sizes(arguments.directory, lambda image: score_image(networks, image))
+        sizes_path = arguments.directory / SIZES_FILE
+        sizes_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+        print_sizes(report)
+        chart = sizes_figure(report, FIGURES_DIRECTORY / "vision_sizes.png")
+        print(f"Chart: {chart}")
+        print(f"Results: {sizes_path}")
+
+        if not arguments.no_show:
+            open_figures([chart])
+
+        return
 
     if arguments.step == "run":
         from src.ingestion.images.pscc_check import load_networks, score_image, score_tiled
