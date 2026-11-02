@@ -20,10 +20,21 @@ bright carry little fingerprint and are left out. The photo's score is the
 largest average drop over AREA x AREA neighbouring blocks, and that area
 is where the check points.
 
+A second version (Experiment 36) adds what Chen et al. call a correlation
+predictor. Textured and darker areas of an untouched photo show the
+fingerprint only faintly, and the first version read them as missing
+(Experiment 35). The predictor learns, from untouched photos of the same
+camera, how strong the correlation should be in a block given its
+brightness, texture and flatness. Each block is then judged by how much
+likelier its correlation is if the fingerprint is missing than if it is
+present, and a block where the fingerprint could not show anyway is not
+judged at all.
+
 Like every check here, a flag is a lead for a person to verify.
 """
 
 import numpy as np
+from scipy.ndimage import uniform_filter
 
 from src.ingestion.images.camera_fingerprint import (
     MATCH_PCE,
@@ -42,6 +53,17 @@ AREA = 2
 # Mean brightness outside this range: too little fingerprint to judge.
 DARK = 30
 BRIGHT = 235
+
+# The predictor's block features (Chen et al., 2008): near saturation the
+# fingerprint fades, and a pixel counts as flat when its 3 x 3 spread is
+# below this share of its brightness.
+SATURATION = 250
+ATTENUATION = 6.0
+FLAT_SHARE = 0.03
+
+# A block is judged only where the predicted correlation is at least this
+# many times what a missing fingerprint gives by chance.
+DECIDABLE = 2.0
 
 
 def orient(
@@ -157,14 +179,169 @@ def check_crop(
     }
 
 
+def block_features(
+    crop: np.ndarray,
+    block: int = BLOCK,
+    step: int = STEP,
+) -> np.ndarray:
+    """Brightness, texture and flatness of each block, each from 0 to 1."""
+
+    crop = crop.astype(np.float32)
+    intensity = np.where(
+        crop < SATURATION,
+        crop / SATURATION,
+        np.exp(-((crop - SATURATION) ** 2) / ATTENUATION),
+    )
+    local_mean = uniform_filter(crop, 3)
+    high_pass = crop - local_mean
+    texture = 1 / (1 + uniform_filter(high_pass ** 2, 3))
+    spread = np.sqrt(np.maximum(uniform_filter(crop ** 2, 3) - local_mean ** 2, 0))
+    flat = (spread < FLAT_SHARE * np.maximum(local_mean, 1)).astype(np.float32)
+
+    rows = (crop.shape[0] - block) // step + 1
+    columns = (crop.shape[1] - block) // step + 1
+    features = np.zeros((rows, columns, 3), dtype=np.float32)
+
+    for row in range(rows):
+        for column in range(columns):
+            window = (slice(row * step, row * step + block), slice(column * step, column * step + block))
+            features[row, column] = (intensity[window].mean(), texture[window].mean(), flat[window].mean())
+
+    return features
+
+
+def expand(
+    features: np.ndarray,
+) -> np.ndarray:
+    """Second-order terms of the three features, for a linear fit."""
+
+    flat = features.reshape(-1, 3).astype(np.float64)
+    i, t, f = flat[:, 0], flat[:, 1], flat[:, 2]
+
+    return np.stack([np.ones_like(i), i, t, f, i * i, t * t, f * f, i * t, i * f, t * f], axis=1)
+
+
+def fit_predictor(
+    features: list[np.ndarray],
+    correlations: list[np.ndarray],
+    usable: list[np.ndarray],
+    null_sigma: float,
+) -> dict[str, object]:
+    """Least-squares predictor of a block's correlation, from untouched photos of one camera.
+
+    null_sigma is the spread of correlations when the fingerprint is
+    missing (the photo against another camera's fingerprint).
+    """
+
+    design = np.concatenate([expand(f)[u.ravel()] for f, u in zip(features, usable)])
+    target = np.concatenate([c.ravel()[u.ravel()] for c, u in zip(correlations, usable)])
+    coefficients, *_ = np.linalg.lstsq(design, target, rcond=None)
+    residuals = target - design @ coefficients
+
+    return {
+        "coefficients": coefficients.tolist(),
+        "sigma": float(residuals.std()),
+        "null_sigma": float(null_sigma),
+        "blocks": int(target.size),
+    }
+
+
+def predict(
+    features: np.ndarray,
+    predictor: dict[str, object],
+) -> np.ndarray:
+    """The correlation each block should show if the fingerprint is there."""
+
+    return (expand(features) @ np.array(predictor["coefficients"])).reshape(features.shape[:2])
+
+
+def missing_evidence(
+    correlation: np.ndarray,
+    predicted: np.ndarray,
+    usable: np.ndarray,
+    predictor: dict[str, object],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Log-likelihood ratio per block, fingerprint missing against present, and which blocks count.
+
+    Missing: the correlation is about 0, with the spread null_sigma.
+    Present: it is about the predicted value, with the predictor's spread.
+    """
+
+    null_sigma, sigma = predictor["null_sigma"], predictor["sigma"]
+    decidable = usable & (predicted >= DECIDABLE * null_sigma)
+    missing = -(correlation ** 2) / (2 * null_sigma ** 2) - np.log(null_sigma)
+    present = -((correlation - predicted) ** 2) / (2 * sigma ** 2) - np.log(sigma)
+
+    return (missing - present).astype(np.float32), decidable
+
+
+def largest_evidence(
+    evidence: np.ndarray,
+    decidable: np.ndarray,
+    area: int = AREA,
+) -> tuple[float, tuple[int, int] | None]:
+    """The largest summed evidence over area x area decidable blocks, and where."""
+
+    best, where = 0.0, None
+
+    for row in range(evidence.shape[0] - area + 1):
+        for column in range(evidence.shape[1] - area + 1):
+            if not decidable[row:row + area, column:column + area].all():
+                continue
+
+            total = float(evidence[row:row + area, column:column + area].sum())
+
+            if where is None or total > best:
+                best, where = total, (row, column)
+
+    return best, where
+
+
+def area_box(
+    where: tuple[int, int] | None,
+) -> list[int] | None:
+    """The pixel box of an area of blocks."""
+
+    if where is None:
+        return None
+
+    top, left = where[0] * STEP, where[1] * STEP
+    span = (AREA - 1) * STEP + BLOCK
+
+    return [left, top, left + span, top + span]
+
+
+def check_predicted(
+    crop: np.ndarray,
+    residual: np.ndarray,
+    pattern: np.ndarray,
+    predictor: dict[str, object],
+) -> dict[str, object]:
+    """The second version: blocks judged against their predicted correlation."""
+
+    blocks = block_correlations(crop, residual, pattern)
+    evidence, decidable = missing_evidence(blocks["correlation"], predict(block_features(crop), predictor), blocks["usable"], predictor)
+    score, where = largest_evidence(evidence, decidable)
+
+    return {
+        "score": round(score, 3),
+        "box": area_box(where),
+        "decidable_share": round(float(decidable.mean()), 4),
+        "evidence": evidence,
+        "decidable": decidable,
+    }
+
+
 def check_photo(
     gray: np.ndarray,
     fingerprint: dict[str, object],
+    predictor: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Check a photo against its camera's fingerprint; box in the crop's pixels.
 
     The check only means something when the photo as a whole matches the
-    camera (PCE of MATCH_PCE or more); otherwise it says so.
+    camera (PCE of MATCH_PCE or more); otherwise it says so. With a
+    predictor for this camera, the second version is used.
     """
 
     oriented = orient(gray, fingerprint)
@@ -179,9 +356,14 @@ def check_photo(
             "pce": round(oriented["pce"], 1),
         }
 
+    matched = {"applicable": True, "pce": round(oriented["pce"], 1), "quarter_turns": oriented["quarter_turns"]}
+    first = check_crop(oriented["crop"], oriented["residual"], fingerprint["pattern"])
+
+    if predictor is None:
+        return {**matched, **first}
+
     return {
-        "applicable": True,
-        "pce": round(oriented["pce"], 1),
-        "quarter_turns": oriented["quarter_turns"],
-        **check_crop(oriented["crop"], oriented["residual"], fingerprint["pattern"]),
+        **matched,
+        **check_predicted(oriented["crop"], oriented["residual"], fingerprint["pattern"], predictor),
+        "first_version": {"score": first["score"], "box": first["box"]},
     }

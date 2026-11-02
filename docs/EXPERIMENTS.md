@@ -1344,6 +1344,69 @@ Half of each phone's photos (seed 2026) are for development. The flag level is s
 
 `python -m src.evaluation.prnu_splice_benchmark` (charts: docs/figures/vision/prnu_splice_*.png)
 
+### Results (2026-11-02; 3.7 min)
+
+Flag level set on the 34 untouched development photos that matched their camera: 1.3596.
+
+| Test photos (35 untouched, 35 spliced) | As saved by the phone | Saved again as JPEG (90) |
+|---|---|---|
+| AUC | 0.857 | 0.807 |
+| Splices caught | 5 of 35 (14%, 6-29%) | 5 of 35 (14%, 6-29%) |
+| Untouched photos flagged | 2 of 35 (5.7%, 1.6-18.6%) | 3 of 35 (8.6%, 3.0-22.4%) |
+| Flags pointing inside the pasted square | 4 of 5 (80%) | 3 of 5 (60%) |
+| Checks not applicable (photo did not match its camera, PCE below 60) | 5 of 70 | 5 of 70 |
+
+Not-applicable checks count as not flagged. In the score chart, 33 untouched and 32 spliced test photos (as saved) were judged.
+
+### Calculations
+
+- By luck, the check would point inside the pasted square about 256^2 / 1,024^2 = 6.25% of the time; 4 of 5 flags did.
+- After a JPEG save the AUC fell by 0.857 - 0.807 = 0.05. PSCC-Net's fell from 0.790 to 0.558 after a JPEG save (Experiment 34).
+
+### Analysis
+
+The fingerprint check ranks spliced photos above untouched ones (AUC 0.86), and it keeps most of that after a JPEG save (0.81), which PSCC-Net could not. When it flags a photo, it usually points at the pasted square. The example map shows the square clearly as the area where the fingerprint is missing.
+
+At a level that keeps false alarms near 5%, though, it catches only 14% of splices. The score chart shows why:
+
+- inside a pasted square the fingerprint is truly absent, so spliced photos score about 1.0;
+- untouched photos spread from about 0.3 to 1.0, and a quarter of them also reach about 1.0;
+- the development level (1.36) is above nearly every splice, because a few untouched photos had areas whose correlation was even negative.
+
+Every photo has areas, usually textured or darker ones, where a 128-pixel block is too small to show the faint fingerprint. The check reads those as "fingerprint missing", the same as a pasted region. Dividing by the photo's median does not help there, because the problem is local.
+
+The method in the literature handles this with a correlation predictor (Chen, Fridrich, Goljan and Lukas, 2008). It predicts how strong the fingerprint should be in each block from the block's brightness and texture, learns that from untouched photos of the same camera, and only judges blocks where the fingerprint should be clearly visible.
+
+The test half has now been seen, so an improved version must be tested on new photos.
+
+### Conclusion
+
+The camera fingerprint finds pasted regions and survives a JPEG save, unlike PSCC-Net. As built, it cannot tell "fingerprint missing" apart from "fingerprint too faint to see here". The next version adds a predictor of the expected fingerprint strength, learned on untouched photos, and will be tested on VISION photos not used so far.
+
+---
+
+## Experiment 36 - Fingerprint Splice Check with a Correlation Predictor (New VISION Photos)
+
+### Why
+
+In Experiment 35, textured and darker areas of untouched photos looked as if the fingerprint were missing, so at about 5% false alarms the check caught only 14% of splices.
+
+### Method (second version, src/ingestion/images/prnu_splice.py)
+
+- Block features, each from 0 to 1 (after Chen, Fridrich, Goljan and Lukas, 2008): brightness (attenuated near saturation, above 250), texture (1 / (1 + local high-pass energy)), and flatness (the share of pixels whose 3 x 3 spread is below 3% of their brightness).
+- Predictor: least squares on the second-order terms of the three features (10 coefficients), learned per camera from untouched photos. It predicts the correlation a block should show if the fingerprint is there. Its residual spread is sigma.
+- Missing fingerprint: correlations measured against another phone's fingerprint give the spread null_sigma.
+- Evidence per block: the log-likelihood ratio log N(rho; 0, null_sigma) - log N(rho; predicted, sigma). Only blocks whose predicted correlation is at least 2 x null_sigma are judged.
+- Score: the largest summed evidence over 2 x 2 judged blocks (192 x 192 pixels), which is also where the check points.
+
+### Test
+
+- Development: all 70 VISION native photos used so far (Experiments 31 to 35). Each phone's predictor is learned from them. The flag level is set on them cross-fitted: each phone's photos are split in two folds, each scored by the predictor learned on the other, and the level is the lowest score that flags at most 5% of them.
+- Test: 10 native photos per phone that no test has used, chosen at random (seed 2028) from VISION's own file list and downloaded for this test. Each gets a 256 x 256 splice from another phone's new photo, as in Experiment 35. All are checked as saved and after one JPEG save at quality 90, once.
+- For comparison, the first version is scored on the same new photos at its Experiment 35 level (1.3596), unchanged.
+
+`python -m src.evaluation.prnu_splice_benchmark download-heldout` (once, internet), then `python -m src.evaluation.prnu_splice_benchmark run-v2` (charts: docs/figures/vision/prnu_v2_*.png and prnu_v1_v2.png)
+
 ### Results
 
 Pending.
