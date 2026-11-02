@@ -1318,3 +1318,32 @@ Re-saving a photo is also a common, innocent step (sharing through a messaging a
 ### Conclusion
 
 PSCC-Net is withdrawn as a splice check (Decision 44). Splices in camera photos remain unsolved in this project; the copy-move detector and the re-save check stay.
+
+---
+
+## Experiment 35 - Splices Found by the Missing Camera Fingerprint (VISION)
+
+### Why
+
+PSCC-Net judges compression, not editing (Experiments 31 to 34). A camera's sensor fingerprint (PRNU) measures the camera itself: a region pasted in from another photo does not carry the host camera's pattern at that place (Lukas, Fridrich and Goljan, 2006; Chen, Fridrich, Goljan and Lukas, 2008). It needs the camera's fingerprint, which the project already builds for camera identification (Experiment 20).
+
+### Method
+
+src/ingestion/images/prnu_splice.py:
+
+- The photo is turned to match the sensor and must match its camera as a whole (PCE of 60 or more); otherwise the check says it does not apply.
+- Its noise residual is correlated with the expected fingerprint (photo x fingerprint) in 128-pixel blocks at a step of 64, inside the 1,024-pixel crop where the fingerprint was estimated.
+- Each block's correlation is divided by the photo's own median block correlation: about 1 where the fingerprint is present, about 0 where it is missing. Blocks with a mean brightness below 30 or above 235 are left out.
+- Score: the largest mean drop (1 - relative correlation) over 2 x 2 neighbouring blocks (192 x 192 pixels); that area is where the check points.
+
+### Test
+
+The 70 VISION native photos, untouched, from 7 phones. For each, a splice: a 256 x 256 square (6.25% of the crop) from a native photo of a different phone, pasted at a random place inside the crop. Untouched and spliced photos are checked as saved, and again after one JPEG save at quality 90, the step that defeated PSCC-Net.
+
+Half of each phone's photos (seed 2026) are for development. The flag level is set on them as the lowest score that flags at most 5% of the untouched development photos; the other half are the test, scored once at that level.
+
+`python -m src.evaluation.prnu_splice_benchmark` (charts: docs/figures/vision/prnu_splice_*.png)
+
+### Results
+
+Pending.
