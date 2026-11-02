@@ -88,11 +88,11 @@ PHOTO_EXTENSIONS = {
 EXCERPT_CHARACTERS = 500
 PHOTO_ANSWER_TOKENS = 400
 
-# Why the splice check is not run on larger photos (Decision 43).
-SPLICE_SIZE_NOTE = (
-    "not run on photos larger than {side} pixels: at full size it flagged "
-    "81 of 100 project photos, far more than are plausibly edited "
-    "(Experiment 30), so its rule is not calibrated for them"
+# Why there is no splice check (Decision 44).
+SPLICE_OFF_NOTE = (
+    "switched off: the pre-trained detector flagged 67 of 70 untouched phone "
+    "photos, and after a JPEG save it missed 97% of real splices, so it cannot "
+    "tell editing from compression (Experiments 31 to 34)"
 )
 
 PHOTO_INSTRUCTIONS = (
@@ -420,28 +420,8 @@ def load_photo_tools() -> dict[str, object]:
     except Exception as error:
         tools["objects"] = unavailable(str(error))
 
-    try:
-        from src.ingestion.images.pscc_check import (
-            MAX_SIDE,
-            load_networks,
-            score_tiled,
-        )
-
-        networks = load_networks()
-
-        # Only at the size its rule was measured at (Decisions 41 and 43).
-        def splice(
-            image: Image.Image,
-        ) -> dict[str, object]:
-            if max(image.size) > MAX_SIDE:
-                raise ValueError(SPLICE_SIZE_NOTE.format(side=f"{MAX_SIDE:,}"))
-
-            return score_tiled(networks, image)
-
-        tools["splice"] = splice
-
-    except Exception as error:
-        tools["splice"] = unavailable(str(error))
+    # No splice detector is reliable on camera photos yet (Decision 44).
+    tools["splice"] = unavailable(SPLICE_OFF_NOTE)
 
     return tools
 

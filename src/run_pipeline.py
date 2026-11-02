@@ -250,17 +250,8 @@ STAGES = (
         inputs=("outputs/source_images",),
         outputs=("outputs/source_images",),
     ),
-    # PSCC-Net (Decisions 41 and 43): needs PyTorch and its weights
-    # (pscc_check download, once). Only photos up to 1,024 pixels are
-    # checked, a few seconds each; photos already checked are skipped.
-    Stage(
-        name="splice",
-        group="photos",
-        module="src.ingestion.images.pscc_check",
-        arguments=("collection",),
-        inputs=("outputs/source_images",),
-        outputs=("outputs/source_images",),
-    ),
+    # No splice stage: no detector tested here separates splicing from
+    # compression on camera photos (Decision 44).
     Stage(
         name="photo_descriptions",
         group="photos",

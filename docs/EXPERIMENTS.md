@@ -1270,3 +1270,51 @@ A fixed recipe (shrink to at most 512 pixels, save as JPEG at quality 75, then c
 ### Conclusion
 
 PSCC-Net's false alarms on phone photos come mainly from the absence of JPEG compression at the size checked, plus a size effect above 512 pixels. Whether a compress-then-check recipe keeps its ability to find splices is the next test.
+
+---
+
+## Experiment 34 - The Compress-Then-Check Recipe on CASIA v2
+
+### Setup
+
+The recipe fixed in Experiment 33 on VISION, before this test: each photo shrunk to at most 512 pixels and saved as a JPEG at quality 75 in memory, then checked by PSCC-Net at the authors' rule (0.5). Same fixed CASIA v2 sample as Experiments 25 and 29 (1,000 untouched, 750 splices, 750 copy-moves). Most CASIA photos are smaller than 512 pixels, so for them the recipe is only a JPEG re-save.
+
+`python -m src.evaluation.casia_benchmark score-pscc --recipe` (charts: docs/figures/casia/casia_recipe_*.png)
+
+### Results (2026-10-30; median 0.94 s per photo; the total time is not meaningful, as the laptop slept during the run)
+
+| CASIA v2 | Checked as stored (Experiment 29) | Through the recipe |
+|---|---|---|
+| Splices, JPEG files: AUC | 0.790 | 0.558 |
+| Splices, JPEG files: caught | 68 of 455 (15%, 12-19%) | 15 of 455 (3.3%, 2.0-5.4%) |
+| Splices, all files: AUC | 0.860 | 0.562 |
+| Splices, all files: caught | 295 of 750 (39%, 36-43%) | 32 of 750 (4.3%, 3.0-6.0%) |
+| Copy-moves, all files: AUC | 0.832 | 0.567 |
+| Copy-moves, all files: caught | 207 of 750 (28%) | 13 of 750 (1.7%, 1.0-2.9%) |
+| Untouched JPEGs flagged | 7 of 990 (0.7%) | 6 of 990 (0.6%, 0.3-1.3%) |
+| Most suspicious point in the pasted region | 592 of 747 (79%) | 263 of 747 (35.2%, 31.9-38.7%) |
+| Overlap of marked pixels with the region (mean F1) | 0.503 | 0.057 |
+
+### Calculations
+
+- TIFF splices caught, by subtraction: 32 - 15 = 17 of 750 - 455 = 295 (5.8%, 3.6-9.0%), against 227 of 295 (77%) as stored.
+- JPEG splices missed: 1 - 15 / 455 = 96.7%.
+- Location against chance: 35.2% / 16% = 2.2 times the by-luck rate, against 5 times as stored.
+- On JPEG files the recipe catches 3.3% of splices while flagging 0.6% of untouched photos; an AUC of 0.558 is close to the 0.5 of guessing.
+
+### Analysis
+
+The recipe kept the false alarms low, but it removed nearly all of PSCC-Net's ability to find edits: the AUC fell to near chance for both splices and copy-moves, and its marked pixels no longer overlap the pasted regions (F1 0.057).
+
+For most CASIA photos the recipe is only one extra JPEG save at quality 75. One such save was enough to erase what the network detects. Together with Experiment 33 this means PSCC-Net cannot separate editing from compression:
+
+- without a fresh JPEG save, it flags nearly every untouched photo that lacks visible compression (phone photos, HEIC, PNG, TIFF, BMP);
+- with one, it misses 97% of splices.
+
+Its CASIA results in Experiment 29 hold only for photos that, like CASIA's, are moderately compressed JPEGs stored at a small size. Case photos are rarely like that.
+
+Re-saving a photo is also a common, innocent step (sharing through a messaging app does it), so a detector that a single re-save defeats cannot be relied on in casework.
+
+### Conclusion
+
+PSCC-Net is withdrawn as a splice check (Decision 44). Splices in camera photos remain unsolved in this project; the copy-move detector and the re-save check stay.

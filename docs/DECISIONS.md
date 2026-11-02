@@ -527,3 +527,20 @@ In full-resolution tiles, PSCC-Net flagged 81 of the 100 project photos (Experim
 - The single-photo command still tiles a large photo, and warns that the result is not calibrated.
 
 Update (2026-10-29): on untouched VISION phone photos, shrinking to 1,024 pixels did not help (67 of 70 flagged, Experiment 31). The 1,024-pixel limit is therefore safe only for photos like CASIA's; a phone photo of that size would most likely be flagged too.
+
+---
+
+## Decision 44 - PSCC-Net Is Withdrawn as a Splice Check
+
+PSCC-Net's verdict depends on compression more than on editing (Experiments 31 to 34):
+
+- untouched camera photos without a fresh JPEG save are flagged at almost every size (94-97% of VISION photos);
+- after one JPEG save at quality 75, false alarms vanish, but so does detection: 3% of CASIA JPEG splices caught, AUC 0.56.
+
+So:
+
+- The question page no longer runs it; the splice check shows as unavailable, with the reason.
+- The pipeline no longer has a splice stage.
+- The code, the single-photo command and the benchmarks stay, for research and for the paper.
+
+The project has no reliable splice check for camera photos. Copy-move detection and the re-save check are unaffected. Decisions 41 and 43 are superseded.
