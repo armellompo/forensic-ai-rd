@@ -544,3 +544,17 @@ So:
 - The code, the single-photo command and the benchmarks stay, for research and for the paper.
 
 The project has no reliable splice check for camera photos. Copy-move detection and the re-save check are unaffected. Decisions 41 and 43 are superseded.
+
+---
+
+## Decision 45 - The Camera Fingerprint Is the Project's Splice Approach
+
+The fingerprint check with a predictor (Experiment 36) is the only splice check tested here whose flags were right on new photos: 0 of 70 false alarms and 14 of 14 flags inside the pasted region, including after a JPEG save. It is kept as the project's splice approach, as a lead with a place to look, and "not flagged" never clears a photo (it finds about 20% of splices).
+
+It is not on the question page yet. Three things come first:
+
+- fingerprints of the whole sensor, not only the central 1,024 pixels (now 13-21% of a photo);
+- a test on realistic, hand-made forgeries with known camera fingerprints, such as Korus and Huang's Realistic Tampering dataset (access on request; its terms to be checked);
+- a way to build a phone's fingerprint from ordinary photos in a case, since flat photos of walls or sky are rarely available.
+
+Any change to the method is developed on development photos only; the new VISION photos of Experiment 36 have now been seen.

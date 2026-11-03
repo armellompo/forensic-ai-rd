@@ -733,6 +733,27 @@ def figures_v2(
         axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, fontsize=7)
         saved.append(charts.save(figure, figures_directory / name))
 
+    # How the scores spread: why splices below the level are missed.
+    edges = np.linspace(0, 105, 22)
+    figure, axes = plt.subplots(2, 1, figsize=(charts.SINGLE_COLUMN, 3.0), sharex=True, sharey=True, layout="constrained")
+
+    for axis, (label, key, colour, hatch) in zip(
+        axes,
+        (("Untouched", "as_saved_untouched", charts.FIRST, ""), ("Spliced", "as_saved_spliced", charts.SECOND, "////")),
+    ):
+        scores = [min(104.9, max(0.0, row[key]["score"])) for row in report["rows"] if row[key]["applicable"]]
+        counts, _ = np.histogram(scores, bins=edges)
+        axis.bar(edges[:-1], counts / max(1, len(scores)), width=5, align="edge", color=colour, hatch=hatch, edgecolor="white", linewidth=1)
+        axis.axvline(report["flag_level"], color=charts.INK, linestyle="--", linewidth=0.9)
+        axis.set_title(f"{label} new photos ({len(scores)}), as saved", loc="left")
+        axis.set_ylabel("Share")
+        axis.yaxis.set_major_formatter(plt.matplotlib.ticker.PercentFormatter(1.0))
+        axis.grid(axis="x", visible=False)
+
+    axes[0].text(report["flag_level"] + 1, 0.9, f"Flag level ({report['flag_level']:.0f})", transform=axes[0].get_xaxis_transform(), fontsize=6.5)
+    axes[1].set_xlabel("Evidence the fingerprint is missing (score; 100 or more shown at the right)")
+    saved.append(charts.save(figure, figures_directory / "prnu_v2_scores.png"))
+
     example = report.get("example")
 
     if example:

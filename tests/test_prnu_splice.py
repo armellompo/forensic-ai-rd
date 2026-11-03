@@ -371,7 +371,7 @@ class TestVersionTwoBenchmark(
             self.assertEqual(summary["second"]["auc"], 1.0)
             self.assertIsNotNone(summary["first"]["auc"])
             self.assertIsNotNone(report["example"])
-            self.assertEqual(len(figures_v2(report, directory / "figures")), 3)
+            self.assertEqual(len(figures_v2(report, directory / "figures")), 4)
 
 
 if __name__ == "__main__":

@@ -1407,6 +1407,44 @@ In Experiment 35, textured and darker areas of untouched photos looked as if the
 
 `python -m src.evaluation.prnu_splice_benchmark download-heldout` (once, internet), then `python -m src.evaluation.prnu_splice_benchmark run-v2` (charts: docs/figures/vision/prnu_v2_*.png and prnu_v1_v2.png)
 
-### Results
+### Results (2026-11-02; 7.1 min)
 
-Pending.
+Flag level 46.194, set cross-fitted on the 67 untouched development photos that matched their camera. Test: the 70 new photos, each untouched and with a splice.
+
+| New photos (70 untouched, 70 spliced) | Version 2, as saved | Version 2, JPEG again (90) | Version 1, as saved | Version 1, JPEG again |
+|---|---|---|---|---|
+| AUC | 0.892 | 0.857 | 0.821 | 0.804 |
+| Splices caught | 14 of 70 (20%, 12-31%) | 14 of 70 (20%, 12-31%) | 13 of 70 (19%, 11-29%) | 14 of 70 (20%, 12-31%) |
+| Untouched photos flagged | 0 of 70 (0%, 0-5.2%) | 0 of 70 (0%, 0-5.2%) | 6 of 70 (8.6%, 4.0-17.5%) | 7 of 70 (10%, 4.9-19.3%) |
+| Flags pointing inside the pasted square | 14 of 14 (100%, 78-100%) | 14 of 14 | - | - |
+| Checks not applicable (PCE below 60) | 1 of 140 | 5 of 140 | | |
+
+### Calculations
+
+- AUC gained by the predictor: 0.892 - 0.821 = 0.071 as saved, and 0.857 - 0.804 = 0.053 after a JPEG save.
+- AUC lost to a JPEG save: version 2, 0.892 - 0.857 = 0.035. PSCC-Net lost 0.790 - 0.558 = 0.232 (Experiment 34).
+- By luck, a flag would point inside the pasted square about 6.25% of the time; all 14 did. The chance of 14 of 14 by luck is 0.0625^14, about 1.4 x 10^-17.
+- Version 1's false alarms rose from 5.7% on its development half (Experiment 35) to 8.6% on new photos, as a level set on few photos can.
+- The check covers only the central 1,024 x 1,024 pixels, where the fingerprint was estimated: 1,024^2 / (3,264 x 2,448) = 13% of an 8-megapixel iPhone photo, and 1,024^2 / (2,560 x 1,920) = 21% of a 5-megapixel Galaxy S3 Mini photo.
+
+### Analysis
+
+On photos it had never seen, the predictor removed the false alarms: none of the 70 untouched photos was flagged, against 6 for version 1 on the same photos. Every one of its 14 flags pointed inside the pasted square. Both held after a JPEG save. The example map (prnu_v2_example.png) shows evidence near zero everywhere except the pasted square.
+
+It still catches only 1 splice in 5. The level (46) is high, and the misses are splices with moderate evidence below it, not false hits elsewhere. Possible causes, to be checked on development data only:
+
+- a single block in an untouched photo with an unusually low correlation can add very large evidence, which pushes the level up;
+- part of a pasted square can fall on blocks that are not judged.
+
+The score chart (prnu_v2_scores.png) shows the spread.
+
+### Limits of this test
+
+- The splices are pasted squares from another phone's photo, not hand-made object splices with blended edges.
+- Only the central crop is checked, about 13-21% of each photo.
+- There are 7 phones, all 2011-2013 models.
+- The check needs the phone's fingerprint, built here from 20 flat photos (walls, sky) per phone.
+
+### Conclusion
+
+The fingerprint check with a predictor is the first splice check in this project that is right when it flags, on new photos and after a JPEG save: 0 of 70 false alarms, and 14 of 14 flags in the right place. It finds 20% of splices of this kind, so "not flagged" still does not clear a photo.
