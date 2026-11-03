@@ -558,3 +558,5 @@ It is not on the question page yet. Three things come first:
 - a way to build a phone's fingerprint from ordinary photos in a case, since flat photos of walls or sky are rarely available.
 
 Any change to the method is developed on development photos only; the new VISION photos of Experiment 36 have now been seen.
+
+Update (2026-11-03): splice work is paused here. The project keeps the re-save, copy-move and metadata checks, and the fingerprint check stays a research result; the three steps above wait until edit detection is asked for again.
