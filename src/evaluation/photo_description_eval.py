@@ -620,7 +620,7 @@ def main() -> None:
     )
     score_parser.add_argument("--sheet", type=Path, default=DEFAULT_SHEET_PATH)
     score_parser.add_argument("--output", type=Path, default=DEFAULT_SCORES_PATH)
-    score_parser.add_argument("--no-show", action="store_true", help="Save the chart without opening it.")
+    score_parser.add_argument("--chart", action="store_true", help="Also draw the rates as a chart and open it.")
 
     review_parser = subcommands.add_parser(
         "review",
@@ -718,14 +718,12 @@ def main() -> None:
     print()
     print(f"Scores: {arguments.output}")
 
-    if report["graded_photos"]:
+    if arguments.chart and report["graded_photos"]:
+        from src.evaluation.charts import open_figures
+
         chart = accuracy_figure(report, FIGURES_DIRECTORY / "photo_descriptions.png")
         print(f"Chart: {chart}")
-
-        if not arguments.no_show:
-            from src.evaluation.charts import open_figures
-
-            open_figures([chart])
+        open_figures([chart])
 
 
 if __name__ == "__main__":

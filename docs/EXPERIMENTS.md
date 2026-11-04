@@ -1464,7 +1464,7 @@ The fingerprint check with a predictor is the first splice check in this project
 
 One person graded each photo once. Only counts left the case folder.
 
-`python -m src.evaluation.photo_description_eval score` (chart: outputs/figures/photo_descriptions.png)
+`python -m src.evaluation.photo_description_eval score` (add `--chart` for a chart in outputs/figures)
 
 ### Results (2026-11-04)
 
