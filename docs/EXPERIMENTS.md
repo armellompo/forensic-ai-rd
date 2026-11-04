@@ -593,7 +593,7 @@ A reviewer graded the first 5 descriptions: 3 fully accurate, 2 almost (a small 
 
 ### Conclusion
 
-Descriptions are useful for search; detail errors mean they are leads, not statements of fact. A graded 30-photo random sample is still pending.
+Descriptions are useful for search; detail errors mean they are leads, not statements of fact. The graded 30-photo random sample is Experiment 37: main subject right in 30 of 30, fully accurate in 27 of 30.
 
 ---
 
@@ -1448,3 +1448,59 @@ The score chart (prnu_v2_scores.png) shows the spread.
 ### Conclusion
 
 The fingerprint check with a predictor is the first splice check in this project that is right when it flags, on new photos and after a JPEG save: 0 of 70 false alarms, and 14 of 14 flags in the right place. It finds 20% of splices of this kind, so "not flagged" still does not clear a photo.
+
+---
+
+## Experiment 37 - Photo Descriptions Graded on a Random Sample of 30
+
+### Setup
+
+30 of the 100 project photos, chosen at random before grading (seed 2026), with the descriptions Qwen2.5-VL-7B wrote for them (Experiment 16). Each was graded by hand against the photo, on the local grading page (`python -m src.evaluation.photo_description_eval review`):
+
+- main subject right (yes or no);
+- overall grade (accurate, partly, wrong);
+- invented details (things described that are not in the photo) and wrong details (real things described wrongly), as counts;
+- something important missed (yes or no).
+
+One person graded each photo once. Only counts left the case folder.
+
+`python -m src.evaluation.photo_description_eval score` (chart: outputs/figures/photo_descriptions.png)
+
+### Results (2026-11-04)
+
+| Measure | Photos (95% Wilson interval) |
+|---|---|
+| Main subject correct | 30 of 30 (100%, 88.6-100%) |
+| Fully accurate | 27 of 30 (90%, 74.4-96.5%) |
+| Has invented details | 2 of 30 (6.7%, 1.8-21.3%) |
+| Has wrong details | 2 of 30 (6.7%, 1.8-21.3%) |
+| Missed something important | 3 of 30 (10%, 3.5-25.6%) |
+
+Grades: accurate 27, partly 3, wrong 0. Invented details: 3 in total (0.10 per photo); wrong details: 2 in total (0.07 per photo).
+
+### Calculations
+
+Wilson interval for k = 27 of n = 30, z = 1.96:
+
+- p = 27 / 30 = 0.9;
+- centre = (0.9 + 3.8416 / 60) / (1 + 3.8416 / 30) = 0.9640 / 1.1281 = 0.8546;
+- margin = 1.96 x sqrt(0.9 x 0.1 / 30 + 3.8416 / 3,600) / 1.1281 = 1.96 x 0.0638 / 1.1281 = 0.1108;
+- range 0.744 to 0.965.
+
+For 30 of 30 the upper end is 100%, and the lower end is 1 / (1 + 3.8416 / 30) = 0.886.
+
+### Analysis
+
+The model named the main subject correctly in every sampled photo; with 30 photos, that rate is at least 89% at 95% confidence. Nine descriptions in ten were fully accurate.
+
+The errors were small and rare: 3 invented details and 2 wrong ones over 30 photos, and 3 descriptions left out something important.
+
+Limits:
+
+- One grader, once, so there is no measure of agreement between graders.
+- 30 photos give wide intervals: "fully accurate" could be as low as 74%.
+- The sample comes from one collection of everyday photos, so other kinds of photos (night, surveillance, documents) are untested.
+
+### Conclusion
+
+On real photos, the descriptions are reliable for search and as a first reading of a photo. Their details stay leads to check, as the question page already says ("the check suggests"). This completes the evaluation of the image phase, apart from splices (paused, Decision 45).

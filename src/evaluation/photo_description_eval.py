@@ -551,6 +551,43 @@ def print_report(
         )
 
 
+# Charts about the case collection stay with the case outputs (Decision 42).
+FIGURES_DIRECTORY = PROJECT_ROOT / "outputs" / "figures"
+
+
+def accuracy_figure(
+    report: dict[str, object],
+    path: Path,
+) -> Path:
+    """The graded rates with their 95% intervals (counts only, no photo)."""
+
+    import matplotlib.pyplot as plt
+
+    from src.evaluation import charts
+
+    charts.use_style()
+    total = report["graded_photos"]
+
+    figure, axis = plt.subplots(figsize=(charts.SINGLE_COLUMN, 2.6))
+    charts.interval_bars(
+        axis,
+        [
+            (label, [(report[key]["count"], total)])
+            for label, key in (
+                ("Main subject\ncorrect", "subject_correct"),
+                ("Fully accurate", "fully_accurate"),
+                ("Has invented\ndetails", "photos_with_invented_details"),
+                ("Has wrong\ndetails", "photos_with_wrong_details"),
+                ("Missed something\nimportant", "missed_important"),
+            )
+        ],
+        ["Photos"],
+    )
+    axis.set_title(f"Photo descriptions graded by hand ({total} photos)")
+
+    return charts.save(figure, path)
+
+
 def main() -> None:
     """Sample photos for review, or score a graded review sheet."""
 
@@ -583,6 +620,7 @@ def main() -> None:
     )
     score_parser.add_argument("--sheet", type=Path, default=DEFAULT_SHEET_PATH)
     score_parser.add_argument("--output", type=Path, default=DEFAULT_SCORES_PATH)
+    score_parser.add_argument("--no-show", action="store_true", help="Save the chart without opening it.")
 
     review_parser = subcommands.add_parser(
         "review",
@@ -679,6 +717,15 @@ def main() -> None:
 
     print()
     print(f"Scores: {arguments.output}")
+
+    if report["graded_photos"]:
+        chart = accuracy_figure(report, FIGURES_DIRECTORY / "photo_descriptions.png")
+        print(f"Chart: {chart}")
+
+        if not arguments.no_show:
+            from src.evaluation.charts import open_figures
+
+            open_figures([chart])
 
 
 if __name__ == "__main__":

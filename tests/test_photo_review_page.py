@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from src.evaluation.photo_description_eval import (
+    accuracy_figure,
     read_review_sheet,
     score_reviews,
     write_review_sheet,
@@ -78,6 +79,19 @@ class TestPhotoReviewPage(
         # The score step reads what the page saved.
         report = score_reviews(rows)
         self.assertEqual((report["graded_photos"], report["ungraded_photos"]), (1, 1))
+
+    def test_the_scores_are_drawn_as_a_chart(
+        self,
+    ):
+        session = ReviewSession(self.sheet, self.source_root)
+        session.save(0, GRADES)
+        session.save(1, {**GRADES, "grade": "accurate", "invented_details": "0"})
+
+        report = score_reviews(read_review_sheet(self.sheet))
+        chart = accuracy_figure(report, Path(self.temporary_directory.name) / "chart.png")
+
+        self.assertEqual(report["fully_accurate"]["count"], 1)
+        self.assertTrue(chart.is_file())
 
     def test_incomplete_or_invalid_answers_are_refused(
         self,
