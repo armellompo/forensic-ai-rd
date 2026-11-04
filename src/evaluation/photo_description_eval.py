@@ -2,7 +2,9 @@
 
 1. `sample` picks a reproducible random sample of described photos and
    writes a review sheet (CSV, opens in Excel) with empty grade columns.
-2. A person compares each description with the photo and fills them in.
+2. A person compares each description with the photo and fills them in,
+   in Excel or, one photo at a time, with `review` (a page on this
+   computer that saves into the same sheet).
 3. `score` reads the grades and reports accuracy with 95% confidence
    intervals, because a sample of 30 gives wide margins.
 
@@ -11,6 +13,7 @@ outputs/, which stays out of git.
 
 Examples:
     python -m src.evaluation.photo_description_eval sample
+    python -m src.evaluation.photo_description_eval review
     python -m src.evaluation.photo_description_eval score
 """
 
@@ -581,7 +584,32 @@ def main() -> None:
     score_parser.add_argument("--sheet", type=Path, default=DEFAULT_SHEET_PATH)
     score_parser.add_argument("--output", type=Path, default=DEFAULT_SCORES_PATH)
 
+    review_parser = subcommands.add_parser(
+        "review",
+        help="Grade the review sheet one photo at a time, in a page on this computer.",
+    )
+    review_parser.add_argument("--sheet", type=Path, default=DEFAULT_SHEET_PATH)
+    review_parser.add_argument("--record-directory", type=Path, default=DEFAULT_RECORD_DIRECTORY)
+    review_parser.add_argument("--port", type=int, default=8770)
+    review_parser.add_argument("--no-browser", action="store_true", help="Do not open the page automatically.")
+
     arguments = parser.parse_args()
+
+    if arguments.command == "review":
+        from src.evaluation.photo_review_page import serve
+        from src.ingestion.images.photo_describer import load_source_root
+
+        if not arguments.sheet.exists():
+            parser.error(f"No review sheet yet at {arguments.sheet}: run the sample step first.")
+
+        serve(
+            arguments.sheet,
+            load_source_root(arguments.record_directory),
+            port=arguments.port,
+            open_browser=not arguments.no_browser,
+        )
+
+        return
 
     if arguments.command == "sample":
         photos = sample_photos(

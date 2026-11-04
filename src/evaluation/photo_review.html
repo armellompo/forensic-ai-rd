@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo description grading</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1b2430; --muted: #5b6573; --line: #d9dee5;
+    --accent: #1f4e79; --accent-soft: #e6eef7; --ok: #2e7d5b; --bad: #b03a2e; --warn: #9a6400;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; }
+  .progress { flex: 1; height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+  .progress div { height: 100%; background: var(--ok); width: 0; transition: width .2s; }
+  .count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; padding: 16px 20px; height: calc(100vh - 92px); }
+  .photo { background: #11161c; border-radius: 10px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .photo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .photo .missing { color: #c9d1db; padding: 20px; text-align: center; }
+  aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-y: auto; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .description { font-size: 15.5px; background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; }
+  .facts { font-size: 13.5px; color: var(--muted); margin: 0 0 14px; }
+  .facts b { color: var(--ink); font-weight: 600; }
+  .question { margin: 12px 0 4px; font-weight: 600; }
+  .question small { color: var(--muted); font-weight: 400; }
+  .choices { display: flex; gap: 6px; flex-wrap: wrap; }
+  .choices button { flex: 1; padding: 7px 10px; border: 1px solid var(--line); background: #fff; border-radius: 8px; font: inherit; cursor: pointer; }
+  .choices button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .counter { display: flex; align-items: center; gap: 8px; }
+  .counter button { width: 34px; height: 32px; border: 1px solid var(--line); background: #fff; border-radius: 8px; font-size: 18px; cursor: pointer; }
+  .counter span { min-width: 28px; text-align: center; font-size: 17px; font-variant-numeric: tabular-nums; }
+  textarea { width: 100%; min-height: 54px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; resize: vertical; }
+  .actions { display: flex; gap: 8px; margin-top: 14px; }
+  .actions button { padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font: inherit; cursor: pointer; }
+  .actions .save { flex: 1; background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
+  .message { margin-top: 10px; font-size: 13.5px; min-height: 20px; }
+  .message.error { color: var(--bad); }
+  .message.saved { color: var(--ok); }
+  .keys { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; background: #fafbfc; }
+  .dots { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 14px; }
+  .dots button { width: 26px; height: 22px; border-radius: 5px; border: 1px solid var(--line); background: #fff; font-size: 11px; cursor: pointer; padding: 0; }
+  .dots button.done { background: #e3f2ea; border-color: #b7dcc8; }
+  .dots button.here { outline: 2px solid var(--accent); }
+  .finished { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #e3f2ea; }
+  .finished code { font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Photo description grading</h1>
+  <div class="progress"><div id="bar"></div></div>
+  <span class="count" id="count"></span>
+</header>
+<main>
+  <section class="photo" id="photo"><div class="missing">Loading…</div></section>
+  <aside>
+    <div class="meta" id="meta"></div>
+    <p class="description" id="description"></p>
+    <p class="facts" id="facts"></p>
+
+    <div class="question">Is the main subject right? <small>(Y / N)</small></div>
+    <div class="choices" data-field="subject_correct">
+      <button type="button" data-value="yes">Yes</button>
+      <button type="button" data-value="no">No</button>
+    </div>
+
+    <div class="question">Overall grade <small>(A / P / W)</small></div>
+    <div class="choices" data-field="grade">
+      <button type="button" data-value="accurate">Accurate</button>
+      <button type="button" data-value="partly">Partly</button>
+      <button type="button" data-value="wrong">Wrong</button>
+    </div>
+
+    <div class="question">Things described that are not in the photo</div>
+    <div class="counter" data-field="invented_details">
+      <button type="button" data-step="-1">−</button><span>0</span><button type="button" data-step="1">+</button>
+    </div>
+
+    <div class="question">Real things described wrongly</div>
+    <div class="counter" data-field="wrong_details">
+      <button type="button" data-step="-1">−</button><span>0</span><button type="button" data-step="1">+</button>
+    </div>
+
+    <div class="question">Did it miss something important?</div>
+    <div class="choices" data-field="missed_important">
+      <button type="button" data-value="yes">Yes</button>
+      <button type="button" data-value="no">No</button>
+    </div>
+
+    <div class="question">Notes <small>(optional)</small></div>
+    <textarea id="notes"></textarea>
+
+    <div class="actions">
+      <button type="button" id="previous">← Previous</button>
+      <button type="button" class="save" id="save">Save and next (Enter)</button>
+    </div>
+    <div class="message" id="message"></div>
+    <div class="finished" id="finished" hidden>
+      All photos are graded. Stop this page with Ctrl+C in the terminal, then run
+      <code>python -m src.evaluation.photo_description_eval score</code>
+    </div>
+    <div class="dots" id="dots"></div>
+    <div class="keys"><kbd>Y</kbd>/<kbd>N</kbd> subject · <kbd>A</kbd>/<kbd>P</kbd>/<kbd>W</kbd> grade · <kbd>Enter</kbd> save and next · <kbd>←</kbd>/<kbd>→</kbd> move without saving</div>
+  </aside>
+</main>
+<script>
+(function () {
+  "use strict";
+  var items = [];
+  var here = 0;
+  var answers = {};
+
+  function $(id) { return document.getElementById(id); }
+
+  function setChoice(field, value) {
+    answers[field] = value;
+    document.querySelectorAll('.choices[data-field="' + field + '"] button').forEach(function (button) {
+      button.classList.toggle("on", button.dataset.value === value);
+    });
+  }
+
+  function setCount(field, value) {
+    answers[field] = Math.max(0, value);
+    document.querySelector('.counter[data-field="' + field + '"] span').textContent = answers[field];
+  }
+
+  function message(text, kind) {
+    var box = $("message");
+    box.textContent = text || "";
+    box.className = "message" + (kind ? " " + kind : "");
+  }
+
+  function show(index) {
+    here = Math.max(0, Math.min(index, items.length - 1));
+    var item = items[here];
+    var grades = item.grades;
+
+    var photo = $("photo");
+    photo.textContent = "";
+    var image = new Image();
+    image.alt = "Photo " + item.sample_number;
+    image.onerror = function () {
+      photo.textContent = "";
+      var note = document.createElement("div");
+      note.className = "missing";
+      note.textContent = "This photo could not be opened. Grade it from the description, or skip it.";
+      photo.appendChild(note);
+    };
+    image.src = "/photo/" + here;
+    photo.appendChild(image);
+
+    $("meta").textContent = "Photo " + item.sample_number + " · " + item.relative_path
+      + (item.camera_model ? " · " + item.camera_model : "") + (item.capture_time ? " · " + item.capture_time : "");
+    $("description").textContent = item.description || "(no description)";
+
+    var facts = $("facts");
+    facts.textContent = "";
+    [["Objects", item.objects], ["Text in the photo", item.visible_text], ["People", item.people_count]].forEach(function (pair) {
+      if (pair[1] === "" || pair[1] === undefined) return;
+      var label = document.createElement("b");
+      label.textContent = pair[0] + ": ";
+      facts.appendChild(label);
+      facts.appendChild(document.createTextNode(pair[1]));
+      facts.appendChild(document.createElement("br"));
+    });
+
+    setChoice("subject_correct", (grades.subject_correct || "").toLowerCase());
+    setChoice("grade", (grades.grade || "").toLowerCase());
+    setCount("invented_details", parseInt(grades.invented_details || "0", 10) || 0);
+    setCount("wrong_details", parseInt(grades.wrong_details || "0", 10) || 0);
+    setChoice("missed_important", (grades.missed_important || "no").toLowerCase());
+    $("notes").value = grades.notes || "";
+
+    message(item.graded ? "Already graded; saving again replaces the answers." : "");
+    drawProgress();
+  }
+
+  function drawProgress() {
+    var done = items.filter(function (item) { return item.graded; }).length;
+    $("bar").style.width = (items.length ? 100 * done / items.length : 0) + "%";
+    $("count").textContent = done + " of " + items.length + " graded";
+    $("finished").hidden = done !== items.length;
+
+    var dots = $("dots");
+    dots.textContent = "";
+    items.forEach(function (item, index) {
+      var dot = document.createElement("button");
+      dot.type = "button";
+      dot.textContent = item.sample_number;
+      dot.className = (item.graded ? "done" : "") + (index === here ? " here" : "");
+      dot.title = item.graded ? "Graded" : "Not graded yet";
+      dot.addEventListener("click", function () { show(index); });
+      dots.appendChild(dot);
+    });
+  }
+
+  function nextIndex() {
+    for (var step = 1; step <= items.length; step++) {
+      var index = (here + step) % items.length;
+      if (!items[index].graded) return index;
+    }
+    return Math.min(here + 1, items.length - 1);
+  }
+
+  function save() {
+    if (!answers.subject_correct || !answers.grade) {
+      message("Choose whether the subject is right, and a grade, before saving.", "error");
+      return;
+    }
+    var grades = {
+      subject_correct: answers.subject_correct,
+      grade: answers.grade,
+      invented_details: String(answers.invented_details),
+      wrong_details: String(answers.wrong_details),
+      missed_important: answers.missed_important || "no",
+      notes: $("notes").value
+    };
+    fetch("/api/grade", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: here, grades: grades }) })
+      .then(function (response) { return response.json().then(function (body) { return { ok: response.ok, body: body }; }); })
+      .then(function (result) {
+        if (!result.ok) { message(result.body.error || "Could not save.", "error"); return; }
+        items = result.body.items;
+        var saved = items[here].sample_number;
+        show(nextIndex());
+        message("Saved photo " + saved + ".", "saved");
+      })
+      .catch(function () { message("Could not reach the grading program. Is it still running?", "error"); });
+  }
+
+  document.querySelectorAll(".choices").forEach(function (group) {
+    group.addEventListener("click", function (event) {
+      var button = event.target.closest("button");
+      if (button) setChoice(group.dataset.field, button.dataset.value);
+    });
+  });
+  document.querySelectorAll(".counter").forEach(function (counter) {
+    counter.addEventListener("click", function (event) {
+      var button = event.target.closest("button");
+      if (button) setCount(counter.dataset.field, answers[counter.dataset.field] + parseInt(button.dataset.step, 10));
+    });
+  });
+  $("save").addEventListener("click", save);
+  $("previous").addEventListener("click", function () { show(here - 1); });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.target.tagName === "TEXTAREA") return;
+    var key = event.key.toLowerCase();
+    if (key === "y") setChoice("subject_correct", "yes");
+    else if (key === "n") setChoice("subject_correct", "no");
+    else if (key === "a") setChoice("grade", "accurate");
+    else if (key === "p") setChoice("grade", "partly");
+    else if (key === "w") setChoice("grade", "wrong");
+    else if (key === "enter") { event.preventDefault(); save(); }
+    else if (key === "arrowright") show(here + 1);
+    else if (key === "arrowleft") show(here - 1);
+  });
+
+  fetch("/api/items")
+    .then(function (response) { return response.json(); })
+    .then(function (body) { items = body.items; show(body.start); })
+    .catch(function () { message("Could not load the review sheet.", "error"); });
+})();
+</script>
+</body>
+</html>
