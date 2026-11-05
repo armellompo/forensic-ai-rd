@@ -1705,3 +1705,21 @@ Where the body text came from: HTML 77, HTML wrapped in RTF 18, plain text 4, pl
 - **All 19 empty bodies were RTF-only** (18 HTML wrapped in RTF, 1 plain text wrapped in RTF), and all 19 now have text: 3,020 more words, about 159 per message.
 - **Unlike the public data:** every one of the 2,782 public messages had a plain-text body; in this mailbox only 4 of 100 do. A reader tested on the public mailboxes alone would have lost a fifth of these bodies without any error.
 - **HTML matters most here:** 95 of 100 bodies are read from HTML, so the HTML-to-text step decides what the search and the model see.
+
+---
+
+## Experiment 41 - Held-Out Test on a Second Public Mailbox
+
+### Setup (2026-11-05)
+
+- **Mailbox:** zl_bailey-s_000.pst (Experiment 38), never used while building or tuning the mailbox questions (Experiment 39).
+- **Questions:** 18, written on 2026-11-05 from a seeded random sample of its messages (seed 2027) before the question path was ever run on it (src/evaluation/file_qa_mail_test_questions.json): overview 2, people 3, counts 3, specific facts 7, a follow-up, a question the mailbox cannot answer, and small talk. The same kinds as the development set, about different people and facts.
+- **Counts checked independently** of the counting code, by plain text matching over the reader's records: 31 messages sent by Sara Shackleton; 62 sent to Stephanie Panus (To or Cc); 50 messages mention ISDA (78 mentions).
+- **Frozen code:** commit e54f4f0. The result is reported as it comes, with no changes made after seeing it.
+- **A harder mailbox than the development one:** 2,175 items, 791 of them calendar entries; 1,304 items have no sender recorded; the owner is stored as two short senders, "susan" (328) and "bailey" (154).
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_test_questions.json`
+
+### Results
+
+Pending.

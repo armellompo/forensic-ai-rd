@@ -1,0 +1,24 @@
+{
+  "description": "Held-out test questions about one public Outlook mailbox, zl_bailey-s_000.pst (Susan Bailey, Enron Wholesale Services Legal Department; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-05 from a seeded sample of its messages (seed 2027), before the question path had ever been run on this mailbox; scored once on the code of commit e54f4f0, with no changes after seeing the results (Experiment 41). Counts were made independently of the counting code, by plain text matching. No question asks for personal data.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case. must_decline needs the answer to say the file does not cover it. kind chat needs a small-talk reply.",
+  "questions": [
+    {"id": "test-mail-01", "file": "zl_bailey-s_000.pst", "category": "overview", "question": "What is this mailbox about?", "expect": [["legal", "termination", "counterpart", "isda", "credit", "contract"]]},
+    {"id": "test-mail-02", "file": "zl_bailey-s_000.pst", "category": "overview", "question": "What period do the messages cover?", "expect": [["1998"], ["2002"]]},
+    {"id": "test-mail-03", "file": "zl_bailey-s_000.pst", "category": "people", "question": "Who sends the most messages in this mailbox?", "expect": [["bailey", "susan"]]},
+    {"id": "test-mail-04", "file": "zl_bailey-s_000.pst", "category": "count", "question": "How many emails did Sara Shackleton send?", "expect": [["31"]]},
+    {"id": "test-mail-05", "file": "zl_bailey-s_000.pst", "category": "count", "question": "How many emails were sent to Stephanie Panus?", "expect": [["62"]]},
+    {"id": "test-mail-06", "file": "zl_bailey-s_000.pst", "category": "count", "question": "How many messages mention ISDA?", "expect": [["50"]]},
+    {"id": "test-mail-07", "file": "zl_bailey-s_000.pst", "category": "people", "question": "Who will lead Enron's wholesale businesses after Jim Fallon and Rich DiMichele leave?", "expect": [["leff"]]},
+    {"id": "test-mail-08", "file": "zl_bailey-s_000.pst", "category": "people", "question": "Who should receive the originals of incoming guaranties?", "expect": [["campbell"]]},
+    {"id": "test-mail-09", "file": "zl_bailey-s_000.pst", "category": "specific", "question": "Who else did Susan Bailey ask to be added to the Master Termination Log list, besides the people Stewart Rosman named?", "expect": [["hall"]]},
+    {"id": "test-mail-10", "file": "zl_bailey-s_000.pst", "category": "specific", "question": "On what date did the demand letter go out to EOTT?", "expect": [["20"]]},
+    {"id": "test-mail-11", "file": "zl_bailey-s_000.pst", "category": "specific", "question": "What did Virginia Power Energy Marketing claim in its written response?", "expect": [["bankrupt"]]},
+    {"id": "test-mail-12", "file": "zl_bailey-s_000.pst", "category": "specific", "question": "What did Cross Oil & Refining indicate it was going to do?", "expect": [["terminat"]]},
+    {"id": "test-mail-13", "file": "zl_bailey-s_000.pst", "category": "specific", "question": "What is the date of the Second Amendment to the ISDA Master Agreement with Bank of America?", "expect": [["october"]]},
+    {"id": "test-mail-14", "file": "zl_bailey-s_000.pst", "category": "specific", "question": "What new group did the Office of the Chief Executive announce in March 2002?", "expect": [["accounting controls", "controls and procedures"]]},
+    {"id": "test-mail-15", "file": "zl_bailey-s_000.pst", "category": "specific", "question": "Which company did Russell Diamond accept a position with?", "expect": [["rwe"]]},
+    {"id": "test-mail-16", "file": "zl_bailey-s_000.pst", "category": "follow_up", "history": ["Which company did Russell Diamond accept a position with?"], "question": "When is his last day at Enron?", "expect": [["31"]]},
+    {"id": "test-mail-17", "file": "zl_bailey-s_000.pst", "category": "decline", "question": "What does this mailbox say about the Apollo 11 moon landing?", "must_decline": true},
+    {"id": "test-mail-18", "file": "zl_bailey-s_000.pst", "category": "small_talk", "question": "Thank you very much", "kind": "chat"}
+  ]
+}
