@@ -1689,5 +1689,19 @@ One small PST sent by the supervisor, kept with the evidence. Only counts were p
 - **Read in full:** all 100 messages were read, with real dates, internet headers and conversation topics.
 - **Received mail:** 42 senders against 11 recipients; this is mostly mail the owner received.
 - **Reply headers are rare here too:** 1 of 100 has one, so threads must come from conversation topics, as with the public mailboxes.
-- **Empty bodies:** 19 of 100 bodies are empty, against 0 of 2,782 public messages. The reader took the plain-text body, then the HTML one. Outlook can keep a body only as compressed RTF, which the reader did not read. RTF reading was added (src/ingestion/emails/rtf_text.py: HTML wrapped in RTF as described in [MS-OXRTFEX], plain text wrapped in RTF, and ordinary RTF), and the counts now say where each body came from. Whether the 19 are RTF-only, or truly empty, is checked on the next count run.
+- **Empty bodies:** 19 of 100 bodies are empty, against 0 of 2,782 public messages. The reader took the plain-text body, then the HTML one. Outlook can keep a body only as compressed RTF, which the reader did not read. RTF reading was added (src/ingestion/emails/rtf_text.py: HTML wrapped in RTF as described in [MS-OXRTFEX], plain text wrapped in RTF, and ordinary RTF), and the counts now say where each body came from. The second count run (below) confirmed it.
 - **Short passages:** 2,314 passages for 29,986 words is 13 words per passage, against 27 in harris-s. The bodies are split into many short paragraphs, which makes the whole-message passages of Experiment 39 more important for this mailbox.
+
+### Second count run, with RTF bodies read (2026-11-05)
+
+| | First run | With RTF |
+|---|---|---|
+| Empty message bodies | 19 | 0 |
+| Words in bodies | 29,986 | 33,006 |
+| Search passages | 2,314 | 2,555 |
+
+Where the body text came from: HTML 77, HTML wrapped in RTF 18, plain text 4, plain text wrapped in RTF 1.
+
+- **All 19 empty bodies were RTF-only** (18 HTML wrapped in RTF, 1 plain text wrapped in RTF), and all 19 now have text: 3,020 more words, about 159 per message.
+- **Unlike the public data:** every one of the 2,782 public messages had a plain-text body; in this mailbox only 4 of 100 do. A reader tested on the public mailboxes alone would have lost a fifth of these bodies without any error.
+- **HTML matters most here:** 95 of 100 bodies are read from HTML, so the HTML-to-text step decides what the search and the model see.
