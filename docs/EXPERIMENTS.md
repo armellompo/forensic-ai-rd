@@ -1720,6 +1720,33 @@ Where the body text came from: HTML 77, HTML wrapped in RTF 18, plain text 4, pl
 
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_test_questions.json`
 
-### Results
+### Results (2026-11-05, scored once, as run)
 
-Pending.
+Passed 13 of 18 (72%, 95% interval 49% to 88%). Median 31.7 s per question; the longest, 174.1 s, is the first question, which read and indexed the 2,175 items.
+
+| Kind | Development (harris-s, third run) | Test (bailey-s) |
+|---|---|---|
+| Overview | 2 of 2 | 1 of 2 |
+| People | 3 of 3 | 2 of 3 |
+| Counts | 3 of 3 | 2 of 3 |
+| Specific facts | 6 of 7 | 6 of 7 |
+| Follow-up | 0 of 1 | 0 of 1 |
+| Question the mailbox cannot answer | 1 of 1 | 1 of 1 |
+| Small talk | 1 of 1 | 1 of 1 |
+| **All** | **16 of 18 (89%)** | **13 of 18 (72%)** |
+
+Answers with citations: 16 of 17. The reading step rewrote none of the 18 questions.
+
+### Analysis
+
+The drop from 89% to 72% is what tuning on the development set leaves out; the two 95% intervals (67% to 97%, 49% to 88%) overlap. Specific facts held up (6 of 7 on both). The five misses, examined after scoring, with no change to the code or the score:
+
+- **test-mail-03, "Who sends the most messages?":** the answer was "unknown, with 1304 messages". The mailbox card lists "unknown" as the top sender, because 1,304 items (mostly calendar entries) have no sender recorded, and it lists the owner as two senders, "susan" (328) and "bailey" (154), together 482.
+- **test-mail-05, "How many emails were sent to Stephanie Panus?":** the code counted 76; the independent count was 62. The 14 extra messages are addressed only to "stephanie", with no surname or address. The rule that lets an entry of only "harris" count for "Steven Harris" (needed for the owner, Experiment 39) also lets a bare first name count for a full name. These 14 may well be Stephanie Panus, but nothing in the headers proves it, so a forensic count should list them apart, not add them in.
+- **test-mail-01, "What is this mailbox about?":** the answer described the card (dates, number of messages, folders) and named no topic. In this mailbox the most frequent subject words come from recurring calendar entries.
+- **test-mail-16, the follow-up "When is his last day at Enron?":** "his" was not resolved to Russell Diamond, as with mail-12 on the development set. Follow-ups are 0 of 2 across the two sets.
+- **test-mail-09:** the answer, Vladimir Gorny, is in the mailbox: Susan Bailey asked on 16 January 2002 for him to be added to the Termination Log recipients. The question meant another request (26 December 2001, Steve Hall) and did not say so clearly, so this miss is partly the question's fault. It is still scored as missed.
+
+### Conclusion
+
+On a mailbox it had never seen, the question path answered 13 of 18 questions correctly, with citations on all but one answer, and 6 of 7 specific facts. The weak points are not in finding facts but in describing the mailbox as a whole (the card), in a count that merged a bare first name into a full name, and in follow-up questions. Fixes for these will need a new set of test questions to be measured fairly; this one has now been used.
