@@ -671,6 +671,10 @@ def card_passage(
 ) -> dict[str, object]:
     """The card as one extra passage the model can read and cite."""
 
+    # A mailbox brings its own card (src/rag/mailbox).
+    if card.get("kind") == "mailbox":
+        return {"evidence": card["passage"], "location_label": "Mailbox card"}
+
     names = "; ".join(
         f"{item['name']} ({item['kind']}, {where_text(item['where'])})"
         for item in card["names"]
@@ -876,7 +880,7 @@ def count_term(
 def load_units(
     corpus_directory: Path,
 ) -> list[dict[str, object]]:
-    """The file's pages (PDF) or paragraphs and table rows (DOCX), in order.
+    """The file's pages (PDF), paragraphs and table rows (DOCX) or messages (PST), in order.
 
     Counting uses these rather than the search chunks, which overlap and
     would count some mentions twice.
@@ -886,6 +890,18 @@ def load_units(
 
     for path in sorted(Path(corpus_directory).glob("*.json")):
         record = json.loads(path.read_text(encoding="utf-8"))
+
+        # One unit per e-mail, headers included, labelled with its message.
+        if record.get("file_type") == "email" and record.get("blocks"):
+            text = " ".join(str(block.get("normalized_text") or "") for block in record["blocks"])
+            units.append(
+                {
+                    "location_label": record.get("message_label") or record["blocks"][0].get("location_label"),
+                    "unit_kind": "message",
+                    "text": " ".join(text.split()),
+                }
+            )
+            continue
 
         for item in record.get("pages") or record.get("blocks") or []:
             text = item.get("normalized_text") or item.get("raw_text") or item.get("text") or ""
@@ -909,6 +925,8 @@ def count_answer(
 
     name = "this file" if file_name == "The document" else file_name
     pages = bool(units) and all(unit.get("page_number") for unit in units)
+    messages = bool(units) and all(unit.get("unit_kind") == "message" for unit in units)
+    place = "message" if messages else "place"
     notes = [COUNT_NOTE + (" On PDF pages, running headers and footers are counted too." if pages else "")]
     places = []
 
@@ -921,7 +939,7 @@ def count_answer(
     total = sum(count for _, count, _, _ in places)
 
     if not total:
-        kind = "pages" if pages else "paragraphs and table rows"
+        kind = "pages" if pages else "messages" if messages else "paragraphs and table rows"
 
         return (
             f"“{term}” does not appear in {name}. It was looked for as a whole "
@@ -940,17 +958,18 @@ def count_answer(
 
         passages.append({"evidence": quote, "location_label": label})
         listed.append(
-            label.lower()
+            # "page 3" reads in a sentence; message labels keep their names' capitals.
+            (label if messages else label.lower())
             + (f" ({count} times)" if count > 1 else "")
             + f" [Source {number}]"
         )
 
     more = len(places) - len(listed)
-    where = ", ".join(listed) + (f", and {more} more places" if more else "")
+    where = ", ".join(listed) + (f", and {more} more {place}s" if more else "")
 
     answer = (
         f"“{term}” appears {total} {'time' if total == 1 else 'times'} in {name}, "
-        f"in {len(places)} {'place' if len(places) == 1 else 'places'}: {where}."
+        f"in {len(places)} {place if len(places) == 1 else place + 's'}: {where}."
     )
 
     return answer, passages, notes
@@ -967,11 +986,13 @@ def answer_file_question(
     entity_finder=spacy_entities,
     history: list[dict[str, str]] | None = None,
     file_name: str = "The document",
+    mailbox_card: dict[str, object] | None = None,
 ) -> tuple[str, list[dict[str, object]], list[str]]:
     """Answer from the file's passages; returns answer, passages and notes.
 
     history holds the earlier turns about this file, as
-    {"question": ..., "answer": ...}, oldest first.
+    {"question": ..., "answer": ...}, oldest first. For a mailbox,
+    mailbox_card replaces the document card (src/rag/mailbox).
     """
 
     if caller is None or searcher is None:
@@ -992,6 +1013,20 @@ def answer_file_question(
             maximum_results=count,
         )
 
+    # Messages from or to someone are counted from the headers.
+    if mailbox_card:
+        from src.rag.mailbox import count_messages, mention_term
+
+        counted = count_messages(question, corpus_directory, file_name)
+
+        if counted:
+            return counted
+
+        mentioned = mention_term(question)
+
+        if mentioned:
+            return count_answer(mentioned, load_units(corpus_directory), file_name)
+
     # Counting is exact and needs no model, unless "he" or "she" must be
     # resolved from the conversation first.
     term = count_term(question)
@@ -1004,7 +1039,7 @@ def answer_file_question(
 
     # A missing language model only drops the names and dates.
     try:
-        card = load_or_build_card(index_directory, chunks, file_name, entity_finder)
+        card = mailbox_card or load_or_build_card(index_directory, chunks, file_name, entity_finder)
 
     except Exception as error:
         card = build_document_card(chunks, file_name, lambda text: [])

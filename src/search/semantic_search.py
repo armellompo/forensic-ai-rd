@@ -401,7 +401,11 @@ def build_chunks(
                     "row_number"
                 )
 
-                if (
+                # A block may carry its own label, e.g. which e-mail it is from.
+                if block.get("location_label"):
+                    location_label = block["location_label"]
+
+                elif (
                     block_type
                     == "paragraph"
                     and paragraph_number

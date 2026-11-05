@@ -40,7 +40,7 @@ RESULTS_DIRECTORY = PROJECT_ROOT / "outputs" / "benchmarks" / "file_qa"
 
 DEFAULT_SERVER_URL = "http://127.0.0.1:8081/v1/chat/completions"
 
-DOCUMENT_KINDS = ("pdf", "docx")
+DOCUMENT_KINDS = ("pdf", "docx", "pst")
 
 ANSWER_SHOWN = 240
 

@@ -204,6 +204,7 @@
 
   .ficon.pdf { color: #e5484d; background: color-mix(in srgb, #e5484d 13%, var(--surface)); }
   .ficon.docx { color: #3e63dd; background: color-mix(in srgb, #3e63dd 14%, var(--surface)); }
+  .ficon.pst { color: #0e8a6e; background: color-mix(in srgb, #0e8a6e 14%, var(--surface)); }
   .ficon.photo { color: #12a594; background: color-mix(in srgb, #12a594 14%, var(--surface)); }
 
   .empty-files {
@@ -706,7 +707,7 @@
       <button class="icon-button send" id="send" type="submit" disabled aria-label="Ask">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
       </button>
-      <input type="file" id="file" hidden accept=".pdf,.docx,.jpg,.jpeg,.png,.heic,.heif,.tif,.tiff,.bmp,.webp">
+      <input type="file" id="file" hidden accept=".pdf,.docx,.pst,.jpg,.jpeg,.png,.heic,.heif,.tif,.tiff,.bmp,.webp">
     </form>
     <p class="footnote"><kbd>Enter</kbd> to ask &middot; <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line &middot; Runs on this computer with a local model. Check every answer against its sources.</p>
   </div>
@@ -717,13 +718,14 @@
 <script>
 const COLOURS = {face: "--face", object: "--object", copy_move: "--copy_move", splice: "--splice"};
 const NAMES = {face: "Faces", object: "Objects", copy_move: "Copy-move regions", splice: "Possible splice (PSCC-Net)"};
-const KIND_NAME = {pdf: "PDF", docx: "Word", photo: "Photo"};
-const FILE_ICON = {pdf: "doc", docx: "doc", photo: "photo"};
+const KIND_NAME = {pdf: "PDF", docx: "Word", pst: "Mailbox", photo: "Photo"};
+const FILE_ICON = {pdf: "doc", docx: "doc", pst: "doc", photo: "photo"};
 const PILLS = {ok: "Clear", info: "Found", warn: "Worth a look", bad: "Flagged", none: "Unavailable", quiet: "Not flagged"};
 const SOURCES_SHOWN = 4;
 const SUGGESTIONS = {
   pdf: ["Summarise this document", "Who is mentioned, and in what role?", "What dates and events does it give?"],
   docx: ["Summarise this document", "Who is mentioned, and in what role?", "What dates and events does it give?"],
+  pst: ["What is this mailbox about?", "Who sends the most messages?", "What are the biggest threads about?"],
   photo: ["Describe this photo", "Is anyone in this photo?", "Has this photo been altered?", "When and where was it taken?"],
 };
 
@@ -847,7 +849,9 @@ function selectFile(id) {
   $("title").textContent = info.name;
   $("hint").textContent = info.kind === "photo"
     ? "Photo · checks: metadata, file structure, faces, objects, copy-move, splice"
-    : (info.kind === "pdf" ? "PDF" : "Word document") + " · every answer cites its passages";
+    : info.kind === "pst"
+      ? "Outlook mailbox · every answer cites the messages it rests on"
+      : (info.kind === "pdf" ? "PDF" : "Word document") + " · every answer cites its passages";
   const badge = $("title-kind");
   badge.hidden = false;
   badge.className = "ficon " + info.kind;
@@ -915,10 +919,13 @@ function starter(info) {
   const eyebrow = el("div", "eyebrow");
   eyebrow.append(icon(info.kind === "photo" ? "photo" : "doc", 13), document.createTextNode(info.name));
   box.appendChild(eyebrow);
-  box.appendChild(el("h1", "", info.kind === "photo" ? "What would you like to know about this photo?" : "What would you like to know about this document?"));
+  const noun = {photo: "photo", pst: "mailbox"}[info.kind] || "document";
+  box.appendChild(el("h1", "", "What would you like to know about this " + noun + "?"));
   box.appendChild(el("p", "", info.kind === "photo"
     ? "The photo checks run with the first question, which takes about a minute; follow-up questions reuse them."
-    : "The document is read and indexed with the first question; follow-up questions start straight away and can refer back to earlier answers."));
+    : info.kind === "pst"
+      ? "The mailbox is read message by message and indexed with the first question, which can take a few minutes for a large one; follow-up questions start straight away."
+      : "The document is read and indexed with the first question; follow-up questions start straight away and can refer back to earlier answers."));
   const chips = el("div", "suggestions");
   for (const text of SUGGESTIONS[info.kind] || []) {
     const chip = el("button", "chip");

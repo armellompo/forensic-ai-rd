@@ -1504,3 +1504,78 @@ Limits:
 ### Conclusion
 
 On real photos, the descriptions are reliable for search and as a first reading of a photo. Their details stay leads to check, as the question page already says ("the check suggests"). This completes the evaluation of the image phase, apart from splices (paused, Decision 45).
+
+---
+
+## Experiment 38 - The PST Reader on Two Public Enron Mailboxes
+
+### Data
+
+The EDRM Enron e-mail corpus in native Outlook PST, as republished on Hugging Face (intellekthq/enron-ferc-pst; Creative Commons Attribution 3.0 US; produced by ZL Technologies, Inc., and modified to reduce personal privacy risk: 1,015 messages and 39,147 attachments removed, PST free space overwritten).
+
+Two small mailboxes, chosen by size, kept outside the case folders in C:\Users\lompo\Documents\demo_files\enron:
+
+- zl_harris-s_000.pst (15.5 MB);
+- zl_bailey-s_000.pst (26.4 MB).
+
+Both matched the SHA-256 values published with the dataset.
+
+`python -m src.ingestion.emails.pst_ingest <pst> --source-root <folder> --output-directory <folder>\records --attachment-directory <folder>\attachments`
+
+### Results (2026-11-04; under 2 s per mailbox)
+
+| | harris-s | bailey-s |
+|---|---|---|
+| Messages read | 607 | 2,175 |
+| Messages that could not be read | 3 | 3 |
+| Attachments saved and hashed | 670 | 156 |
+| With a body | 607 | 2,175 |
+| With a sending time and a message id | 607 | 2,175 |
+| With recipients | 604 | 550 |
+| Recipients from internet headers (the rest from Outlook display names) | 76 | 296 |
+| With In-Reply-To (part of a reply chain by header) | 0 | 1 |
+| Dated 1 January 1980 | 0 | 145 |
+| Folders | Inbox 61, Deleted Items 534, Drafts 12 | All documents 846, Calendar 791, Deleted Items 438, Drafts 41, Sent 20, Sent Items 15, Contacts 10, Notes inbox 10, Inbox 4 |
+
+### Analysis
+
+- **Unreadable items:** all 6 failed the same way: libpff could not read the message's local descriptors. The dataset removed messages for privacy and overwrote free space, so these are most likely leftovers of deleted messages. The reader recorded each one, with its folder and position, rather than skipping it silently.
+- **Recipients:** bailey-s has recipients on only 550 of 2,175 items, because its Calendar, Contacts and Notes folders hold items that are not e-mails sent to anyone.
+- **Placeholder dates:** 145 items dated 1 January 1980 carry a placeholder date (the oldest date many mail systems can store), not a real one. A timeline must flag such dates, not place events in 1980.
+- **Reply chains:** with In-Reply-To almost never present (1 of 2,782 messages), threads have to be rebuilt from the conversation topic and "RE:" or "FW:" subjects, not from headers.
+
+### Conclusion
+
+The PST reader handles real mailboxes: 2,782 messages in seconds, every one with its body, time and message id, and every failure accounted for. Before e-mail can be questioned on the page, three things are needed: threads rebuilt from conversation topics, placeholder dates flagged, and questions about senders, recipients and dates answered from these records.
+
+---
+
+## Experiment 39 - Questions About a Public Mailbox (Development Set)
+
+### Method (src/rag/mailbox.py)
+
+- A PST opened on the question page, or with `ask_file`, is read message by message with the PST reader, and each message becomes one passage source.
+- Every passage carries its message's label: "Message 12: from Centilli, James to Harris Steven, 29 Oct 2001, “FW: Sun Devil Mtg.”". Citations therefore point at an e-mail.
+- Messages are numbered in time order (UTC). Each header gets its folder, its thread ("message 2 of 5 in this mailbox", rebuilt from Outlook's conversation topic or the subject without RE: and FW:) and its attachments' names.
+- A date before 2 January 1980 is shown as "date not recorded", since it is the placeholder for a missing date (Experiment 38).
+- A mailbox card goes with every question, in place of the document card: the period, folders, main senders and recipients, and the biggest threads.
+- Counted by code, not by the model:
+  - "how many e-mails did X send / were sent to X", from the headers. A person matches when all the words asked about are in the header entry, or all the entry's words are in what was asked (a mailbox may store its owner as just "harris"). A short form of 3 or more letters matches a longer one ("Kim" for "Kimberly"), and the answer lists the header forms it counted.
+  - "how many messages mention X", per message.
+
+### Checks made while building (harris-s, 607 messages)
+
+- Reading and indexing: 94 s once (5,390 passages); later questions reuse the index.
+- "How many emails did Steven Harris send?": 62. The owner's own messages are stored with the sender "harris" only, and a first version of the matching found none.
+- "How many emails were sent to Kimberly Watson?": 111. An independent count over the To and Cc entries (containing both "watson" and "kim") also gave 111.
+- "How many messages mention Transwestern?": 204 mentions in 101 messages.
+
+### Test
+
+18 questions about zl_harris-s_000.pst (src/evaluation/file_qa_mail_questions.json), written on 2026-11-05 from reading the messages, before the first run: overview 2, people 3, counts 3, specific facts 7, a follow-up, a question the mailbox cannot answer, and small talk. No question asks for personal data. This is a development set; zl_bailey-s_000.pst stays unseen for a later test.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_questions.json`
+
+### Results
+
+Pending.

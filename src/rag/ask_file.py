@@ -5,6 +5,10 @@ pages), indexed on their own, and answered by the same grounded,
 cited question answering as the whole corpus (forensic_rag). The index
 is kept, so further questions about the same file start at once.
 
+Outlook mailboxes (PST) are read message by message (src/rag/mailbox):
+answers cite the messages they rest on, and counts of messages from or to
+someone come from the headers.
+
 Photos get the project's photo checks (metadata, file structure, faces
 matched against the people labelled in outputs/faces, objects,
 copy-move and the pre-trained PSCC-Net splice check). The question then goes to
@@ -67,10 +71,12 @@ DEMO_SERVER_URL = "http://127.0.0.1:8081/v1/chat/completions"
 
 WORK_DIRECTORY = PROJECT_ROOT / "outputs" / "ask"
 READY_FILE = "ready.json"
+MAILBOX_CARD_FILE = "mailbox.json"
 
 DOCUMENT_KINDS = {
     ".pdf": "pdf",
     ".docx": "docx",
+    ".pst": "pst",
 }
 
 PHOTO_EXTENSIONS = {
@@ -115,7 +121,7 @@ PHOTO_INSTRUCTIONS = (
 def file_kind(
     path: Path,
 ) -> str:
-    """'pdf', 'docx' or 'photo', from the file's extension."""
+    """'pdf', 'docx', 'pst' (an Outlook mailbox) or 'photo', from the file's extension."""
 
     extension = path.suffix.lower()
 
@@ -158,6 +164,30 @@ def read_document(
     )
 
 
+def read_mailbox(
+    path: Path,
+    folder: Path,
+    corpus_directory: Path,
+) -> dict[str, object]:
+    """Read a PST message by message into the corpus; return its mailbox card.
+
+    Attachments are saved with their hashes in the file's own folder and
+    are not opened.
+    """
+
+    from src.ingestion.emails.pst_ingest import ingest_pst
+    from src.rag.mailbox import prepare_mailbox
+
+    ingest_pst(
+        path,
+        source_root=path.parent,
+        output_directory=folder / "messages",
+        attachment_directory=folder / "attachments",
+    )
+
+    return prepare_mailbox(folder / "messages", corpus_directory, path.name)
+
+
 def build_index(
     corpus_directory: Path,
     index_directory: Path,
@@ -182,6 +212,7 @@ def ask_document(
     index_builder=build_index,
     answerer=None,
     history: list[dict[str, str]] | None = None,
+    mailbox_reader=read_mailbox,
 ) -> dict[str, object]:
     """Read and index the document once, then answer with cited passages.
 
@@ -196,28 +227,40 @@ def ask_document(
     corpus_directory = folder / "corpus"
     index_directory = folder / "index"
     ready_path = folder / READY_FILE
+    card_path = folder / MAILBOX_CARD_FILE
 
     reused = ready_path.is_file()
 
     if not reused:
-        record = read_document(
-            path,
-            kind,
-        )
+        if kind == "pst":
+            card = mailbox_reader(path, folder, corpus_directory)
+            card_path.write_text(json.dumps(card, indent=2, ensure_ascii=False), encoding="utf-8")
+            size = {"messages": card["messages"]}
 
-        corpus_directory.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        else:
+            record = read_document(
+                path,
+                kind,
+            )
 
-        (corpus_directory / f"{path.stem}.json").write_text(
-            json.dumps(
-                record,
-                indent=2,
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+            corpus_directory.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+
+            (corpus_directory / f"{path.stem}.json").write_text(
+                json.dumps(
+                    record,
+                    indent=2,
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            size = {
+                "pages": len(record.get("pages") or []),
+                "blocks": len(record.get("blocks") or []),
+            }
 
         index_builder(
             corpus_directory,
@@ -229,8 +272,7 @@ def ask_document(
                 {
                     "file_name": path.name,
                     "sha256": sha256,
-                    "pages": len(record.get("pages") or []),
-                    "blocks": len(record.get("blocks") or []),
+                    **size,
                 }
             ),
             encoding="utf-8",
@@ -241,6 +283,9 @@ def ask_document(
     if answerer is None:
         answerer = answer_file_question
 
+    # Only a mailbox brings its own card; documents build theirs.
+    extra = {"mailbox_card": json.loads(card_path.read_text(encoding="utf-8"))} if kind == "pst" else {}
+
     answer, results, notes = answerer(
         question=question,
         corpus_directory=corpus_directory,
@@ -248,6 +293,7 @@ def ask_document(
         server_url=server_url,
         history=history,
         file_name=path.name,
+        **extra,
     )
 
     # The model reads more passages than it uses; only the cited ones are
@@ -795,11 +841,10 @@ def small_talk_reply(
     if not found:
         return None
 
-    examples = (
-        "what it shows, whether anyone is in it, or whether it looks altered"
-        if kind == "photo"
-        else "what it is about, who is mentioned, or a specific detail"
-    )
+    examples = {
+        "photo": "what it shows, whether anyone is in it, or whether it looks altered",
+        "pst": "who writes to whom, what a thread is about, or how many messages someone sent",
+    }.get(kind, "what it is about, who is mentioned, or a specific detail")
 
     for name, reply in (
         ("bye", "Goodbye. Everything stays on this computer."),

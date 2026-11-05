@@ -1,0 +1,135 @@
+"""Counts only, for mailboxes that may be confidential.
+
+Reads every PST in a folder with the PST reader, prepares it for questions
+the way the question page does (src/rag/mailbox.py) and splits it into
+search passages, then prints numbers only: no names, addresses, subjects,
+folder names, dates or file names. The output can be shared about a case
+mailbox, and says whether the reader and the question page will cope with it.
+
+    python -m src.evaluation.mailbox_counts evidence\\pst_files
+
+The records and passages are written under --work-directory (default
+outputs\\mailbox_counts) and stay there.
+"""
+
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+
+from src.rag.mailbox import load_email_records, message_date, person, prepare_mailbox
+from src.search.semantic_search import build_chunks
+
+
+DEFAULT_WORK_DIRECTORY = Path("outputs") / "mailbox_counts"
+
+
+def count_mailbox(
+    pst_path: Path,
+    folder: Path,
+    reader=None,
+) -> dict[str, object]:
+    """Read one PST into folder; return its counts, never its content."""
+
+    if reader is None:
+        from src.ingestion.emails.pst_ingest import ingest_pst as reader
+
+    folder = Path(folder)
+    summary = reader(
+        Path(pst_path),
+        source_root=Path(pst_path).parent,
+        output_directory=folder / "messages",
+        attachment_directory=folder / "attachments",
+    )
+
+    card = prepare_mailbox(folder / "messages", folder / "corpus", "mailbox.pst")
+    records = load_email_records(folder / "messages")
+    messages = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((folder / "corpus").glob("message_*.json"))]
+
+    threads = Counter(message["thread"] for message in messages if message["thread"])
+    emails = [record["email"] for record in records]
+    recipients = {person(entry) for email in emails for entry in (email.get("to") or []) + (email.get("cc") or [])}
+
+    def body_words(
+        record: dict[str, object],
+    ) -> int:
+        return sum(
+            len(str(block.get("normalized_text") or "").split())
+            for block in record.get("blocks") or []
+            if block.get("block_type") == "email_body"
+        )
+
+    return {
+        "messages": summary["messages"],
+        "unreadable": summary["failed_messages"],
+        "attachments": summary["attachments"],
+        "message_classes": dict(summary.get("message_classes") or {}),
+        "without_internet_headers": summary["messages_without_internet_headers"],
+        "folders": len(card["folders"]),
+        "with_a_date": sum(message_date(email) is not None for email in emails),
+        "placeholder_dates": card["placeholder_dates"],
+        "with_reply_header": sum(bool(email.get("in_reply_to")) for email in emails),
+        "with_conversation_topic": sum(bool(email.get("conversation_topic")) for email in emails),
+        "threads_of_two_or_more": sum(count > 1 for count in threads.values()),
+        "largest_thread": max(threads.values(), default=0),
+        "senders": len({person(email.get("sender")) for email in emails}),
+        "recipients": len(recipients),
+        "empty_bodies": sum(body_words(record) == 0 for record in records),
+        "body_words": sum(body_words(record) for record in records),
+        "passages": len(build_chunks(messages)),
+    }
+
+
+def report_lines(
+    number: int,
+    total: int,
+    counts: dict[str, object],
+) -> list[str]:
+    """The printed counts for one mailbox (numbers and Outlook item types only)."""
+
+    lines = [
+        f"Mailbox {number} of {total}",
+        f"  Messages read:                {counts['messages']}",
+        f"  Unreadable messages:          {counts['unreadable']}",
+        f"  Attachments:                  {counts['attachments']}",
+        f"  Folders:                      {counts['folders']}",
+        f"  With a real date:             {counts['with_a_date']}",
+        f"  Placeholder dates (1980):     {counts['placeholder_dates']}",
+        f"  Without internet headers:     {counts['without_internet_headers']}",
+        f"  With a reply header:          {counts['with_reply_header']}",
+        f"  With a conversation topic:    {counts['with_conversation_topic']}",
+        f"  Threads of 2+ messages:       {counts['threads_of_two_or_more']}",
+        f"  Largest thread:               {counts['largest_thread']}",
+        f"  Different senders:            {counts['senders']}",
+        f"  Different recipients:         {counts['recipients']}",
+        f"  Empty message bodies:         {counts['empty_bodies']}",
+        f"  Words in bodies:              {counts['body_words']}",
+        f"  Search passages:              {counts['passages']}",
+        "  Outlook item types:",
+    ]
+
+    for kind, count in counts["message_classes"].items():
+        lines.append(f"    {kind}: {count}")
+
+    return lines
+
+
+def main() -> None:
+    """Count every PST in a folder, printing numbers only."""
+
+    parser = argparse.ArgumentParser(description="Counts only for the PST files in a folder.")
+    parser.add_argument("pst_directory", type=Path)
+    parser.add_argument("--work-directory", type=Path, default=DEFAULT_WORK_DIRECTORY)
+    arguments = parser.parse_args()
+
+    paths = sorted(path for path in arguments.pst_directory.rglob("*") if path.suffix.lower() == ".pst")
+    print(f"PST files: {len(paths)}")
+
+    for number, path in enumerate(paths, start=1):
+        counts = count_mailbox(path, arguments.work_directory / f"mailbox_{number:02d}")
+        print()
+        print("\n".join(report_lines(number, len(paths), counts)))
+
+
+if __name__ == "__main__":
+    main()
