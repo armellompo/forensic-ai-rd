@@ -6,6 +6,7 @@ from pathlib import Path
 from src.rag.ask_file import ask_document
 from src.rag.file_answers import answer_file_question, card_passage, count_answer, load_units
 from src.rag.mailbox import (
+    CARD_VERSION,
     count_messages,
     count_question,
     is_placeholder,
@@ -251,7 +252,7 @@ class TestMailboxOnTheQuestionPath(
             ):
                 reads.append(path.name)
                 corpus_directory.mkdir(parents=True, exist_ok=True)
-                return {"kind": "mailbox", "messages": 3, "passage": "box.pst, an Outlook mailbox of 3 messages."}
+                return {"version": CARD_VERSION, "kind": "mailbox", "messages": 3, "passage": "box.pst, an Outlook mailbox of 3 messages."}
 
             def answerer(
                 **arguments,

@@ -39,6 +39,7 @@ def record(
             "received_time_utc": sent,
             "submitted_time_utc": None,
             "in_reply_to": None,
+            "body_source": "plain" if body else "none",
         },
     }
 
@@ -103,6 +104,7 @@ class TestMailboxCounts(
         self.assertEqual(self.counts["empty_bodies"], 1)
         self.assertEqual(self.counts["body_words"], 6)
         self.assertGreaterEqual(self.counts["passages"], 3)
+        self.assertEqual(self.counts["body_sources"], {"plain": 2, "none": 1})
 
     def test_the_printed_report_holds_no_content(
         self,
@@ -113,6 +115,7 @@ class TestMailboxCounts(
             self.assertNotIn(secret, text)
 
         self.assertIn("IPM.Note: 3", text)
+        self.assertIn("none: 1", text)
 
 
 if __name__ == "__main__":

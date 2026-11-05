@@ -284,7 +284,13 @@ def ask_document(
         answerer = answer_file_question
 
     # Only a mailbox brings its own card; documents build theirs.
-    extra = {"mailbox_card": json.loads(card_path.read_text(encoding="utf-8"))} if kind == "pst" else {}
+    if kind == "pst":
+        from src.rag.mailbox import current_card
+
+        extra = {"mailbox_card": current_card(card_path, folder / "messages", path.name)}
+
+    else:
+        extra = {}
 
     answer, results, notes = answerer(
         question=question,

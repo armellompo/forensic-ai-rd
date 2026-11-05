@@ -19,18 +19,20 @@ message. Here those records become the file's corpus for the question page:
 """
 
 import json
+import math
 import re
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 
-CARD_VERSION = 1
+CARD_VERSION = 2
 CARD_FILE = "mailbox.json"
 
 SUBJECT_CHARACTERS = 70
 TOP_PEOPLE = 10
 TOP_THREADS = 8
+SUBJECT_WORDS = 12
 MESSAGES_LISTED = 8
 
 REPLY_PREFIX = re.compile(r"^\s*((re|fw|fwd|tr)\s*(\[\d+\])?\s*:\s*)+", re.IGNORECASE)
@@ -231,6 +233,15 @@ def build_mailbox_card(
 
     biggest = [(key, count) for key, count in threads.most_common() if count > 1 and key][:TOP_THREADS]
 
+    # What the mailbox is about: words in many threads' subjects.
+    subject_words = Counter(
+        word
+        for key in threads
+        for word in set(re.findall(r"[a-z][a-z0-9'-]{2,}", key))
+        if word not in STOP_WORDS
+    )
+    common_subject_words = [(word, count) for word, count in subject_words.most_common(SUBJECT_WORDS) if count > 1]
+
     def listed(
         counter: Counter,
     ) -> str:
@@ -246,6 +257,9 @@ def build_mailbox_card(
         f"Main recipients, with messages received: {listed(recipients)}. "
         "Biggest threads, with messages: "
         + ("; ".join(f"“{key}” ({count})" for key, count in biggest) or "none with more than one message")
+        + ". "
+        "Frequent words in subjects, with the threads using them: "
+        + ("; ".join(f"{word} ({count})" for word, count in common_subject_words) or "none")
         + "."
     )
 
@@ -263,6 +277,7 @@ def build_mailbox_card(
         "senders": dict(senders.most_common(TOP_PEOPLE)),
         "recipients": dict(recipients.most_common(TOP_PEOPLE)),
         "threads": dict(biggest),
+        "subject_words": dict(common_subject_words),
         # The document card's fields, so the question reader can use it as one.
         "opening": "",
         "names": [{"name": name, "kind": "person", "where": [f"sent {count}"]} for name, count in senders.most_common(TOP_PEOPLE)],
@@ -270,6 +285,22 @@ def build_mailbox_card(
         "dates": [],
         "passage": passage,
     }
+
+
+def current_card(
+    card_path: Path,
+    records_directory: Path,
+    file_name: str,
+) -> dict[str, object]:
+    """The saved mailbox card, rebuilt from the records if an older version made it."""
+
+    card = json.loads(Path(card_path).read_text(encoding="utf-8"))
+
+    if card.get("version") != CARD_VERSION:
+        card = build_mailbox_card(load_email_records(records_directory), file_name)
+        Path(card_path).write_text(json.dumps(card, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    return card
 
 
 def name_words(
@@ -421,3 +452,339 @@ def count_messages(
         passages,
         notes,
     )
+
+
+# Passages for the model are whole messages, not paragraph-sized pieces:
+# split into paragraphs, a reply's "-----Original Message----- From: X"
+# line lands in one passage and X's words in another, and one quoted
+# paragraph fills several of the five places (Experiment 39, first run).
+MESSAGES_SHOWN = 4
+MESSAGE_WORDS_SHOWN = 280
+OPENING_WORDS = 60
+OVERVIEW_WORDS = 150
+OVERVIEW_THREADS = 2
+MESSAGE_SEARCH_DEPTH = 30
+FUSION_CONSTANT = 60
+DUPLICATE_SHARE = 0.8
+BOILERPLATE_SHARE = 0.3
+BOILERPLATE_MINIMUM = 10
+
+QUOTED_HEADER = re.compile(
+    r"^-{2,}\s*Original Message\s*-{2,}\s*From:\s*(?P<sender>.+?)\s+Sent:\s*(?P<sent>.+?)\s+To:.*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+HEADER_NOTES = ("Thread:", "Date: not recorded", "Attachments:")
+
+STOP_WORDS = frozenset(
+    "a about after again all also am an and any are as at be been before being between both but by can "
+    "could did do does done each few for from had has have he her here him his how i if in into is it its "
+    "just me more most my no not of on once only or other our out over own same she should so some such "
+    "than that the their them then there these they this those through to too under until up very was we "
+    "were what when where which while who whom why will with would you your according mailbox message "
+    "messages email emails mail say said says tell".split()
+)
+
+
+def load_messages(
+    corpus_directory: Path,
+) -> list[dict[str, object]]:
+    """The corpus records, in message order."""
+
+    return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(Path(corpus_directory).glob("message_*.json"))]
+
+
+def block_text(
+    block: dict[str, object],
+) -> str:
+    return " ".join(str(block.get("normalized_text") or "").split())
+
+
+def boilerplate_blocks(
+    messages: list[dict[str, object]],
+) -> set[str]:
+    """Body paragraphs repeated across much of the mailbox: legal footers, disclaimers."""
+
+    seen = Counter()
+
+    for message in messages:
+        seen.update({block_text(block) for block in message["blocks"] if block.get("block_type") == "email_body"})
+
+    limit = max(BOILERPLATE_MINIMUM, BOILERPLATE_SHARE * len(messages))
+
+    return {text for text, count in seen.items() if text and count >= limit}
+
+
+def shown_text(
+    block: dict[str, object],
+) -> str:
+    """A paragraph as shown; a quoted reply header shrinks to who wrote and when."""
+
+    text = block_text(block)
+    quoted = QUOTED_HEADER.match(text)
+
+    if quoted:
+        return f"[Earlier message from {quoted['sender'].strip()}, sent {quoted['sent'].strip()}]"
+
+    return text
+
+
+def stem(
+    word: str,
+) -> str:
+    """'contracted' and 'contracts' both become 'contract'."""
+
+    for suffix in ("ing", "ed", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            return word[: -len(suffix)]
+
+    return word
+
+
+def search_terms(
+    text: str,
+) -> list[str]:
+    return [stem(word) for word in re.findall(r"[a-z0-9]+(?:[-'][a-z0-9]+)*", text.lower()) if word not in STOP_WORDS]
+
+
+def body_blocks(
+    message: dict[str, object],
+    boilerplate: set[str],
+) -> list[dict[str, object]]:
+    return [
+        block
+        for block in message["blocks"]
+        if block.get("block_type") != "email_header" and block_text(block) and block_text(block) not in boilerplate
+    ]
+
+
+def keyword_ranking(
+    query: str,
+    messages: list[dict[str, object]],
+    boilerplate: set[str],
+) -> list[int]:
+    """Positions of the messages that share words with the query, best first (BM25).
+
+    The header counts too, so a name asked about finds the messages that
+    person sent or received; the sender's name counts three times, so
+    "according to X" finds what X wrote before what X was sent.
+    """
+
+    wanted = set(search_terms(query))
+
+    if not wanted or not messages:
+        return []
+
+    documents = []
+
+    for message in messages:
+        header = " ".join(block_text(block) for block in message["blocks"] if block.get("block_type") == "email_header")
+        body = " ".join(block_text(block) for block in body_blocks(message, boilerplate))
+        sender = " ".join(name_words((message.get("email") or {}).get("sender") or {}))
+        documents.append(Counter(search_terms(f"{header} {body} {sender} {sender} {sender}")))
+
+    lengths = [sum(document.values()) for document in documents]
+    average = sum(lengths) / len(lengths) or 1
+    frequency = {term: sum(term in document for document in documents) for term in wanted}
+    scores = []
+
+    for position, document in enumerate(documents):
+        score = 0.0
+
+        for term in wanted:
+            count = document.get(term, 0)
+
+            if count:
+                weight = math.log(1 + (len(documents) - frequency[term] + 0.5) / (frequency[term] + 0.5))
+                score += weight * count * 2.2 / (count + 1.2 * (0.25 + 0.75 * lengths[position] / average))
+
+        if score > 0:
+            scores.append((-score, position))
+
+    return [position for _, position in sorted(scores)]
+
+
+def message_window(
+    message: dict[str, object],
+    focus: list[int],
+    boilerplate: set[str],
+    words: int = MESSAGE_WORDS_SHOWN,
+) -> str:
+    """The message's own notes and text: its top, then the paragraphs search found.
+
+    A reply's newest words sit at the top; the paragraph a search found
+    comes with the "[Earlier message from X ...]" line above it, so the
+    model can tell who wrote it.
+    """
+
+    blocks = body_blocks(message, boilerplate)
+    texts = [shown_text(block) for block in blocks]
+    sizes = [len(text.split()) for text in texts]
+
+    order = []
+    opening = 0
+
+    for position, size in enumerate(sizes):
+        if opening >= OPENING_WORDS:
+            break
+
+        order.append(position)
+        opening += size
+
+    for number in focus:
+        found = next((position for position, block in enumerate(blocks) if block.get("block_number") == number), None)
+
+        if found is None:
+            continue
+
+        if found > 0 and texts[found - 1].startswith("[Earlier message from"):
+            order.append(found - 1)
+
+        order.extend(range(found, len(blocks)))
+
+    order.extend(range(len(blocks)))
+
+    chosen = {}
+    used = 0
+
+    for position in order:
+        if position in chosen:
+            continue
+
+        room = words - used
+
+        if sizes[position] <= room:
+            chosen[position] = texts[position]
+            used += sizes[position]
+
+        elif room >= 30:
+            chosen[position] = " ".join(texts[position].split()[:room]) + " …"
+            used = words
+
+    lines = []
+    previous = -1
+
+    for position in sorted(chosen):
+        if position > previous + 1 and lines:
+            lines.append("[…]")
+
+        lines.append(chosen[position])
+        previous = position
+
+    if previous < len(blocks) - 1 and lines:
+        lines.append("[…]")
+
+    header = next((block for block in message["blocks"] if block.get("block_type") == "email_header"), None)
+    notes = [
+        line.strip()
+        for line in str(header.get("normalized_text") or "").splitlines()
+        if line.strip().startswith(HEADER_NOTES)
+    ] if header else []
+
+    return "\n".join(notes + lines) or "(no text)"
+
+
+def as_message_passage(
+    message: dict[str, object],
+    text: str,
+) -> dict[str, object]:
+    return {
+        "evidence": text,
+        "location_label": message["message_label"],
+        "message_number": message["message_number"],
+        "file_name": message.get("file_name"),
+        "relative_path": message.get("relative_path"),
+        "block_type": "email_message",
+    }
+
+
+def overlap(
+    first: str,
+    second: str,
+) -> float:
+    a, b = set(first.lower().split()), set(second.lower().split())
+
+    return len(a & b) / min(len(a), len(b)) if a and b else 0.0
+
+
+def message_passages(
+    mode: str,
+    query: str,
+    corpus_directory: Path,
+    search,
+    card: dict[str, object],
+) -> list[dict[str, object]]:
+    """Up to four messages to answer from; search(query, count) gives indexed matches.
+
+    Messages are ranked by fusing two rankings (reciprocal rank): where
+    their paragraphs come in the file's own search, and how many of the
+    query's words they share (BM25 over each whole message, headers
+    included). A copy of a message already chosen (a forward, an earlier
+    reply quoted in full) is passed over.
+    """
+
+    messages = load_messages(corpus_directory)
+
+    if not messages:
+        return []
+
+    boilerplate = boilerplate_blocks(messages)
+    by_number = {message["message_number"]: message for message in messages}
+    # Keyword hits are labelled by block, not by message; their path says which.
+    by_path = {message.get("relative_path"): message["message_number"] for message in messages if message.get("relative_path")}
+
+    passages = []
+
+    if mode == "overview":
+        # The first message of the biggest threads, and the rest from the
+        # search: the reading step sometimes calls a precise question an
+        # overview (Experiment 39, second run).
+        for thread in list(card.get("threads") or {})[:OVERVIEW_THREADS]:
+            first = next((message for message in messages if message.get("thread") == thread), None)
+
+            if first:
+                passages.append(as_message_passage(first, message_window(first, [], boilerplate, OVERVIEW_WORDS)))
+
+        if not passages:
+            step = max(1, len(messages) // OVERVIEW_THREADS)
+            passages = [as_message_passage(message, message_window(message, [], boilerplate, OVERVIEW_WORDS)) for message in messages[::step][:OVERVIEW_THREADS]]
+
+    scores = Counter()
+    focus = {}
+
+    for hit in search(query, MESSAGE_SEARCH_DEPTH):
+        match = re.match(r"Message (\d+):", str(hit.get("location_label") or ""))
+        number = int(match.group(1)) if match else by_path.get(hit.get("relative_path"))
+
+        if number not in by_number:
+            continue
+
+        if number not in focus:
+            focus[number] = []
+            scores[number] += 1 / (FUSION_CONSTANT + len(focus))
+
+        if hit.get("block_number") is not None and hit["block_number"] not in focus[number]:
+            focus[number].append(hit["block_number"])
+
+    for rank, position in enumerate(keyword_ranking(query, messages, boilerplate)[:MESSAGE_SEARCH_DEPTH], start=1):
+        scores[messages[position]["message_number"]] += 1 / (FUSION_CONSTANT + rank)
+
+    for number, _ in sorted(scores.items(), key=lambda item: (-item[1], item[0])):
+        message = by_number[number]
+        text = message_window(message, focus.get(number, []), boilerplate)
+
+        copy = next((position for position, passage in enumerate(passages) if overlap(text, passage["evidence"]) >= DUPLICATE_SHARE), None)
+
+        # Of a reply and the later message quoting it, the later one says more.
+        if copy is not None:
+            if len(text.split()) > len(passages[copy]["evidence"].split()):
+                passages[copy] = as_message_passage(message, text)
+
+            continue
+
+        passages.append(as_message_passage(message, text))
+
+        if len(passages) >= MESSAGES_SHOWN:
+            break
+
+    return passages

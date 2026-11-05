@@ -1576,6 +1576,118 @@ The PST reader handles real mailboxes: 2,782 messages in seconds, every one with
 
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_questions.json`
 
-### Results
+### Results, first run (2026-11-05)
 
-Pending.
+Passed 10 of 18 (56%, 95% interval 34% to 75%). Median 21.7 s per question; the longest, 160.9 s, includes reading and indexing the mailbox on the first question.
+
+| Kind | Passed |
+|---|---|
+| Overview | 1 of 2 |
+| People | 1 of 3 |
+| Counts | 3 of 3 |
+| Specific facts | 3 of 7 |
+| Follow-up | 0 of 1 |
+| Question the mailbox cannot answer | 1 of 1 |
+| Small talk | 1 of 1 |
+
+Answers with citations: 16 of 17.
+
+### Analysis of the first run
+
+The three counts, the decline and the small talk passed. Seven of the eight failures were questions about one fact in one message. The same search was run again on the same index, without the model, to see what the model had been given:
+
+- **Passages too small:** the reader splits a body at blank lines, so 607 messages gave 5,390 passages, about 27 words each (148,155 body words / 5,390). In a reply, "-----Original Message----- From: Pribble, Dan" and Dan Pribble's thanks were two separate passages; the model had the thanks without their author and answered "Dan" (mail-16).
+- **Copies filled the places:** forwards and replies quote earlier messages, so 4 of the 5 passages for the Station 4 question were the same paragraph (mail-13).
+- **Short replies carry the facts:** "Lets plan on 10:00. Greg" is five words; the five passages for mail-15 were five quoted reply headers.
+- **Names were not used:** for questions written as sentences the search gives keyword matches no weight, so Mary Kay Miller's own message (mail-14) came 14th among passages.
+- **Split context:** the answer to mail-08 (Salt Lake City) was among the five passages, but apart from the paragraph about the data room, and the model said the place was not given.
+- **The overview** missed the topic: the card listed people and threads but nothing about subjects (mail-01).
+- **mail-12** follows mail-11, which had failed.
+
+### Change (2026-11-05)
+
+For a mailbox, the model now reads up to four whole messages instead of five paragraphs (`message_passages` in src/rag/mailbox.py):
+
+- **Ranking:** two rankings are fused by reciprocal rank (constant 60): where a message's paragraphs come in the file's own search (30 results), and BM25 over each whole message, headers included, with the sender's name counted three times so that "according to X" finds what X wrote. Words are compared without stop words and without -s, -ed and -ing endings.
+- **What is shown of a message, up to 280 words:** its thread and attachment notes, its top (the newest words of a reply, 60 words), then the paragraph the search found and what follows it. Cuts are marked […].
+- **Who wrote what:** a quoted reply header is shortened to "[Earlier message from Pribble, Dan, sent Monday, October 15, 2001 9:42 AM]".
+- **Boilerplate:** a paragraph found in at least 30% of the messages (and at least 10), such as this dataset's licence footer or a company disclaimer, is not shown. It is still searched and counted.
+- **Copies:** a message sharing 80% of its words with one already chosen is passed over; if it is the longer one (a later reply quoting the earlier), it takes the earlier one's place.
+- **Overview:** the first message of the biggest threads is read (changed after the second run, below), and the card adds the words most frequent across thread subjects.
+- Hits from the keyword search, labelled "Block 2", are traced to their message by its path.
+
+**Check before the model:** with each question as the search query, the answer words were in the messages shown for all 14 questions that need passages. On a first version of the change, two were missing: mail-14 needed the sender weight, and for mail-15 the earlier, shorter copy of the answer message had been kept. These were set on the development set, so they are tuned on it; zl_bailey-s_000.pst stays unseen for the test.
+
+### Results, second run (2026-11-05, after the change)
+
+Passed 10 of 18 again, a different 10: the overview and people questions improved (overview 2 of 2, people 2 of 3), but specific facts fell to 2 of 7. Median 19.2 s, longest 56.4 s. (Small talk scored 0 of 1 only because this run called the answer step directly and skipped the small-talk reply that `ask` gives first; that is not a failure of the system.)
+
+### Analysis of the second run
+
+The failed answers said the messages "discuss various topics related to energy projects, risk data, and meetings". Those are the subjects of the biggest threads, which only the overview reads. Traced one question at a time with the reading step on: the model's reading of the question is not stable. "Where is the Questar Southern Trails data room?" came back as small talk on one try; the failed answers show it came back as an overview on others. The mailbox overview, as first written, read only the first message of the biggest threads and did no search, so a precise question read as an overview got none of its messages. For documents, the overview has always added search matches, which is why this had not shown before.
+
+Fix: a mailbox overview now reads the first message of the two biggest threads and the two best messages from the search.
+
+### Results, third run (2026-11-05, after the overview fix)
+
+Passed 16 of 18 (89%, 95% interval 67% to 97%). Median 24.5 s per question, longest 49.6 s (the index was reused; reading and indexing take about 1.5 minutes more on a mailbox's first question).
+
+| Kind | First run | Third run |
+|---|---|---|
+| Overview | 1 of 2 | 2 of 2 |
+| People | 1 of 3 | 3 of 3 |
+| Counts | 3 of 3 | 3 of 3 |
+| Specific facts | 3 of 7 | 6 of 7 |
+| Follow-up | 0 of 1 | 0 of 1 |
+| Question the mailbox cannot answer | 1 of 1 | 1 of 1 |
+| Small talk | 1 of 1 | 1 of 1 |
+| **All** | **10 of 18** | **16 of 18** |
+
+Answers with citations: 16 of 17. The second and third runs went through the same steps as `ask` (small-talk reply first, then `ask_document`), with the mailbox's work folder outside the project.
+
+### Analysis of the third run
+
+- **mail-14** ("According to Mary Kay Miller, how much capacity has actually been contracted?"): the answer came from another message in the same discussion, Maria Pavlou's remark that "this contract is not for 40% of primary capacity", quoted in a reply below a line from Mary Kay Miller, and was credited to Miller. Her own one-line correction (106,500, not 120,000) is in a different message.
+- **mail-12** (a follow-up, "Who sent him comments on his draft?"): the reading step did not replace "him" and "his" with Bill Rapp, although the previous answer named him, so the search had nothing to anchor on.
+- **The reading step is not stable for mailboxes:** on single tries, it labelled "Where is the Questar Southern Trails data room?" as small talk, and other precise questions as overviews. The word rules and the overview fix keep these from mattering, but the reading prompt was written for documents.
+
+### Conclusion
+
+On the development mailbox, 16 of 18 questions are now answered correctly, with every answer citing the e-mails it rests on. The change that mattered was giving the model whole messages, with the author of each quoted part, in place of paragraph-sized pieces. Since all of this was set on the development questions, 89% is optimistic; the fair measure is a new question set on zl_bailey-s_000.pst, written before it is run and scored with no further changes.
+
+---
+
+## Experiment 40 - The PST Reader on the Supervisor's Sample Mailbox (Counts Only)
+
+### Data
+
+One small PST sent by the supervisor, kept with the evidence. Only counts were printed, with no names, addresses, subjects, folder names, dates or file names (src/evaluation/mailbox_counts.py, tested to print none of them):
+
+`python -m src.evaluation.mailbox_counts evidence\pst_files`
+
+### Results (2026-11-05)
+
+| | Supervisor's mailbox | harris-s (public, for comparison) |
+|---|---|---|
+| Messages read | 100 | 607 |
+| Messages that could not be read | 0 | 3 |
+| Attachments | 22 | 670 |
+| Folders | 1 | 3 |
+| With a real date / placeholder dates | 100 / 0 | 607 / 0 |
+| Without internet headers | 0 | 0 |
+| With a reply header | 1 | 0 |
+| With a conversation topic | 100 | 561 |
+| Threads of 2 or more messages (largest) | 13 (2) | 92 (8) |
+| Different senders / recipients | 42 / 11 | 243 / 840 |
+| Empty message bodies | 19 | 0 |
+| Words in bodies | 29,986 | 148,155 |
+| Search passages | 2,314 | 5,390 |
+| Outlook item types | e-mail (IPM.Note) 100 | e-mail (IPM.Note) 607 |
+
+### Analysis
+
+- **Read in full:** all 100 messages were read, with real dates, internet headers and conversation topics.
+- **Received mail:** 42 senders against 11 recipients; this is mostly mail the owner received.
+- **Reply headers are rare here too:** 1 of 100 has one, so threads must come from conversation topics, as with the public mailboxes.
+- **Empty bodies:** 19 of 100 bodies are empty, against 0 of 2,782 public messages. The reader took the plain-text body, then the HTML one. Outlook can keep a body only as compressed RTF, which the reader did not read. RTF reading was added (src/ingestion/emails/rtf_text.py: HTML wrapped in RTF as described in [MS-OXRTFEX], plain text wrapped in RTF, and ordinary RTF), and the counts now say where each body came from. Whether the 19 are RTF-only, or truly empty, is checked on the next count run.
+- **Short passages:** 2,314 passages for 29,986 words is 13 words per passage, against 27 in harris-s. The bodies are split into many short paragraphs, which makes the whole-message passages of Experiment 39 more important for this mailbox.

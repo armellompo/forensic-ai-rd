@@ -378,6 +378,16 @@ class TestMessageRecord(
             "Meet at 9.",
         )
 
+    def test_rtf_is_used_when_there_is_no_plain_text_or_html(
+        self,
+    ):
+        message = FakeMessage(10, plain=None, html=None)
+        message.rtf_body = ("{" + chr(92) + "rtf1" + chr(92) + "ansi Meet at 9." + chr(92) + "par}").encode()
+        record = self.build(message)
+
+        self.assertEqual(record["email"]["body_source"], "rtf")
+        self.assertEqual(record["blocks"][-1]["normalized_text"], "Meet at 9.")
+
     def test_same_message_gives_same_hash_and_another_differs(
         self,
     ):

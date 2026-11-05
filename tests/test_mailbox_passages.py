@@ -1,0 +1,255 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.rag.file_answers import answer_file_question
+from src.rag.mailbox import (
+    CARD_VERSION,
+    boilerplate_blocks,
+    build_mailbox_card,
+    current_card,
+    keyword_ranking,
+    load_messages,
+    message_passages,
+    message_window,
+    prepare_mailbox,
+    shown_text,
+)
+
+
+FOOTER = "This message is confidential. If you received it in error, delete it."
+
+
+def record(
+    name,
+    sender,
+    subject,
+    sent,
+    paragraphs,
+    to=(("Harris, Steven", "steven.harris@example.com"),),
+    topic=None,
+):
+    """A record shaped like the PST reader's output, one block per paragraph."""
+
+    header = f"From: {sender[0]} <{sender[1]}>\nTo: {', '.join(person for person, _ in to)}\nSubject: {subject}"
+    blocks = [{"block_number": 1, "block_type": "email_header", "normalized_text": header}]
+    blocks += [
+        {"block_number": number, "block_type": "email_body", "normalized_text": text}
+        for number, text in enumerate(paragraphs, start=2)
+    ]
+
+    return {
+        "file_name": name,
+        "file_type": "email",
+        "relative_path": f"box.pst/Inbox/{name}",
+        "attachments": [],
+        "blocks": blocks,
+        "email": {
+            "sender": {"name": sender[0], "email": sender[1]},
+            "to": [{"name": person, "email": address} for person, address in to],
+            "cc": [],
+            "subject": subject,
+            "conversation_topic": topic or subject,
+            "folder": "Top of Personal Folders/Inbox",
+            "sent_time": sent,
+            "received_time_utc": sent,
+            "submitted_time_utc": None,
+        },
+    }
+
+
+MILLER = ("Miller, Mary Kay", "mary.kay.miller@example.com")
+RAPP = ("Rapp, Bill", "bill.rapp@example.com")
+PORTER = ("Porter, Greg", "greg.porter@example.com")
+QUOTED_RAPP = (
+    "-----Original Message----- From: Rapp, Bill Sent: Monday, November 19, 2001 5:12 PM "
+    "To: Miller, Mary Kay; Porter, Greg Subject: RE: answer to protest"
+)
+
+RECORDS = [
+    record("m1", RAPP, "answer to protest", "2001-11-19T17:12:00+00:00",
+           ["What's a good time for everyone for the call about the protest? I'm open in the morning.", FOOTER]),
+    record("m2", PORTER, "RE: answer to protest", "2001-11-19T17:40:00+00:00",
+           ["Lets plan on 10:00. Greg", QUOTED_RAPP,
+            "What's a good time for everyone for the call about the protest? I'm open in the morning.", FOOTER],
+           topic="answer to protest"),
+    record("m3", MILLER, "RE: extension letter", "2001-11-19T15:00:00+00:00",
+           ["One clarification, we have not executed contracts for 120,000, only 106,500 I think. MK", FOOTER],
+           to=(("Rapp, Bill", "bill.rapp@example.com"),)),
+    record("m4", RAPP, "extension letter", "2001-11-18T15:00:00+00:00",
+           ["Attached is the extension letter for the compressors.", FOOTER],
+           to=(("Miller, Mary Kay", "mary.kay.miller@example.com"),)),
+] + [
+    record(f"n{number}", PORTER, f"Weekly note {number}", f"2001-10-{number + 1:02d}T09:00:00+00:00",
+           [f"Weekly pipeline note number {number}.", FOOTER])
+    for number in range(1, 9)
+]
+
+
+class TestMailboxPassages(
+    unittest.TestCase
+):
+
+    def setUp(
+        self,
+    ):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        root = Path(self.temporary_directory.name)
+        self.records = root / "messages"
+        self.records.mkdir()
+
+        for item in RECORDS:
+            (self.records / f"{item['file_name']}.email.json").write_text(json.dumps(item), encoding="utf-8")
+
+        self.corpus = root / "corpus"
+        self.card = prepare_mailbox(self.records, self.corpus, "box.pst")
+        self.messages = load_messages(self.corpus)
+        self.number = {message["file_name"]: message["message_number"] for message in self.messages}
+
+    def tearDown(
+        self,
+    ):
+        self.temporary_directory.cleanup()
+
+    def message(
+        self,
+        name,
+    ):
+        return next(message for message in self.messages if message["file_name"] == name)
+
+    def test_a_footer_repeated_across_the_mailbox_is_left_out(
+        self,
+    ):
+        self.assertEqual(boilerplate_blocks(self.messages), {FOOTER})
+        self.assertNotIn("confidential", message_window(self.message("m3"), [], {FOOTER}))
+
+    def test_a_quoted_reply_header_says_who_wrote_and_when(
+        self,
+    ):
+        self.assertEqual(
+            shown_text({"normalized_text": QUOTED_RAPP}),
+            "[Earlier message from Rapp, Bill, sent Monday, November 19, 2001 5:12 PM]",
+        )
+
+        window = message_window(self.message("m2"), [4], {FOOTER})
+
+        self.assertIn("Lets plan on 10:00", window)
+        self.assertIn("[Earlier message from Rapp, Bill", window)
+        self.assertLess(window.index("Earlier message from Rapp"), window.index("What's a good time"))
+
+    def test_a_long_message_is_cut_to_its_top_and_the_paragraph_found(
+        self,
+    ):
+        long = record("x", RAPP, "long", "2001-11-01T00:00:00+00:00",
+                      [" ".join(["opening"] * 70)] + [" ".join([f"filler{n}"] * 60) for n in range(5)] + ["The vault code is in Salt Lake."])
+        window = message_window(long, [8], set(), words=200)
+
+        self.assertIn("opening", window)
+        self.assertIn("Salt Lake", window)
+        self.assertIn("[…]", window)
+        self.assertLessEqual(len(window.split()), 210)
+
+    def test_the_sender_named_in_the_question_comes_first(
+        self,
+    ):
+        ranking = keyword_ranking("According to Mary Kay Miller, how much capacity was contracted?", self.messages, {FOOTER})
+
+        self.assertEqual(self.messages[ranking[0]]["file_name"], "m3")
+
+    def test_a_reply_quoting_an_earlier_message_replaces_it(
+        self,
+    ):
+        def search(query, count):
+            first = self.message("m1")
+            return [{"location_label": first["message_label"], "block_number": 2}]
+
+        passages = message_passages("search", "What time did they agree on for the call about the protest?", self.corpus, search, self.card)
+        numbers = [passage["message_number"] for passage in passages]
+
+        self.assertIn(self.number["m2"], numbers)
+        self.assertNotIn(self.number["m1"], numbers)
+        self.assertTrue(all(passage["location_label"].startswith("Message ") for passage in passages))
+
+    def test_keyword_hits_labelled_by_block_are_traced_to_their_message(
+        self,
+    ):
+        def search(query, count):
+            return [{"location_label": "Block 2", "relative_path": "box.pst/Inbox/m3", "block_number": 2}]
+
+        passages = message_passages("search", "executed", self.corpus, search, self.card)
+
+        self.assertEqual(passages[0]["message_number"], self.number["m3"])
+
+    def test_an_overview_reads_the_first_message_of_the_biggest_threads(
+        self,
+    ):
+        passages = message_passages("overview", "What is this mailbox about?", self.corpus, lambda query, count: [], self.card)
+
+        # Two threads of two messages: "extension letter" (m4, m3) and "answer to protest" (m1, m2).
+        self.assertEqual([passage["message_number"] for passage in passages], [self.number["m4"], self.number["m1"]])
+
+    def test_an_overview_still_brings_the_messages_the_search_found(
+        self,
+    ):
+        def search(query, count):
+            third = self.message("m3")
+            return [{"location_label": third["message_label"], "block_number": 2}]
+
+        passages = message_passages("overview", "How much capacity was executed?", self.corpus, search, self.card)
+
+        self.assertIn(self.number["m3"], [passage["message_number"] for passage in passages])
+
+    def test_the_card_lists_frequent_subject_words(
+        self,
+    ):
+        self.assertEqual(self.card["version"], CARD_VERSION)
+        self.assertEqual(self.card["subject_words"].get("weekly"), 8)
+        self.assertIn("Frequent words in subjects", self.card["passage"])
+
+    def test_an_older_card_is_rebuilt(
+        self,
+    ):
+        path = Path(self.temporary_directory.name) / "mailbox.json"
+        path.write_text(json.dumps({"version": 1, "messages": 0}), encoding="utf-8")
+
+        card = current_card(path, self.records, "box.pst")
+
+        self.assertEqual(card["messages"], len(RECORDS))
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], CARD_VERSION)
+
+    def test_questions_about_a_mailbox_are_answered_from_whole_messages(
+        self,
+    ):
+        prompts = []
+        index = Path(self.temporary_directory.name) / "index"
+        index.mkdir()
+        (index / "index.json").write_text(json.dumps({"chunks": []}), encoding="utf-8")
+
+        def caller(messages, server_url, maximum_tokens):
+            prompts.append(messages[-1]["content"])
+
+            if maximum_tokens < 300:
+                return '{"intent": "specific", "question": "What time was agreed for the call?", "search": "time call protest"}'
+
+            return "They agreed on 10:00 [Source 1]."
+
+        answer, passages, notes = answer_file_question(
+            "What time did they agree on for the call about the protest?",
+            self.corpus,
+            index,
+            "http://unused",
+            caller=caller,
+            searcher=lambda **arguments: [],
+            embedder=lambda texts: __import__("numpy").ones((len(texts), 2)),
+            file_name="box.pst",
+            mailbox_card=build_mailbox_card([json.loads(path.read_text(encoding="utf-8")) for path in sorted(self.records.glob("*.json"))], "box.pst"),
+        )
+
+        self.assertIn("Lets plan on 10:00", prompts[-1])
+        self.assertEqual(passages[-1]["location_label"], "Mailbox card")
+        self.assertTrue(passages[0]["location_label"].startswith("Message "))
+
+
+if __name__ == "__main__":
+    unittest.main()

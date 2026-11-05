@@ -1,9 +1,9 @@
 """Turn an Outlook PST into one evidence record per email message.
 
 Each record carries the sender, recipients, subject, message ids, times,
-folder and body text, plus its attachments (saved with SHA-256 hashes,
-never opened), in the same text-block format the entity, search and
-timeline stages already read. Every record keeps the PST's own hash.
+folder and body text (plain, HTML or, failing both, RTF), plus its
+attachments (saved with SHA-256 hashes, never opened), in the same
+text-block format the entity, search and timeline stages already read. Every record keeps the PST's own hash.
 
 Recipients come from the internet headers when the message has them
 (received mail); otherwise from Outlook's display lists (sent mail),
@@ -26,6 +26,8 @@ from email.parser import HeaderParser
 from email.utils import getaddresses, parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
+
+from src.ingestion.emails.rtf_text import rtf_to_text
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -398,8 +400,14 @@ def build_message_record(
         body = html_to_text(html)
         body_source = "html"
     else:
-        body = ""
-        body_source = "none"
+        # Some messages keep only a (compressed) RTF body.
+        rtf = as_text(safe_attribute(message, "rtf_body"))
+
+        if rtf and rtf.strip():
+            body, body_source = rtf_to_text(rtf, html_to_text)
+        else:
+            body = ""
+            body_source = "none"
 
     subject = as_text(safe_attribute(message, "subject")) or ""
 

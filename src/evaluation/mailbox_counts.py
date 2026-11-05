@@ -64,6 +64,7 @@ def count_mailbox(
         "unreadable": summary["failed_messages"],
         "attachments": summary["attachments"],
         "message_classes": dict(summary.get("message_classes") or {}),
+        "body_sources": dict(Counter(str(email.get("body_source") or "unknown") for email in emails).most_common()),
         "without_internet_headers": summary["messages_without_internet_headers"],
         "folders": len(card["folders"]),
         "with_a_date": sum(message_date(email) is not None for email in emails),
@@ -110,6 +111,11 @@ def report_lines(
 
     for kind, count in counts["message_classes"].items():
         lines.append(f"    {kind}: {count}")
+
+    lines.append("  Body text read from:")
+
+    for source, count in counts["body_sources"].items():
+        lines.append(f"    {source}: {count}")
 
     return lines
 

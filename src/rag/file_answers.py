@@ -1078,7 +1078,13 @@ def answer_file_question(
         or asks_about_role(standalone)
     )
 
-    passages = select_passages(mode, reading["search"], chunks, search)
+    if mailbox_card:
+        from src.rag.mailbox import message_passages
+
+        passages = message_passages(mode, reading["search"], corpus_directory, search, card)
+
+    else:
+        passages = select_passages(mode, reading["search"], chunks, search)
 
     if role:
         hint = ROLE_HINT
