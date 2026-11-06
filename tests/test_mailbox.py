@@ -181,7 +181,35 @@ class TestMailbox(
         self.assertFalse(matches_person({"name": "Jones, Bob", "email": "bob.jones@example.com"}, "Alice Smith"))
 
         _, _, notes = count_messages("How many emails did Alice send?", self.corpus, "test.pst")
-        self.assertIn("Matched in the headers as: Smith, Alice (2)", notes[0])
+        self.assertIn("With the full name: Smith, Alice (2).", notes)
+
+    def test_a_count_keeps_part_of_a_name_apart_from_the_full_name(
+        self,
+    ):
+        root = Path(self.temporary_directory.name) / "names"
+        (root / "messages").mkdir(parents=True)
+
+        for number, sender in enumerate(
+            [("Panus, Stephanie", "stephanie.panus@example.com"), (None, "stephanie"), (None, "panus"), BOB, (None, "harris")],
+            start=1,
+        ):
+            record = email_record(f"p{number}", sender, [ALICE], "Note", f"2002-01-0{number}T09:00:00+00:00",
+                                  f"2002-01-0{number}T09:00:00+00:00", "Text.")
+            (root / "messages" / f"p{number}.email.json").write_text(json.dumps(record), encoding="utf-8")
+
+        prepare_mailbox(root / "messages", root / "corpus", "names.pst")
+
+        answer, passages, notes = count_messages("How many emails did Stephanie Panus send?", root / "corpus", "names.pst")
+
+        self.assertIn("sent 1 of the 5 messages in names.pst, with the name in full: [Source 1].", answer)
+        self.assertIn("2 more were sent by only part of the name", answer)
+        self.assertIn("[Source 2], [Source 3]", answer)
+        self.assertEqual(len(passages), 3)
+        self.assertTrue(any(note.startswith("With only part of the name") and "stephanie (1)" in note and "panus (1)" in note for note in notes))
+
+        answer, _, _ = count_messages("How many emails did Steven Harris send?", root / "corpus", "names.pst")
+
+        self.assertIn("No header in names.pst gives “Steven Harris” in full. 1 of the 5 messages was sent by only part of the name, “harris” (1)", answer)
 
     def test_messages_mentioning_a_term_are_counted_without_the_model(
         self,

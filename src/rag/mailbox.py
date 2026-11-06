@@ -314,23 +314,27 @@ def name_words(
     return {word for word in re.split(r"[^a-z0-9]+", text) if len(word) > 1}
 
 
-def matches_person(
+def match_strength(
     entry: dict[str, object] | None,
     wanted: str,
-) -> bool:
-    """Whether a header entry is the person asked about.
+) -> str | None:
+    """'full', 'part' or None: how a header entry matches the person asked about.
 
-    Either every word asked about is in the entry ("Alice Smith" matches
-    "Smith, Alice <alice.smith@...>"), or every word of a short entry is in
-    what was asked: a mailbox may store its owner's own messages as just
-    "harris", which must still count for "Steven Harris".
+    'full': every word asked about is in the entry ("Alice Smith" matches
+    "Smith, Alice <alice.smith@...>"). 'part': the entry holds only some of
+    them, such as "harris" for "Steven Harris" (how one mailbox stores its
+    owner) or "stephanie" for "Stephanie Panus". A part match may be the
+    same person or not, so counts keep the two apart (Experiment 41).
     """
 
     if not entry:
-        return False
+        return None
 
     have = name_words(entry)
     asked = {word for word in re.split(r"[^a-z0-9]+", wanted.lower()) if len(word) > 1}
+
+    if not asked or not have:
+        return None
 
     def covered(
         words: set[str],
@@ -342,7 +346,22 @@ def matches_person(
             for word in words
         )
 
-    return bool(asked) and bool(have) and (covered(asked, have) or covered(have, asked))
+    if covered(asked, have):
+        return "full"
+
+    if covered(have, asked):
+        return "part"
+
+    return None
+
+
+def matches_person(
+    entry: dict[str, object] | None,
+    wanted: str,
+) -> bool:
+    """Whether a header entry may be the person asked about, fully or in part."""
+
+    return match_strength(entry, wanted) is not None
 
 
 MENTIONS = re.compile(
@@ -400,39 +419,48 @@ def count_messages(
     field, name = asked
     messages = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(Path(corpus_directory).glob("message_*.json"))]
 
-    def involved(
+    def entries(
         message: dict[str, object],
-    ) -> bool:
+    ) -> list[dict[str, object]]:
         email = message["email"]
 
         if field == "sender":
-            return matches_person(email.get("sender"), name)
+            return [email.get("sender")] if email.get("sender") else []
 
-        return any(matches_person(entry, name) for entry in (email.get("to") or []) + (email.get("cc") or []))
+        return (email.get("to") or []) + (email.get("cc") or [])
 
-    found = [message for message in messages if involved(message)]
-    verb = "sent" if field == "sender" else "received (as To or Cc)"
+    # Each message counts once, by its best match: the full name, else part of it.
+    full, part = [], []
+    forms = {"full": Counter(), "part": Counter()}
 
-    # Which header forms were counted, so a wrong match can be seen.
-    forms = Counter()
+    for message in messages:
+        strengths = {entry_key(entry): match_strength(entry, name) for entry in entries(message)}
+        best = "full" if "full" in strengths.values() else "part" if "part" in strengths.values() else None
 
-    for message in found:
-        email = message["email"]
-        entries = [email.get("sender")] if field == "sender" else (email.get("to") or []) + (email.get("cc") or [])
+        if best is None:
+            continue
 
-        for entry in entries:
-            if matches_person(entry, name):
-                forms[" ".join(str(entry.get("name") or entry.get("email") or "").split())] += 1
+        (full if best == "full" else part).append(message)
 
-    notes = [
-        "Counted by code from the message headers, not by the language model. Matched in the headers as: "
-        + "; ".join(f"{form} ({count})" for form, count in forms.most_common(6))
-        + "."
-        if forms
-        else "Counted by code from the message headers, not by the language model."
-    ]
+        # Which header forms were counted, so a wrong match can be seen.
+        for form, strength in strengths.items():
+            if strength == best:
+                forms[best][form] += 1
 
-    if not found:
+    def listed_forms(
+        counter: Counter,
+    ) -> str:
+        return "; ".join(f"{form} ({count})" for form, count in counter.most_common(6))
+
+    notes = ["Counted by code from the message headers, not by the language model."]
+
+    if forms["full"]:
+        notes.append(f"With the full name: {listed_forms(forms['full'])}.")
+
+    if forms["part"]:
+        notes.append(f"With only part of the name, which may or may not be the same person: {listed_forms(forms['part'])}.")
+
+    if not full and not part:
         return (
             f"No message in {file_name} was {'sent by' if field == 'sender' else 'sent to'} “{name}”. "
             f"All {len(messages)} messages were checked.",
@@ -440,18 +468,53 @@ def count_messages(
             notes,
         )
 
+    # Sources: the full matches first, and at least two part matches when there are some.
+    shown_full = full[: MESSAGES_LISTED - min(2, len(part))]
+    shown_part = part[: MESSAGES_LISTED - len(shown_full)]
     passages = [
         {"evidence": " ".join(str(message["blocks"][0]["normalized_text"]).split())[:400], "location_label": message["message_label"]}
-        for message in found[:MESSAGES_LISTED]
+        for message in shown_full + shown_part
     ]
-    listed = ", ".join(f"[Source {number}]" for number in range(1, len(passages) + 1))
-    more = f", and {len(found) - len(passages)} more" if len(found) > len(passages) else ""
 
-    return (
-        f"“{name}” {verb} {len(found)} of the {len(messages)} messages in {file_name}: {listed}{more}.",
-        passages,
-        notes,
-    )
+    def cited(
+        start: int,
+        shown: int,
+        total: int,
+    ) -> str:
+        sources = ", ".join(f"[Source {number}]" for number in range(start, start + shown))
+        return sources + (f", and {total - shown} more" if total > shown else "")
+
+    verb = "sent" if field == "sender" else "received (as To or Cc)"
+    by = "sent by" if field == "sender" else "sent to"
+    parts = "; ".join(f"“{form}” ({count})" for form, count in forms["part"].most_common(4))
+
+    if full:
+        answer = (
+            f"“{name}” {verb} {len(full)} of the {len(messages)} messages in {file_name}, "
+            f"with the name in full: {cited(1, len(shown_full), len(full))}."
+        )
+
+        if part:
+            answer += (
+                f" {len(part)} more {'was' if len(part) == 1 else 'were'} {by} only part of the name, {parts}, which may or may not be "
+                f"the same person: {cited(len(shown_full) + 1, len(shown_part), len(part))}."
+            )
+
+    else:
+        answer = (
+            f"No header in {file_name} gives “{name}” in full. {len(part)} of the {len(messages)} messages {'was' if len(part) == 1 else 'were'} "
+            f"{by} only part of the name, {parts}, which may be the same person: {cited(1, len(shown_part), len(part))}."
+        )
+
+    return answer, passages, notes
+
+
+def entry_key(
+    entry: dict[str, object],
+) -> str:
+    """A header entry as shown in a count's notes: its name, else its address."""
+
+    return " ".join(str(entry.get("name") or entry.get("email") or "").split())
 
 
 # Passages for the model are whole messages, not paragraph-sized pieces:

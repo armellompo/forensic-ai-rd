@@ -560,3 +560,11 @@ It is not on the question page yet. Three things come first:
 Any change to the method is developed on development photos only; the new VISION photos of Experiment 36 have now been seen.
 
 Update (2026-11-03): splice work is paused here. The project keeps the re-save, copy-move and metadata checks, and the fingerprint check stays a research result; the three steps above wait until edit detection is asked for again.
+
+---
+
+## Decision 46 - A Count Never Merges Part of a Name Into the Full Name
+
+When the question page counts messages from or to a person, a header entry that holds only part of the name asked about ("stephanie", "panus" or "harris" for a full name) is no longer added to the count. The answer gives the messages with the full name, then, apart, the messages with only part of it, which header forms they were and how many, so the investigator decides whether they are the same person.
+
+Before, both were added together: on the test mailbox, 76 messages "sent to Stephanie Panus" included 22 addressed only to "stephanie" or "panus", which nothing in the headers ties to her (Experiment 41). A tool for evidence must not make that call silently.

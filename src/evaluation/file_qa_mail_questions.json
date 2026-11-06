@@ -1,5 +1,5 @@
 {
-  "description": "Development questions about one public Outlook mailbox, zl_harris-s_000.pst (Steven Harris, Transwestern Pipeline, EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Expected words were written on 2026-11-05 from reading the messages, before the first run. No question asks for personal data such as phone numbers. Counts were checked independently of the counting code (Experiment 39).",
+  "description": "Development questions about one public Outlook mailbox, zl_harris-s_000.pst (Steven Harris, Transwestern Pipeline, EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Expected words were written on 2026-11-05 from reading the messages, before the first run. No question asks for personal data such as phone numbers. Counts were checked independently of the counting code (Experiment 39). mail-06 expected 111 until 2026-11-05, when counts began keeping entries with only part of a name (8 to \"watson\" alone) apart from the full name (Decision 46); it now expects 103.",
   "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case. must_decline needs the answer to say the file does not cover it. kind chat needs a small-talk reply.",
   "questions": [
     {"id": "mail-01", "file": "zl_harris-s_000.pst", "category": "overview", "question": "What is this mailbox about?", "expect": [["transwestern", "pipeline", "gas"]]},
@@ -7,7 +7,7 @@
     {"id": "mail-03", "file": "zl_harris-s_000.pst", "category": "people", "question": "Who sends the most messages in this mailbox?", "expect": [["harris"]]},
     {"id": "mail-04", "file": "zl_harris-s_000.pst", "category": "count", "question": "How many emails did Steven Harris send?", "expect": [["62"]]},
     {"id": "mail-05", "file": "zl_harris-s_000.pst", "category": "count", "question": "How many messages mention Transwestern?", "expect": [["101"]]},
-    {"id": "mail-06", "file": "zl_harris-s_000.pst", "category": "count", "question": "How many emails were sent to Kimberly Watson?", "expect": [["111"]]},
+    {"id": "mail-06", "file": "zl_harris-s_000.pst", "category": "count", "question": "How many emails were sent to Kimberly Watson?", "expect": [["103"]]},
     {"id": "mail-07", "file": "zl_harris-s_000.pst", "category": "specific", "question": "When are Red Rock stations 1 and 2 expected to go into service?", "expect": [["june"]]},
     {"id": "mail-08", "file": "zl_harris-s_000.pst", "category": "specific", "question": "Where is the Questar Southern Trails data room?", "expect": [["salt lake"]]},
     {"id": "mail-09", "file": "zl_harris-s_000.pst", "category": "specific", "question": "On which days is the Questar data room open to Transwestern?", "expect": [["29"], ["30"]]},

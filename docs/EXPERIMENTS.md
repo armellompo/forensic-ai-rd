@@ -1750,3 +1750,17 @@ The drop from 89% to 72% is what tuning on the development set leaves out; the t
 ### Conclusion
 
 On a mailbox it had never seen, the question path answered 13 of 18 questions correctly, with citations on all but one answer, and 6 of 7 specific facts. The weak points are not in finding facts but in describing the mailbox as a whole (the card), in a count that merged a bare first name into a full name, and in follow-up questions. Fixes for these will need a new set of test questions to be measured fairly; this one has now been used.
+
+### Change made after the test (not measured on it)
+
+Counts of messages from or to a person now keep the full name and part of it apart (Decision 46). On the two public mailboxes, by code, with no model:
+
+| Question | Before | Now |
+|---|---|---|
+| Emails sent to Stephanie Panus (bailey-s) | 76 | 54 with the full name, and 22 more to "stephanie" (16) or "panus" (8) only |
+| Emails sent by Sara Shackleton (bailey-s) | 31 | 31 with the full name |
+| Emails sent by Susan Bailey (bailey-s) | 482 | none with the full name; 482 by "susan" (328) or "bailey" (154) only |
+| Emails sent to Kimberly Watson (harris-s) | 111 | 103 with the full name, and 8 more to "watson" only |
+| Emails sent by Steven Harris (harris-s) | 62 | none with the full name; 62 by "harris" only |
+
+The development question mail-06 expected 111, which mixed the two kinds; it now expects 103.
