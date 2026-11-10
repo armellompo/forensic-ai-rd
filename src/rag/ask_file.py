@@ -171,10 +171,12 @@ def read_mailbox(
 ) -> dict[str, object]:
     """Read a PST message by message into the corpus; return its mailbox card.
 
-    Attachments are saved with their hashes in the file's own folder and
-    are not opened.
+    Attachments are saved with their hashes in the file's own folder; the
+    text of copies of them is read (src/ingestion/emails/attachment_text)
+    and follows each message, labelled with the attachment's name.
     """
 
+    from src.ingestion.emails.attachment_text import read_attachments
     from src.ingestion.emails.pst_ingest import ingest_pst
     from src.rag.mailbox import prepare_mailbox
 
@@ -184,6 +186,7 @@ def read_mailbox(
         output_directory=folder / "messages",
         attachment_directory=folder / "attachments",
     )
+    read_attachments(folder / "messages", folder / "attachments", folder / "attachment_work")
 
     return prepare_mailbox(folder / "messages", corpus_directory, path.name)
 
@@ -231,11 +234,19 @@ def ask_document(
 
     reused = ready_path.is_file()
 
+    # A mailbox read by an older version (without attachment text) is read again.
+    if reused and kind == "pst":
+        from src.rag.mailbox import MAILBOX_VERSION
+
+        reused = json.loads(ready_path.read_text(encoding="utf-8")).get("mailbox_version") == MAILBOX_VERSION
+
     if not reused:
         if kind == "pst":
             card = mailbox_reader(path, folder, corpus_directory)
             card_path.write_text(json.dumps(card, indent=2, ensure_ascii=False), encoding="utf-8")
-            size = {"messages": card["messages"]}
+            from src.rag.mailbox import MAILBOX_VERSION
+
+            size = {"messages": card["messages"], "mailbox_version": MAILBOX_VERSION}
 
         else:
             record = read_document(

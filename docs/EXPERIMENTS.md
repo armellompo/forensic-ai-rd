@@ -1828,3 +1828,40 @@ Passed 17 of 18 (94%, 95% interval 74% to 99%). Answers with citations: 16 of 17
 - **The one miss, test2-mail-12** ("To what capacity was Kingsgate limited because of the Station 3 maintenance?"): the answer, 2,310 MMcf/d, is in the mailbox. A notice of 20 April 2001 gave it as the planned limit for that maintenance; a notice of 26 April lowered it to 2,220 because the restriction was greater than anticipated. The model gave the earlier figure and did not mention the later one. The question did not ask for the latest figure, so it is partly the question's fault, as with test-mail-09; it is still scored as missed. It points to a real need: when notices update each other, an answer should give the latest one, with its date, and say that it replaces an earlier one.
 - **The comparison is not controlled:** the two tests are on different mailboxes with different questions, so the rise from 72% to 94% cannot be put on the changes alone, and the two 95% intervals (49% to 88%, 74% to 99%) overlap. What it does show is that the misses of the first test did not come back on mail none of the changes were set on.
 - **Time:** the first question took 577.4 s, which includes reading and indexing the mailbox. The index has 2,333 passages, fewer than harris-s (5,390, indexed in 94 s), so indexing alone does not explain it; the cause was not measured.
+
+---
+
+## Experiment 44 - Reading E-mail Attachments
+
+### Method (src/ingestion/emails/attachment_text.py)
+
+- The PST reader saves each attachment with its hash and never opens it. Each one is now copied, the copy is checked against the recorded hash, and the copy is read for its text:
+  - PDF: the text layer of each page (scanned pages without one are not OCR'd here);
+  - Word (.docx): paragraphs and table rows, with the project's Word reader;
+  - old Word (.doc), Excel (.xls) and PowerPoint (.ppt, .pps): converted by LibreOffice, headless and with a profile of its own, to .docx, HTML (every sheet, cells kept apart) or PDF;
+  - RTF with the RTF reader (Experiment 40), HTML as an HTML body, plain text, CSV and vCard as text, and Internet shortcuts (.url) as the address they point to.
+- Images, archives, programs and unknown types are not read, and the reason is recorded. An attachment over 25 MB is not read; text past 20,000 words is cut.
+- On the question path, each attachment's text follows its message, labelled "Message 12: ... · attachment “offer.xls”, page 2"; a message shown to the model introduces it with "[Attachment “offer.xls”]". The header lists each attachment as "text read" or "not read" with the reason, and the mailbox card says how many were read. Counts of mentions include attachment text.
+- A mailbox read before this change is read again on its next question.
+
+### Two problems found while building
+
+- **LibreOffice crashed** (Windows error 0xC0000409, no output) on every conversion when its profile folder had a long path (156 characters); with a 40-character path the same file converted in 6.6 s. Conversions now run in a short temporary folder.
+- **Attachment names were shown as "unnamed"** in message headers since Experiment 39: the mailbox code read the field `file_name`, but the PST reader stores the name as `name`.
+
+### Results on the three public mailboxes (2026-11-10)
+
+| Mailbox | Attachments | Text read | Not read | Time |
+|---|---|---|---|---|
+| harris-s | 670 (581 links, 61 .doc, 23 .xls, 5 PowerPoint) | 670 | 0 | 50 s |
+| bailey-s | 156 (101 .doc, 42 .xls, 5 .rtf, 8 other) | 154 | 2 (.dat, type not supported) | 88 s |
+| south-s | 65 (24 .doc, 17 .xls, 17 .rtf, 4 .pdf, 3 .gif) | 62 | 3 (images) | 31 s |
+| **All** | **891** | **886 (99.4%)** | **5** | |
+
+Two bailey-s attachments were cut at 20,000 words.
+
+**Check before the model (south-s, indexed with its attachments in 54 s):** for three questions whose answers are only in attachments (a storage open-season spreadsheet, a Kern River notice in RTF, a Northwest Pipeline notice in Word), the answer text was in the messages given to the model each time, inside the attachment.
+
+### Conclusion
+
+Attachments, where much of a case's evidence often sits, can now be questioned and cited like the messages that carry them. Whether answers about them are right is still to be measured on questions written for it; the supervisor's sample mailbox (22 attachments) is checked with the count-only command first.

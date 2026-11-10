@@ -28,6 +28,7 @@ def count_mailbox(
     pst_path: Path,
     folder: Path,
     reader=None,
+    converter=None,
 ) -> dict[str, object]:
     """Read one PST into folder; return its counts, never its content."""
 
@@ -42,6 +43,9 @@ def count_mailbox(
         attachment_directory=folder / "attachments",
     )
 
+    from src.ingestion.emails.attachment_text import read_attachments
+
+    read_attachments(folder / "messages", folder / "attachments", folder / "attachment_work", **({"converter": converter} if converter else {}))
     card = prepare_mailbox(folder / "messages", folder / "corpus", "mailbox.pst")
     records = load_email_records(folder / "messages")
     messages = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((folder / "corpus").glob("message_*.json"))]
@@ -65,6 +69,7 @@ def count_mailbox(
         "attachments": summary["attachments"],
         "message_classes": dict(summary.get("message_classes") or {}),
         "body_sources": dict(Counter(str(email.get("body_source") or "unknown") for email in emails).most_common()),
+        "attachments_by_type": attachment_types(records),
         "without_internet_headers": summary["messages_without_internet_headers"],
         "folders": len(card["folders"]),
         "with_a_date": sum(message_date(email) is not None for email in emails),
@@ -79,6 +84,22 @@ def count_mailbox(
         "body_words": sum(body_words(record) for record in records),
         "passages": len(build_chunks(messages)),
     }
+
+
+def attachment_types(
+    records: list[dict[str, object]],
+) -> dict[str, dict[str, int]]:
+    """Per attachment type (file extension): how many there are and how many had text read."""
+
+    types = {}
+
+    for record in records:
+        for entry in record.get("attachment_texts") or []:
+            counts = types.setdefault(str(entry.get("type") or "none"), {"attachments": 0, "read": 0})
+            counts["attachments"] += 1
+            counts["read"] += entry.get("status") == "read"
+
+    return dict(sorted(types.items(), key=lambda item: -item[1]["attachments"]))
 
 
 def report_lines(
@@ -111,6 +132,11 @@ def report_lines(
 
     for kind, count in counts["message_classes"].items():
         lines.append(f"    {kind}: {count}")
+
+    lines.append("  Attachments, by type (text read / all):")
+
+    for kind, numbers in counts["attachments_by_type"].items():
+        lines.append(f"    {kind}: {numbers['read']} / {numbers['attachments']}")
 
     lines.append("  Body text read from:")
 

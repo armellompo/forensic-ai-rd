@@ -26,7 +26,9 @@ from datetime import datetime
 from pathlib import Path
 
 
-CARD_VERSION = 3
+CARD_VERSION = 4
+# The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text).
+MAILBOX_VERSION = 2
 CARD_FILE = "mailbox.json"
 
 SUBJECT_CHARACTERS = 70
@@ -188,8 +190,19 @@ def prepare_mailbox(
         if message_date(email) is None:
             notes.append("Date: not recorded (the mailbox stores a placeholder, 1 January 1980)")
 
-        if record.get("attachments"):
-            notes.append("Attachments: " + ", ".join(str(item.get("file_name") or "unnamed") for item in record["attachments"]))
+        attachment_texts = record.get("attachment_texts") or []
+
+        if attachment_texts:
+            notes.append(
+                "Attachments: "
+                + ", ".join(
+                    f"{entry['name']} (text read)" if entry.get("status") == "read" else f"{entry['name']} (not read: {entry.get('reason')})"
+                    for entry in attachment_texts
+                )
+            )
+
+        elif record.get("attachments"):
+            notes.append("Attachments: " + ", ".join(str(item.get("name") or item.get("file_name") or "unnamed") for item in record["attachments"]))
 
         blocks = []
 
@@ -200,6 +213,23 @@ def prepare_mailbox(
                 text = text.rstrip() + "\n" + "\n".join(notes)
 
             blocks.append({**block, "normalized_text": text, "location_label": label})
+
+        # Each read attachment's text follows the message, labelled with its name (and page).
+        next_number = max((int(block.get("block_number") or 0) for block in blocks), default=0)
+
+        for entry in attachment_texts:
+            for part in entry.get("parts") or []:
+                next_number += 1
+                where = f"{label} · attachment “{entry['name']}”" + (f", {part['label']}" if part.get("label") else "")
+                blocks.append(
+                    {
+                        "block_number": next_number,
+                        "block_type": "attachment",
+                        "attachment_name": entry["name"],
+                        "normalized_text": part["text"],
+                        "location_label": where,
+                    }
+                )
 
         message = {
             **record,
@@ -235,6 +265,7 @@ def build_mailbox_card(
     folders = Counter(str(record["email"].get("folder") or "unknown").rsplit("/", 1)[-1] for record in records)
     threads = Counter(thread_key(record["email"]) for record in records)
     attachments = sum(len(record.get("attachments") or []) for record in records)
+    attachments_read = sum(entry.get("status") == "read" for record in records for entry in record.get("attachment_texts") or [])
     placeholders = sum(message_date(record["email"]) is None for record in records)
 
     biggest = [(key, count) for key, count in threads.most_common() if count > 1 and key][:TOP_THREADS]
@@ -258,7 +289,9 @@ def build_mailbox_card(
     passage = (
         f"{file_name}, an Outlook mailbox of {len(records)} messages {period}"
         + (f" ({placeholders} more have no recorded date)" if placeholders else "")
-        + f", with {attachments} attachments. "
+        + f", with {attachments} attachments"
+        + (f" ({attachments_read} read for their text)" if attachments_read else "")
+        + ". "
         f"Folders: {listed(folders)}. "
         f"Main senders, with messages sent: {listed(senders)}. "
         + (f"{no_sender} items have no sender recorded (calendar entries and notes often have none). " if no_sender else "")
@@ -284,6 +317,7 @@ def build_mailbox_card(
         "last_date": dates[-1] if dates else None,
         "placeholder_dates": placeholders,
         "attachments": attachments,
+        "attachments_read": attachments_read,
         "folders": dict(folders.most_common()),
         "senders": dict(senders.most_common(TOP_PEOPLE)),
         "recipients": dict(recipients.most_common(TOP_PEOPLE)),
@@ -790,11 +824,19 @@ def message_window(
 
     lines = []
     previous = -1
+    attachment = None
 
     for position in sorted(chosen):
         if position > previous + 1 and lines:
             lines.append("[…]")
 
+        # Text from an attachment is introduced by the attachment's name.
+        name = blocks[position].get("attachment_name")
+
+        if name and name != attachment:
+            lines.append(f"[Attachment “{name}”]")
+
+        attachment = name
         lines.append(chosen[position])
         previous = position
 
