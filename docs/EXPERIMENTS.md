@@ -1792,3 +1792,39 @@ Passed 15 of 18 (83%, 95% interval 61% to 94%), against 16 of 18 before these ch
 ### Change after this run
 
 All three misses are about who wrote what, so every mailbox question now tells the model how the passages show it: each label names the sender, a message's first lines are the sender's own words, and "[Earlier message from X, sent ...]" starts words X wrote earlier; when a question asks who did or said something, the sender of the message that shows it is the answer. It is measured with everything else on a new mailbox.
+
+---
+
+## Experiment 43 - Second Held-Out Test on a Third Public Mailbox
+
+### Setup (2026-11-10)
+
+- **Mailbox:** zl_south-s_000.pst (10.9 MB; SHA-256 matches the published value), picked at random (seed 2029) among the unused mailboxes of 10 to 30 MB in the same public dataset. zl_rapp-b_000.pst was left out first: Bill Rapp is in many of the development mailbox's threads, so the two share messages.
+- **Read by the PST reader:** 246 messages and 65 attachments; 4 messages could not be read, most likely remains of the publisher's deletions, as in Experiment 38. Folders: All documents 94, Discussion threads 85, Sent 21, 'sent mail 21, Notes inbox 17, Drafts 7, Deleted Items 1. Received between 9 June 2000 and 30 November 2002.
+- **Questions:** 18, written from a seeded sample of its messages (seed 2030) before the question path was ever run on it (src/evaluation/file_qa_mail_test2_questions.json), in the same kinds as before: overview 2, people 3, counts 3, specific facts 7, a follow-up using "he", a question the mailbox cannot answer, and small talk. Personal messages (family, sports teams, home numbers) were left out.
+- **Answers checked in the full text:** every expected answer is in at least 2 messages. Counts made independently of the counting code: 7 messages sent by Linda Humphrey and 8 by Miki Bode (both stored with their full names), and 19 messages mention Kern River (67 mentions).
+- **What it measures:** everything built after Experiment 41 (Experiment 42, Decision 46), on mail none of it was set on. Scored once, on the code committed with this question file, with no changes after seeing the result.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_test2_questions.json`
+
+### Results (2026-11-10, scored once, as run)
+
+Passed 17 of 18 (94%, 95% interval 74% to 99%). Answers with citations: 16 of 17. The reading step rewrote 4 questions. Median 37.1 s per question.
+
+| Kind | Test 1, bailey-s (Experiment 41) | Test 2, south-s (this test) |
+|---|---|---|
+| Overview | 1 of 2 | 2 of 2 |
+| People | 2 of 3 | 3 of 3 |
+| Counts | 2 of 3 | 3 of 3 |
+| Specific facts | 6 of 7 | 6 of 7 |
+| Follow-up | 0 of 1 | 1 of 1 |
+| Question the mailbox cannot answer | 1 of 1 | 1 of 1 |
+| Small talk | 1 of 1 | 1 of 1 |
+| **All** | **13 of 18 (72%)** | **17 of 18 (94%)** |
+
+### Analysis
+
+- **The kinds that failed on the first test passed here:** the overview, the top sender (Steven South), all three counts, and, for the first time on any mailbox, the follow-up with "he" (Brandon Sitz could start after the week of May 13th).
+- **The one miss, test2-mail-12** ("To what capacity was Kingsgate limited because of the Station 3 maintenance?"): the answer, 2,310 MMcf/d, is in the mailbox. A notice of 20 April 2001 gave it as the planned limit for that maintenance; a notice of 26 April lowered it to 2,220 because the restriction was greater than anticipated. The model gave the earlier figure and did not mention the later one. The question did not ask for the latest figure, so it is partly the question's fault, as with test-mail-09; it is still scored as missed. It points to a real need: when notices update each other, an answer should give the latest one, with its date, and say that it replaces an earlier one.
+- **The comparison is not controlled:** the two tests are on different mailboxes with different questions, so the rise from 72% to 94% cannot be put on the changes alone, and the two 95% intervals (49% to 88%, 74% to 99%) overlap. What it does show is that the misses of the first test did not come back on mail none of the changes were set on.
+- **Time:** the first question took 577.4 s, which includes reading and indexing the mailbox. The index has 2,333 passages, fewer than harris-s (5,390, indexed in 94 s), so indexing alone does not explain it; the cause was not measured.

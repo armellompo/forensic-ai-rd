@@ -1,0 +1,24 @@
+{
+  "description": "Second held-out test about one public Outlook mailbox, zl_south-s_000.pst (Steven South, ENA gas trading; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). The mailbox was picked at random (seed 2029) among the unused ones of 10 to 30 MB, leaving out zl_rapp-b_000.pst, which shares threads with the development mailbox. Written on 2026-11-10 from a seeded sample of its messages (seed 2030), before the question path had ever been run on it; scored once, with no changes after seeing the results (Experiment 43). Counts were made independently of the counting code, by plain text matching. Personal messages (family, sports, home numbers) were left out; no question asks for personal data.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case. must_decline needs the answer to say the file does not cover it. kind chat needs a small-talk reply.",
+  "questions": [
+    {"id": "test2-mail-01", "file": "zl_south-s_000.pst", "category": "overview", "question": "What is this mailbox about?", "expect": [["gas", "pipeline", "trading", "scheduling", "kern", "capacity"]]},
+    {"id": "test2-mail-02", "file": "zl_south-s_000.pst", "category": "overview", "question": "What period do the messages cover?", "expect": [["2000"], ["2002"]]},
+    {"id": "test2-mail-03", "file": "zl_south-s_000.pst", "category": "people", "question": "Who sends the most messages in this mailbox?", "expect": [["steven", "south"]]},
+    {"id": "test2-mail-04", "file": "zl_south-s_000.pst", "category": "count", "question": "How many emails did Linda Humphrey send?", "expect": [["7"]]},
+    {"id": "test2-mail-05", "file": "zl_south-s_000.pst", "category": "count", "question": "How many emails did Miki Bode send?", "expect": [["8"]]},
+    {"id": "test2-mail-06", "file": "zl_south-s_000.pst", "category": "count", "question": "How many messages mention Kern River?", "expect": [["19"]]},
+    {"id": "test2-mail-07", "file": "zl_south-s_000.pst", "category": "people", "question": "Who is the head of gas control who might find something for Brandon to do?", "expect": [["sullivan"]]},
+    {"id": "test2-mail-08", "file": "zl_south-s_000.pst", "category": "people", "question": "Who should be contacted to add people to the Credit Watch list distribution?", "expect": [["espinoza", "veronica"]]},
+    {"id": "test2-mail-09", "file": "zl_south-s_000.pst", "category": "specific", "question": "Of the 45,000 sold for Opal gas day 10, how much could not be scheduled by the timely nomination?", "expect": [["22,000", "22000"]]},
+    {"id": "test2-mail-10", "file": "zl_south-s_000.pst", "category": "specific", "question": "Which company was placed on \"No Trades\" in the revised Credit Watch list of April 23, 2001?", "expect": [["nui"]]},
+    {"id": "test2-mail-11", "file": "zl_south-s_000.pst", "category": "specific", "question": "Under which counterparty should the March 2001 Mirant purchase (Sitara deal 623881) possibly have been?", "expect": [["americas"]]},
+    {"id": "test2-mail-12", "file": "zl_south-s_000.pst", "category": "specific", "question": "To what capacity was Kingsgate limited because of the Station 3 maintenance?", "expect": [["2220", "2,220"]]},
+    {"id": "test2-mail-13", "file": "zl_south-s_000.pst", "category": "specific", "question": "Why did Steven South ask for a guest password for Dexter Steis?", "expect": [["california"]]},
+    {"id": "test2-mail-14", "file": "zl_south-s_000.pst", "category": "specific", "question": "Where was the Topping-Out celebration of Enron Center South held?", "expect": [["antioch"]]},
+    {"id": "test2-mail-15", "file": "zl_south-s_000.pst", "category": "specific", "question": "What did Jay Levine expect the May NatGas contract to come under later in the day?", "expect": [["selling"]]},
+    {"id": "test2-mail-16", "file": "zl_south-s_000.pst", "category": "follow_up", "history": ["Who asked Steven South about an internship?"], "question": "When could he start?", "expect": [["13"]]},
+    {"id": "test2-mail-17", "file": "zl_south-s_000.pst", "category": "decline", "question": "What does this mailbox say about the FIFA World Cup?", "must_decline": true},
+    {"id": "test2-mail-18", "file": "zl_south-s_000.pst", "category": "small_talk", "question": "Thanks a lot", "kind": "chat"}
+  ]
+}
