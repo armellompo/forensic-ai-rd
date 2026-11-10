@@ -26,13 +26,14 @@ from datetime import datetime
 from pathlib import Path
 
 
-CARD_VERSION = 2
+CARD_VERSION = 3
 CARD_FILE = "mailbox.json"
 
 SUBJECT_CHARACTERS = 70
 TOP_PEOPLE = 10
 TOP_THREADS = 8
 SUBJECT_WORDS = 12
+TOPIC_TERMS = 12
 MESSAGES_LISTED = 8
 
 REPLY_PREFIX = re.compile(r"^\s*((re|fw|fwd|tr)\s*(\[\d+\])?\s*:\s*)+", re.IGNORECASE)
@@ -226,12 +227,18 @@ def build_mailbox_card(
     dates = sorted(date for date in (time_order(record["email"]) for record in records) if date)
     senders = Counter(person(record["email"].get("sender")) for record in records)
     recipients = Counter(person(entry) for record in records for entry in record["email"].get("to") or [])
+
+    # Items with no sender (calendar entries, notes) are not one big sender
+    # called "unknown" (Experiment 41).
+    no_sender = senders.pop("unknown", 0)
+    recipients.pop("unknown", None)
     folders = Counter(str(record["email"].get("folder") or "unknown").rsplit("/", 1)[-1] for record in records)
     threads = Counter(thread_key(record["email"]) for record in records)
     attachments = sum(len(record.get("attachments") or []) for record in records)
     placeholders = sum(message_date(record["email"]) is None for record in records)
 
     biggest = [(key, count) for key, count in threads.most_common() if count > 1 and key][:TOP_THREADS]
+    topics = topic_terms(records)
 
     # What the mailbox is about: words in many threads' subjects.
     subject_words = Counter(
@@ -254,6 +261,10 @@ def build_mailbox_card(
         + f", with {attachments} attachments. "
         f"Folders: {listed(folders)}. "
         f"Main senders, with messages sent: {listed(senders)}. "
+        + (f"{no_sender} items have no sender recorded (calendar entries and notes often have none). " if no_sender else "")
+        + "Names and terms used in the most messages: "
+        + ("; ".join(f"{term} ({count})" for term, count in topics) or "none")
+        + ". "
         f"Main recipients, with messages received: {listed(recipients)}. "
         "Biggest threads, with messages: "
         + ("; ".join(f"“{key}” ({count})" for key, count in biggest) or "none with more than one message")
@@ -277,6 +288,8 @@ def build_mailbox_card(
         "senders": dict(senders.most_common(TOP_PEOPLE)),
         "recipients": dict(recipients.most_common(TOP_PEOPLE)),
         "threads": dict(biggest),
+        "no_sender": no_sender,
+        "topic_terms": dict(topics),
         "subject_words": dict(common_subject_words),
         # The document card's fields, so the question reader can use it as one.
         "opening": "",
@@ -285,6 +298,57 @@ def build_mailbox_card(
         "dates": [],
         "passage": passage,
     }
+
+
+# What a mailbox is about: capitalised names and acronyms (organisations,
+# projects, legal terms) counted by the messages using them. A capitalised
+# word counts only after a lowercase word or a comma, not at the start of a
+# sentence. People's names (from the headers), dates and the words of
+# e-mail, web pages and signatures are left out.
+TOPIC_TERM = re.compile(r"(?<=[a-z,;] )([A-Z][A-Za-z0-9&-]{2,})|\b([A-Z]{2,6})\b")
+NOT_TOPICS = frozenset(
+    "january february march april may june july august september october november december jan feb mar apr jun jul "
+    "aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun "
+    "from sent subject original message thanks thank regards please cc re fw fwd am pm hi dear best cordially attached "
+    "i'm i'll i've we're you're it's we'll let's ok yes http https www com cst cdt est pst edt "
+    "click image internet url copyright web online email inc company new use time day questions note fyi now order "
+    "one street suite phone fax senior specialist department forgot category area office".split()
+)
+
+
+def topic_terms(
+    records: list[dict[str, object]],
+) -> list[tuple[str, int]]:
+    """The names and acronyms used in the most messages, with how many messages use each."""
+
+    boilerplate = boilerplate_blocks(records)
+    names = set()
+
+    for record in records:
+        email = record["email"]
+
+        for entry in [email.get("sender")] + list(email.get("to") or []) + list(email.get("cc") or []):
+            if entry:
+                names |= name_words(entry)
+
+    counts = Counter()
+
+    for record in records:
+        text = " ".join(
+            block_text(block)
+            for block in record.get("blocks") or []
+            if block.get("block_type") == "email_body"
+            and block_text(block) not in boilerplate
+            and not QUOTED_HEADER.match(block_text(block))
+        )
+        found = {first or second for first, second in TOPIC_TERM.findall(text)}
+        counts.update(
+            term
+            for term in found
+            if term.lower() not in STOP_WORDS and term.lower() not in NOT_TOPICS and term.lower() not in names and not term.endswith("-")
+        )
+
+    return [(term, count) for term, count in counts.most_common(TOPIC_TERMS) if count >= 3]
 
 
 def current_card(

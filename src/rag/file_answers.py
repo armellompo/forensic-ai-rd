@@ -207,6 +207,16 @@ ROLE_HINT = (
 
 # Added to who-is-named questions: asked "who is mentioned?", the model
 # listed the names in case titles as people and added every date.
+# A mailbox overview tended to describe the card (dates, counts, folders)
+# and name no topic (Experiment 41).
+MAILBOX_OVERVIEW_HINT = (
+    "This file is a mailbox. Say what its messages are about: the matters, organisations and projects they discuss, "
+    "from the messages and the mailbox card's names and terms, not only how many messages or folders it has."
+)
+
+# "he", "his", "they": a follow-up that names no one.
+PERSON_PRONOUN = re.compile(r"\b(he|she|him|her|his|hers|they|them|their)\b", re.IGNORECASE)
+
 NAMES_HINT = (
     "List the people named in the passages and the document card, each with "
     "their role in this document where the passages show it (for example "
@@ -1078,18 +1088,39 @@ def answer_file_question(
         or asks_about_role(standalone)
     )
 
+    search_query = reading["search"]
+
+    # The reading step often leaves "he" or "his" unresolved (Experiments 39
+    # and 41), so a follow-up that names no one is searched and answered with
+    # the previous question and the start of its answer.
+    if history and PERSON_PRONOUN.search(standalone):
+        earlier = history[-1]
+        earlier_answer = " ".join(re.sub(r"\[Source \d+\]", "", str(earlier.get("answer", ""))).split())
+
+        if len(earlier_answer) > HISTORY_ANSWER_CHARACTERS:
+            earlier_answer = earlier_answer[:HISTORY_ANSWER_CHARACTERS].rsplit(" ", 1)[0] + " ..."
+
+        search_query = f"{search_query} {earlier.get('question', '')} {earlier_answer}"
+        standalone = (
+            f"{standalone}\n(This follows the earlier question “{earlier.get('question', '')}”, "
+            f"which was answered: “{earlier_answer}”)"
+        )
+        notes.append("Read with the previous question, which it refers back to.")
+
     if mailbox_card:
         from src.rag.mailbox import message_passages
 
-        passages = message_passages(mode, reading["search"], corpus_directory, search, card)
+        passages = message_passages(mode, search_query, corpus_directory, search, card)
 
     else:
-        passages = select_passages(mode, reading["search"], chunks, search)
+        passages = select_passages(mode, search_query, chunks, search)
 
     if role:
         hint = ROLE_HINT
     elif mode == "people":
         hint = NAMES_HINT
+    elif mailbox_card and mode == "overview":
+        hint = MAILBOX_OVERVIEW_HINT
     else:
         hint = None
 

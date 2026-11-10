@@ -15,6 +15,7 @@ from src.rag.mailbox import (
     message_window,
     prepare_mailbox,
     shown_text,
+    topic_terms,
 )
 
 
@@ -217,6 +218,97 @@ class TestMailboxPassages(
 
         self.assertEqual(card["messages"], len(RECORDS))
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], CARD_VERSION)
+
+    def test_items_without_a_sender_are_not_listed_as_a_sender(
+        self,
+    ):
+        calendar = record("c1", ("", ""), "Staff meeting", "2001-11-20T09:00:00+00:00", ["Room 38C1"])
+        calendar["email"]["sender"] = None
+        card = build_mailbox_card(RECORDS + [calendar, json.loads(json.dumps(calendar))], "box.pst")
+
+        self.assertEqual(card["no_sender"], 2)
+        self.assertNotIn("unknown", card["senders"])
+        self.assertIn("2 items have no sender recorded", card["passage"])
+
+    def test_topic_terms_are_names_and_acronyms_used_in_many_messages(
+        self,
+    ):
+        bodies = [
+            "We signed the ISDA with Questar today, said the desk.",
+            "Please send the ISDA draft to Questar by Friday.",
+            "The ISDA schedule for Questar is attached.",
+            "Lunch with Stephanie on Monday?",
+        ]
+        records = [
+            record(f"t{number}", MILLER, f"Note {number}", f"2001-11-0{number}T09:00:00+00:00", [body])
+            for number, body in enumerate(bodies, start=1)
+        ]
+
+        terms = dict(topic_terms(records))
+
+        self.assertEqual(terms.get("ISDA"), 3)
+        self.assertEqual(terms.get("Questar"), 3)
+        self.assertNotIn("Friday", terms)
+        self.assertNotIn("Miller", terms)
+        self.assertIn("Names and terms used in the most messages: ", build_mailbox_card(records, "t.pst")["passage"])
+
+    def test_a_mailbox_overview_asks_for_what_the_messages_are_about(
+        self,
+    ):
+        prompts = self.ask("What is this mailbox about?")
+
+        self.assertIn("This file is a mailbox", prompts[-1])
+
+    def test_a_follow_up_with_he_is_searched_with_the_previous_turn(
+        self,
+    ):
+        queries = []
+        history = [{"question": "Who wrote the extension letter?", "answer": "Bill Rapp wrote it [Source 1]."}]
+        prompts = self.ask("What did he attach?", history=history, queries=queries)
+
+        self.assertTrue(any("extension letter" in query and "Bill Rapp" in query for query in queries))
+        self.assertIn("This follows the earlier question “Who wrote the extension letter?”", prompts[-1])
+        self.assertNotIn("[Source 1]", prompts[-1].split("Question:")[-1])
+
+    def ask(
+        self,
+        question,
+        history=None,
+        queries=None,
+    ):
+        prompts = []
+        index = Path(self.temporary_directory.name) / "index"
+        index.mkdir(exist_ok=True)
+        (index / "index.json").write_text(json.dumps({"chunks": []}), encoding="utf-8")
+
+        def caller(messages, server_url, maximum_tokens, **extra):
+            prompts.append(messages[-1]["content"])
+
+            if maximum_tokens < 300:
+                return "not json"
+
+            return "An answer [Source 1]."
+
+        def searcher(**arguments):
+            if queries is not None:
+                queries.append(arguments["query"])
+
+            return []
+
+        answer_file_question(
+            question,
+            self.corpus,
+            index,
+            "http://unused",
+            caller=caller,
+            searcher=searcher,
+            embedder=lambda texts: __import__("numpy").ones((len(texts), 2)),
+            history=history,
+            file_name="box.pst",
+            mailbox_card=self.card,
+        )
+
+        return prompts
 
     def test_questions_about_a_mailbox_are_answered_from_whole_messages(
         self,

@@ -1764,3 +1764,22 @@ Counts of messages from or to a person now keep the full name and part of it apa
 | Emails sent by Steven Harris (harris-s) | 62 | none with the full name; 62 by "harris" only |
 
 The development question mail-06 expected 111, which mixed the two kinds; it now expects 103.
+
+---
+
+## Experiment 42 - Mailbox Card and Follow-Up Questions (Development)
+
+### Changes (2026-11-08), from the misses of Experiment 41
+
+- **Items with no sender** (calendar entries, notes) are no longer counted as one sender called "unknown". The card gives their number apart: 1,304 of 2,175 items in bailey-s, 12 of 607 in harris-s. The top sender in bailey-s becomes "susan" (328), then "bailey" (154); the two forms are not merged (Decision 46).
+- **What a mailbox is about:** the card now lists the names and terms used in the most messages: capitalised words after a lowercase word or a comma, and acronyms, counted once per message. People's names from the headers, dates, quoted reply headers, repeated footers, and the words of e-mail, web pages and signatures are left out. Ranking by the number of senders instead of messages was tried and did not help (spam and copied signatures come from many senders).
+  - harris-s: Transwestern (75), Pipeline (59), TW (52), FERC (34), Research (31), Associates (29), CPUC (28), Cambridge (27), Business (24), Products (23), Commission (22), OFFER (22).
+  - bailey-s: Texas (151), ENA (117), Services (99), Wholesale (80), Master (57), Energy (55), TX (51), ISDA (42), Power (41), Agreement (39), Gas (38), Management (38).
+- **Overview answers** on a mailbox get a hint: say what the messages are about, from the messages and the card's names and terms, not only how many messages or folders there are.
+- **Follow-ups that name no one** ("he", "his", "they" with an earlier turn): the reading step often left these unresolved, so the search now adds the previous question and the start of its answer, and the answer step is told which question this one follows. This applies to documents as well as mailboxes.
+
+These were set on the two mailboxes already used, so the development questions (Experiment 39) can show only whether anything got worse. A fair measure needs new questions on a mailbox not used yet.
+
+### Results
+
+Pending.
