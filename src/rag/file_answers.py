@@ -214,6 +214,14 @@ MAILBOX_OVERVIEW_HINT = (
     "from the messages and the mailbox card's names and terms, not only how many messages or folders it has."
 )
 
+# The model often missed who wrote what: "the document does not specify who
+# drafted it" when the drafter was the sender (Experiments 39, 41 and 42).
+MAILBOX_READING_HINT = (
+    "The passages are e-mails. Each label says who sent the message, to whom and when. A message's first lines are "
+    "its sender's own words; a line “[Earlier message from X, sent ...]” starts words that X wrote earlier. "
+    "When the question asks who did or said something, the sender of the message that shows it is the answer."
+)
+
 # "he", "his", "they": a follow-up that names no one.
 PERSON_PRONOUN = re.compile(r"\b(he|she|him|her|his|hers|they|them|their)\b", re.IGNORECASE)
 
@@ -1123,6 +1131,9 @@ def answer_file_question(
         hint = MAILBOX_OVERVIEW_HINT
     else:
         hint = None
+
+    if mailbox_card:
+        hint = f"{hint}\n\n{MAILBOX_READING_HINT}" if hint else MAILBOX_READING_HINT
 
     # Overview and people passages already start with the opening.
     passages.append(card_passage(card, opening=mode == "search"))

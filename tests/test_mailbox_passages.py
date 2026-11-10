@@ -258,6 +258,7 @@ class TestMailboxPassages(
         prompts = self.ask("What is this mailbox about?")
 
         self.assertIn("This file is a mailbox", prompts[-1])
+        self.assertIn("its sender's own words", prompts[-1])
 
     def test_a_follow_up_with_he_is_searched_with_the_previous_turn(
         self,

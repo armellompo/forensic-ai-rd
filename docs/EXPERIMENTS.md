@@ -1780,6 +1780,15 @@ The development question mail-06 expected 111, which mixed the two kinds; it now
 
 These were set on the two mailboxes already used, so the development questions (Experiment 39) can show only whether anything got worse. A fair measure needs new questions on a mailbox not used yet.
 
-### Results
+### Results on the development questions (2026-11-10)
 
-Pending.
+Passed 15 of 18 (83%, 95% interval 61% to 94%), against 16 of 18 before these changes (Experiment 39, third run). Overview 2 of 2, counts 3 of 3, specific facts 6 of 7, follow-up 0 of 1. Answers with citations: 17 of 17. Median 35.8 s per question.
+
+- **No sign that the changes made anything worse.** The one question that changed, mail-11 ("Who drafted Transwestern's response to the CPUC protest?"), has now passed in 1 of its 4 runs, and its answer message was among the passages each time it was checked; it varies from run to run.
+- **mail-11:** the model answered that the messages "do not specify who drafted" the response, though Bill Rapp sent it with "Attached is a draft". It does not take the sender of a message as the author of its words.
+- **mail-12** (the follow-up) now used the previous turn, but that turn was mail-11's wrong answer, so it had nothing right to build on.
+- **mail-14** is the same miss as before: Maria Pavlou's words, quoted in a reply, were credited to Mary Kay Miller.
+
+### Change after this run
+
+All three misses are about who wrote what, so every mailbox question now tells the model how the passages show it: each label names the sender, a message's first lines are the sender's own words, and "[Earlier message from X, sent ...]" starts words X wrote earlier; when a question asks who did or said something, the sender of the message that shows it is the answer. It is measured with everything else on a new mailbox.
