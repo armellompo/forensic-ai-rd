@@ -277,6 +277,7 @@ class TestMailboxOnTheQuestionPath(
                 path,
                 folder,
                 corpus_directory,
+                **options,
             ):
                 reads.append(path.name)
                 corpus_directory.mkdir(parents=True, exist_ok=True)

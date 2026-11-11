@@ -29,6 +29,7 @@ def count_mailbox(
     folder: Path,
     reader=None,
     converter=None,
+    describer=None,
 ) -> dict[str, object]:
     """Read one PST into folder; return its counts, never its content."""
 
@@ -45,7 +46,13 @@ def count_mailbox(
 
     from src.ingestion.emails.attachment_text import read_attachments
 
-    read_attachments(folder / "messages", folder / "attachments", folder / "attachment_work", **({"converter": converter} if converter else {}))
+    read_attachments(
+        folder / "messages",
+        folder / "attachments",
+        folder / "attachment_work",
+        describer=describer,
+        **({"converter": converter} if converter else {}),
+    )
     card = prepare_mailbox(folder / "messages", folder / "corpus", "mailbox.pst")
     records = load_email_records(folder / "messages")
     messages = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((folder / "corpus").glob("message_*.json"))]
@@ -108,7 +115,7 @@ def image_counts(
 ) -> dict[str, int]:
     """How many image attachments are small (logos, icons), have photo metadata, GPS, or text."""
 
-    counts = {"images": 0, "small": 0, "with_exif": 0, "with_gps": 0, "with_text": 0}
+    counts = {"images": 0, "small": 0, "with_exif": 0, "with_gps": 0, "with_text": 0, "described": 0}
 
     for record in records:
         for entry in record.get("attachment_texts") or []:
@@ -122,6 +129,7 @@ def image_counts(
             counts["with_exif"] += image["has_exif"]
             counts["with_gps"] += image["has_gps"]
             counts["with_text"] += bool(image.get("ocr_kept"))
+            counts["described"] += bool(image.get("described"))
 
     return counts
 
@@ -169,6 +177,7 @@ def report_lines(
         f"    with photo metadata (EXIF): {images['with_exif']}",
         f"    with a GPS position:        {images['with_gps']}",
         f"    with text found by OCR:     {images['with_text']}",
+        f"    described by the model:     {images['described']}",
     ]
 
     lines.append("  Body text read from:")
@@ -185,13 +194,29 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Counts only for the PST files in a folder.")
     parser.add_argument("pst_directory", type=Path)
     parser.add_argument("--work-directory", type=Path, default=DEFAULT_WORK_DIRECTORY)
+    parser.add_argument(
+        "--describe",
+        action="store_true",
+        help="Also describe image attachments with the vision model (its server must be running; about 50 s per image).",
+    )
+    parser.add_argument("--server-url", default="http://127.0.0.1:8081/v1/chat/completions")
     arguments = parser.parse_args()
+
+    describer = None
+
+    if arguments.describe:
+        from src.ingestion.emails.attachment_text import server_is_up, vision_describer
+
+        if not server_is_up(arguments.server_url):
+            raise SystemExit("The vision model's server is not running; start llama-server first.")
+
+        describer = vision_describer(arguments.server_url)
 
     paths = sorted(path for path in arguments.pst_directory.rglob("*") if path.suffix.lower() == ".pst")
     print(f"PST files: {len(paths)}")
 
     for number, path in enumerate(paths, start=1):
-        counts = count_mailbox(path, arguments.work_directory / f"mailbox_{number:02d}")
+        counts = count_mailbox(path, arguments.work_directory / f"mailbox_{number:02d}", describer=describer)
         print()
         print("\n".join(report_lines(number, len(paths), counts)))
 

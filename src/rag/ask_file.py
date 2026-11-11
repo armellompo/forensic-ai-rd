@@ -168,6 +168,7 @@ def read_mailbox(
     path: Path,
     folder: Path,
     corpus_directory: Path,
+    server_url: str = DEMO_SERVER_URL,
 ) -> dict[str, object]:
     """Read a PST message by message into the corpus; return its mailbox card.
 
@@ -176,7 +177,7 @@ def read_mailbox(
     and follows each message, labelled with the attachment's name.
     """
 
-    from src.ingestion.emails.attachment_text import read_attachments
+    from src.ingestion.emails.attachment_text import read_attachments, server_is_up, vision_describer
     from src.ingestion.emails.pst_ingest import ingest_pst
     from src.rag.mailbox import prepare_mailbox
 
@@ -186,7 +187,9 @@ def read_mailbox(
         output_directory=folder / "messages",
         attachment_directory=folder / "attachments",
     )
-    read_attachments(folder / "messages", folder / "attachments", folder / "attachment_work")
+    # Image attachments are described only if the vision model's server is running.
+    describer = vision_describer(server_url) if server_is_up(server_url) else None
+    read_attachments(folder / "messages", folder / "attachments", folder / "attachment_work", describer=describer)
 
     return prepare_mailbox(folder / "messages", corpus_directory, path.name)
 
@@ -242,7 +245,7 @@ def ask_document(
 
     if not reused:
         if kind == "pst":
-            card = mailbox_reader(path, folder, corpus_directory)
+            card = mailbox_reader(path, folder, corpus_directory, server_url=server_url)
             card_path.write_text(json.dumps(card, indent=2, ensure_ascii=False), encoding="utf-8")
             from src.rag.mailbox import MAILBOX_VERSION
 

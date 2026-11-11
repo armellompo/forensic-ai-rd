@@ -15,7 +15,10 @@ Here a copy of each one is read for its text:
   (camera, time taken, GPS position, editing software; src/ingestion/images/
   photo_reader) and any text Tesseract OCR finds in them, such as a
   screenshot of a document. Images under 120 pixels on a side are logos
-  or icons in almost every mailbox and are not read.
+  or icons in almost every mailbox and are not read. When the local vision
+  model's server is running, each image is also described by it (src/
+  ingestion/images/photo_describer), and the description is marked as the
+  model's, not as text from the evidence.
 
 Anything else (archives, programs, unknown types) is listed as not read,
 with the reason. Conversions work on copies in their own folder, checked against
@@ -58,6 +61,10 @@ MINIMUM_OCR_WORDS = 3
 # numbers (Experiment 45).
 MINIMUM_READABLE_SHARE = 0.5
 OCR_LARGEST_SIDE = 3000
+# About 50 s per image on a laptop: a mailbox with hundreds of photos is
+# described only up to this many, and says so.
+MAXIMUM_DESCRIBED = 50
+DESCRIPTION_LABEL = "description by the vision model"
 NOT_READ = {".zip": "archive", ".rar": "archive", ".7z": "archive", ".exe": "program", ".dll": "program"}
 
 
@@ -184,6 +191,59 @@ def default_ocr(
         return ocr_image(copy)
 
 
+def server_is_up(
+    server_url: str,
+    timeout: float = 3.0,
+) -> bool:
+    """Whether llama-server answers its health check (the URL is its chat endpoint)."""
+
+    from urllib.request import urlopen
+
+    base = server_url.split("/v1/", 1)[0]
+
+    try:
+        with urlopen(f"{base}/health", timeout=timeout) as response:
+            return response.status == 200
+
+    except Exception:
+        return False
+
+
+def vision_describer(
+    server_url: str,
+):
+    """describe(path) -> the vision model's parsed reply (description, visible_text, objects, ...)."""
+
+    from src.ingestion.images.photo_describer import build_chat_request, parse_model_response, prepare_image_payload, send_chat_request
+
+    def describe(path: Path) -> dict[str, object]:
+        response = send_chat_request(build_chat_request(prepare_image_payload(path)), server_url=server_url)
+
+        return parse_model_response(str(response["choices"][0]["message"]["content"]))
+
+    return describe
+
+
+def description_text(
+    parsed: dict[str, object],
+) -> str:
+    """The model's description as one passage, marked as the model's."""
+
+    text = f"Described by the vision model (not text from the evidence): {' '.join(str(parsed.get('description') or '').split())}"
+    objects = [str(item) for item in parsed.get("objects") or []]
+
+    if objects:
+        text += f" Objects: {', '.join(objects)}."
+
+    if parsed.get("people_count"):
+        text += f" People visible: {parsed['people_count']}."
+
+    if parsed.get("visible_text"):
+        text += f" Text the model saw: “{' '.join(str(parsed['visible_text']).split())}”."
+
+    return text
+
+
 def readable_share(
     text: str,
 ) -> float:
@@ -205,6 +265,7 @@ def image_parts(
     path: Path,
     entry: dict[str, object],
     ocr=default_ocr,
+    describer=None,
 ) -> list[dict[str, str]]:
     """An image's metadata line and the text OCR finds in it; small images give nothing."""
 
@@ -246,6 +307,15 @@ def image_parts(
 
     if entry["image"]["ocr_kept"]:
         parts += split_parts(text, "text in the image")
+
+    if describer is not None:
+        try:
+            parts.append({"label": DESCRIPTION_LABEL, "text": description_text(describer(path))})
+            entry["image"]["described"] = True
+
+        except Exception as error:
+            entry["image"]["described"] = False
+            entry["image"]["description_error"] = type(error).__name__
 
     return parts
 
@@ -339,8 +409,21 @@ def read_attachments(
     work_directory: Path,
     converter=libreoffice_converter,
     ocr=default_ocr,
+    describer=None,
 ) -> dict[str, int]:
-    """Add each message's attachment text to its record as "attachment_texts"; return counts."""
+    """Add each message's attachment text to its record as "attachment_texts"; return counts.
+
+    describer(path), when given, describes image attachments (vision_describer).
+    """
+
+    described = [0]
+
+    def limited_describer(path: Path):
+        if described[0] >= MAXIMUM_DESCRIBED:
+            raise RuntimeError("description limit reached")
+
+        described[0] += 1
+        return describer(path)
 
     record_paths = sorted(Path(records_directory).rglob("*.email.json"))
     records = {path: json.loads(path.read_text(encoding="utf-8")) for path in record_paths}
@@ -388,7 +471,7 @@ def read_attachments(
                 continue
 
             if suffix in IMAGE_KINDS:
-                read_image_into(entry, copy, ocr)
+                read_image_into(entry, copy, ocr, limited_describer if describer else None)
                 continue
 
             kind = TEXT_KINDS.get(suffix) or DIRECT_KINDS[suffix]
@@ -413,7 +496,7 @@ def read_attachments(
             else:
                 entry.update(status="not read", reason="conversion failed")
 
-    counts = {"attachments": len(results), "read": 0, "not_read": 0, "cut": 0}
+    counts = {"attachments": len(results), "read": 0, "not_read": 0, "cut": 0, "described": 0}
 
     for path, record in records.items():
         texts = [entry for (record_path, _, _), entry in results.items() if record_path == path]
@@ -421,6 +504,7 @@ def read_attachments(
         for entry in texts:
             counts["read" if entry["status"] == "read" else "not_read"] += 1
             counts["cut"] += bool(entry.get("cut"))
+            counts["described"] += bool((entry.get("image") or {}).get("described"))
 
         if texts:
             record["attachment_texts"] = texts
@@ -433,11 +517,12 @@ def read_image_into(
     entry: dict[str, object],
     path: Path,
     ocr,
+    describer=None,
 ) -> None:
-    """Fill an image attachment's entry with its metadata and text, or why not."""
+    """Fill an image attachment's entry with its metadata, text and description, or why not."""
 
     try:
-        parts = image_parts(path, entry, ocr)
+        parts = image_parts(path, entry, ocr, describer)
 
     except Exception as error:
         entry.update(status="not read", reason=f"could not be read: {type(error).__name__}")

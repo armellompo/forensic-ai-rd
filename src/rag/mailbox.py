@@ -27,8 +27,9 @@ from pathlib import Path
 
 
 CARD_VERSION = 4
-# The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text), 3 image attachments.
-MAILBOX_VERSION = 3
+# The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text), 3 image attachments,
+# 4 descriptions of image attachments by the vision model.
+MAILBOX_VERSION = 4
 CARD_FILE = "mailbox.json"
 
 SUBJECT_CHARACTERS = 70

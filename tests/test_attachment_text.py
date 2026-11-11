@@ -153,7 +153,7 @@ class TestAttachmentText(
             ("not read", "small image (likely a logo or icon)"),
         )
         self.assertEqual(self.texts["changed.txt"]["reason"], "copy does not match the recorded hash")
-        self.assertEqual(self.counts, {"attachments": 9, "read": 7, "not_read": 2, "cut": 0})
+        self.assertEqual(self.counts, {"attachments": 9, "read": 7, "not_read": 2, "cut": 0, "described": 0})
 
     def test_the_saved_attachments_are_not_changed(
         self,
@@ -235,6 +235,51 @@ class TestImageAttachments(
         # OCR noise of fewer than three words is left out; the metadata stays.
         self.assertEqual([part["label"] for part in texts["chart.png"]["parts"]], ["metadata"])
         self.assertEqual(texts["chart.png"]["image"], {"width": 640, "height": 480, "has_exif": False, "has_gps": False, "ocr_words": 1, "ocr_kept": False})
+
+    def test_images_are_described_by_the_model_and_marked_as_its_words(
+        self,
+    ):
+        import src.ingestion.emails.attachment_text as attachment_text
+        from src.ingestion.emails.attachment_text import image_parts, server_is_up
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "photo.jpg"
+            path.write_bytes(image_bytes("JPEG", 400, 300))
+            reply = {"description": "Two people stand beside a white truck.", "visible_text": "ACME", "objects": ["truck", "person"], "people_count": 2}
+
+            entry = {}
+            parts = image_parts(path, entry, ocr=lambda path: "", describer=lambda path: reply)
+            failed = {}
+            image_parts(path, failed, ocr=lambda path: "", describer=lambda path: (_ for _ in ()).throw(TimeoutError()))
+
+            calls = []
+            limit = attachment_text.MAXIMUM_DESCRIBED
+            attachment_text.MAXIMUM_DESCRIBED = 1
+
+            try:
+                root = Path(directory)
+                (root / "attachments").mkdir()
+                (root / "messages").mkdir()
+                attachments = []
+
+                for number in (1, 2):
+                    data = image_bytes("PNG", 300 + number, 300)
+                    (root / "attachments" / f"p{number}.png").write_bytes(data)
+                    attachments.append({"number": str(number), "name": f"p{number}.png", "sha256": hashlib.sha256(data).hexdigest(), "saved_as": f"p{number}.png"})
+
+                (root / "messages" / "m.email.json").write_text(json.dumps({"attachments": attachments, "blocks": [], "email": {}}), encoding="utf-8")
+                counts = read_attachments(root / "messages", root / "attachments", root / "work", ocr=lambda path: "", describer=lambda path: calls.append(path) or reply)
+
+            finally:
+                attachment_text.MAXIMUM_DESCRIBED = limit
+
+        self.assertEqual(parts[-1]["label"], "description by the vision model")
+        self.assertTrue(parts[-1]["text"].startswith("Described by the vision model (not text from the evidence): Two people"))
+        self.assertIn("Objects: truck, person.", parts[-1]["text"])
+        self.assertIn("Text the model saw: “ACME”.", parts[-1]["text"])
+        self.assertEqual((failed["image"]["described"], failed["image"]["description_error"]), (False, "TimeoutError"))
+        self.assertEqual((len(calls), counts["described"]), (1, 1))
+        self.assertFalse(server_is_up("http://127.0.0.1:9/v1/chat/completions", timeout=0.5))
 
     def test_ocr_noise_from_a_photograph_is_left_out(
         self,

@@ -1884,7 +1884,7 @@ All 22 attachments of the supervisor's sample mailbox are images (Experiment 44)
 - Images under 120 pixels on a side are not read: in mailboxes they are almost always logos, signature icons and banners.
 - Every other image gives a metadata line from the project's photo reader (size, time taken, camera, GPS position, editing software) and the text Tesseract OCR finds in it, such as a screenshot of a document. Images over 3,000 pixels on a side are shrunk on a copy before OCR.
 - OCR on a photograph turns its texture into short nonsense, so OCR text is kept only if at least half its words have four or more letters or contain digits.
-- Descriptions by the vision model are not made here: they need the model server and take about 50 s per image.
+- **Descriptions (added 2026-11-11):** when the vision model's server is running, each image that is not a logo is also described by it, with the project's photo describer (Experiment 16's prompt: what is visible, visible text, objects, number of people). The description is stored as "Described by the vision model (not text from the evidence): ...", so an answer that rests on it can be told apart from one that rests on the mail itself. On the question page this happens while a mailbox is first read, since the server is running then; at most 50 images per mailbox are described (about 50 s each), and the others say so. The count-only check describes them with `--describe` and prints only how many were described.
 
 ### Checks (2026-11-11; public and generated images only)
 
@@ -1893,8 +1893,22 @@ All 22 attachments of the supervisor's sample mailbox are images (Experiment 44)
 | Generated screenshot, 900 × 260, three lines of text | All 11 words read: "Wire transfer confirmation Amount: $48,250.00 Reference: TX-7781 Beneficiary: Northwind Supplies LLC" (0.4 s) |
 | Apollo 11 crew photo, 8,164 × 6,552 (public) | Metadata read ("software: Adobe Photoshop CS3 Windows"). OCR gave 107 words of noise, which the filter left out. 16.7 s before shrinking, 2.7 s after |
 | The 3 GIFs of south-s, 528 × 106 | A banner logo; not read as a small image |
+| Generated screenshot, described by the vision model | "a wire transfer confirmation with an amount of $48,250.00, a reference number TX-7781, and the beneficiary as Northwind Supplies LLC" (33 s) |
+| Apollo 11 crew photo, described by the vision model | "Three astronauts in NASA spacesuits are posing for a group photo, each holding a space helmet"; people visible: 3; text the model saw: "ARMSTRONG; COLLINS; ALDRIN", the name tags OCR had not read (56 s) |
 
 Readable share of words: 0.05 for the photo's OCR noise, 0.91 for the screenshot.
+
+### The supervisor's sample mailbox (count-only, 2026-11-11)
+
+| Image attachments | 22 |
+|---|---|
+| Small (logos, icons), not read | 14 |
+| Read (metadata line, and text where kept) | 8 (7 PNG, 1 JPEG) |
+| With photo metadata (EXIF) | 5 |
+| With a GPS position | 0 |
+| With text kept from OCR | 1 |
+
+Search passages rose from 2,555 to 2,564. Most of the images (14 of 22) are logos or icons; of the 8 others, one holds readable text, and what the rest show can only be told by describing them.
 
 ### Limits
 
