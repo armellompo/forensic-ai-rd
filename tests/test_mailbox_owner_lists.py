@@ -106,6 +106,8 @@ class TestListingQuestions(
         self.assertEqual(list_request("Show me the messages from Kim"), {"sender": "Kim"})
         self.assertIsNone(list_request("Which e-mails mention storage devices?"))
         self.assertIsNone(list_request("What e-mail account did the suspect use?"))
+        self.assertIsNone(list_request("Which e-mail program does this mailbox come from?"))
+        self.assertIsNone(list_request("Show the e-mail address of the owner"))
         self.assertIsNone(list_request("How many emails did Spy send?"))
 
     def test_messages_between_the_owner_and_someone_are_listed_in_time_order(

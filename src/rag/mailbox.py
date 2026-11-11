@@ -691,8 +691,11 @@ def count_messages(
 # "List the e-mails between X and Y", "which messages are in the Deleted
 # Items folder": questions about the headers, answered by code like counts
 # (Experiment 49: four messages shown to the model cannot list eleven).
-LIST_START = re.compile(rf"^\s*(?:please\s+)?(?:list|show(?: me)?|give me)\b.*\b{MESSAGE_WORDS}\b", re.IGNORECASE)
-LIST_WHICH = re.compile(rf"\bwhich (?:of [^?]*?)?{MESSAGE_WORDS}\b", re.IGNORECASE)
+# Plural only: "which e-mail program" or "show the e-mail address" is not a
+# request for a list (Experiment 50's development check).
+MESSAGES_PLURAL = r"(?:e-?mails|messages|mails)"
+LIST_START = re.compile(rf"^\s*(?:please\s+)?(?:list|show(?: me)?|give me)\b.*\b{MESSAGES_PLURAL}\b", re.IGNORECASE)
+LIST_WHICH = re.compile(rf"\bwhich (?:of [^?]*?)?{MESSAGES_PLURAL}\b", re.IGNORECASE)
 FOLDER_ASKED = re.compile(r"\bin (?:the |his |her |their )?[\"'“]?([A-Za-z][A-Za-z' ]{1,40}?)[\"'”]? folder\b", re.IGNORECASE)
 BETWEEN = re.compile(r"\bbetween (.+?) and (.+?)(?:,| with\b| in\b| from\b| on\b|[?.!]|$)", re.IGNORECASE)
 FROM_PERSON = re.compile(rf"\b{MESSAGE_WORDS} (?:sent )?(?:from|by) (.+?)(?:,| with\b| in\b| to\b| on\b|[?.!]|$)", re.IGNORECASE)

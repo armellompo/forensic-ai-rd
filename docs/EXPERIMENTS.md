@@ -2117,3 +2117,13 @@ On a case NIST built and answered, the assistant gave NIST's answer to 8 of 12 q
 | south-s | steven | the sender of the sent folders |
 
 On the NIST mailbox, "List the e-mails between the suspect and Spy Conspirator" now gives the 11 e-mails of NIST's answer to Q21 that the reader recovered, in time order with their folders, and "Which of the suspect's e-mails ended up in the Deleted Items folder?" gives the 4 in Deleted Items. Both were missed in Experiment 49, which they were built from, so these checks are not a fair measure.
+
+### Development check: the 12 NIST questions again (2026-11-11)
+
+Passed 8 of 12 again, with a different 8. The listing (leak-05) and Deleted Items (leak-12) questions now pass. Three others:
+
+- **A bug of this change:** "Which e-mail program does this mailbox come from?" (leak-02, passed before) was taken for a listing question, because "which e-mail" matched as "which e-mails", and the answer listed the 14 messages. Listing now needs the plural ("which e-mails", "list the messages"); of the 121 questions in all seven question sets, only the two listing questions are now taken as such.
+- **leak-03** ("Who did the suspect exchange e-mails with?"): the answer is now the right person, "spy", where it was the suspect himself; it gave his display name, not the address spy.conspirator@nist.gov the expected word needs, so it still counts as missed.
+- **leak-11** ("What did Spy Conspirator say after receiving the sample?") passed before and now quoted his earlier message ("Good, job.") instead of his reply to the sample ("Okay, I got it."): the answers vary from run to run. leak-08 is the same miss as before (the answer is quoted further down a reply than the part shown).
+
+Since the changes were built from these questions, the fair measure is new owner and listing questions on mail they were not set on.
