@@ -75,7 +75,7 @@ def collect_mailboxes(
     if attachment_reader is None:
         from src.ingestion.emails.attachment_text import read_attachments as attachment_reader
 
-    paths = sorted(path for path in Path(source_root).rglob("*") if path.suffix.lower() == ".pst")
+    paths = sorted(path for path in Path(source_root).rglob("*") if path.suffix.lower() in (".pst", ".ost"))
     totals = {"mailboxes": len(paths), "not_opened": 0, "messages": 0, "unreadable": 0, "attachments": 0, "attachments_read": 0, "attachment_blocks": 0}
 
     for path in paths:

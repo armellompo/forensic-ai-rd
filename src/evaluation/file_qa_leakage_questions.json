@@ -1,0 +1,18 @@
+{
+  "description": "Investigator questions about the suspect's Outlook mailbox in the NIST CFReDS Data Leakage Case (public forensic training data; the OST file extracted read-only from the PC image, Users/informant/AppData/Local/Microsoft/Outlook). Each expected answer is taken from NIST's official answer document (leakage-answers.pdf, v1.32), and each question names the NIST question it comes from. Written on 2026-11-11 before the question path was run on this mailbox; scored once, with no changes after seeing the results (Experiment 49).",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {"id": "leak-01", "nist": "Q20", "file": "iaman.informant@nist.gov.ost", "category": "account", "question": "What e-mail account did the suspect use?", "expect": [["iaman.informant@nist.gov"]]},
+    {"id": "leak-02", "nist": "Q18", "file": "iaman.informant@nist.gov.ost", "category": "account", "question": "Which e-mail program does this mailbox come from?", "expect": [["outlook"]]},
+    {"id": "leak-03", "nist": "Q21", "file": "iaman.informant@nist.gov.ost", "category": "people", "question": "Who did the suspect exchange e-mails with?", "expect": [["conspirator"]]},
+    {"id": "leak-04", "nist": "Q21", "file": "iaman.informant@nist.gov.ost", "category": "count", "question": "How many emails did Spy Conspirator send?", "expect": [["6"]]},
+    {"id": "leak-05", "nist": "Q21", "file": "iaman.informant@nist.gov.ost", "category": "list", "question": "List the e-mails between the suspect and Spy Conspirator, with their dates and subjects.", "expect": [["hello, iaman", "hello iaman"], ["last request"], ["watch out"]]},
+    {"id": "leak-06", "nist": "Q21, Q59", "file": "iaman.informant@nist.gov.ost", "category": "content", "question": "What did the suspect send to Spy Conspirator in the e-mail titled \"It's me\"?", "expect": [["drive.google", "google drive", "link"]]},
+    {"id": "leak-07", "nist": "Q21", "file": "iaman.informant@nist.gov.ost", "category": "content", "question": "Why did the suspect say he could not send all the data by e-mail?", "expect": [["internet"]]},
+    {"id": "leak-08", "nist": "Q21, Q59", "file": "iaman.informant@nist.gov.ost", "category": "content", "question": "How did Spy Conspirator ask the suspect to deliver the remaining data?", "expect": [["storage"]]},
+    {"id": "leak-09", "nist": "Q21", "file": "iaman.informant@nist.gov.ost", "category": "content", "question": "What warning did Spy Conspirator give the suspect about the USB device?", "expect": [["detect"]]},
+    {"id": "leak-10", "nist": "Q21", "file": "iaman.informant@nist.gov.ost", "category": "content", "question": "On what date did the suspect write \"It's done. See you tomorrow\"?", "expect": [["24"]]},
+    {"id": "leak-11", "nist": "Q21", "file": "iaman.informant@nist.gov.ost", "category": "content", "question": "What did Spy Conspirator say after receiving the sample?", "expect": [["touch", "got it", "more detailed"]]},
+    {"id": "leak-12", "nist": "Q21", "file": "iaman.informant@nist.gov.ost", "category": "content", "question": "Which of the suspect's e-mails ended up in the Deleted Items folder?", "expect": [["watch out", "done", "last request", "it's me"]]}
+  ]
+}

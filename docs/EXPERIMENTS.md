@@ -2043,3 +2043,37 @@ Each image is read with the same OCR call as image attachments (shrunk on a copy
 ### Conclusion
 
 On public scans the OCR path works: receipts mostly come through, with their totals and dates, and the filter kept no photo noise. Its one cost is 4% of documents that were readable but dropped. Lowering the bar would be set on these 546 documents, so it would have to be measured on the 626 SROIE training receipts, which have not been used, and a new sample of photos.
+
+---
+
+## Experiment 49 - The NIST CFReDS Data Leakage Case
+
+### Data
+
+NIST's Computer Forensic Reference Data Sets (CFReDS) "Data Leakage Case" (2015; answers v1.32, 2018): a manager, "Iaman Informant", leaks his company's confidential files to "Spy Conspirator" by e-mail, cloud storage, a USB stick and a CD-R, and is caught at the security checkpoint. Public forensic training data, kept in C:\Users\lompo\Documents\demo_files\cfreds_leakage:
+
+- the PC as a raw image (cfreds_2015_data_leakage_pc.7z.001-003, Windows 7, 20 GB), the USB stick RM#2 (rm#2.7z) and the CD-R RM#3 (rm#3_type2.7z): all five downloads matched the SHA-1 values NIST publishes;
+- NIST's 60 questions with their answers (leakage-answers.pdf).
+
+Everything was read with 7-Zip from copies: the archives were unpacked, the PC image's main partition was extracted as a file, and single files were extracted from it. The partition table (100 MB and 19.9 GB NTFS) matches NIST's answer to Q2.
+
+### What the assistant can be asked
+
+Of the 60 questions, 6 are about what e-mails and documents say, which the assistant reads: Q18 (e-mail program), Q19 (where the mailbox file is), Q20 (the suspect's account), Q21 (all his e-mails), and the e-mail parts of Q58 (timeline) and Q59 (leak methods). The other 54 are about traces the operating system keeps: the registry, event logs, browser history, USB plug-in records, Windows Search and Volume Shadow Copies, the recycle bin, deleted and hidden files, Google Drive's sync logs and CD burning. The assistant reads none of these yet.
+
+### The mailbox, before any question
+
+- **Q19:** the suspect's mailbox is an Outlook offline file, Users\informant\AppData\Local\Microsoft\Outlook\iaman.informant@nist.gov.ost (16.8 MB). This is the path NIST gives in its considerations for Q19 (from the registry); the path printed as its answer has \Office\ in place of \Outlook\.
+- **Q21:** the PST reader opened the OST with no change (the format is the same): 14 items, 11 e-mails and 3 Outlook synchronization logs, in Inbox (5), Sent Items (2), Deleted Items (4) and Sync Issues (3), all between iaman.informant@nist.gov and spy.conspirator@nist.gov from 23 to 25 March 2015. NIST lists 12 e-mails: the reader found 11, with their times, senders, recipients, subjects and bodies, and the 4 deleted ones in Deleted Items. The twelfth, "It's me" with two Google Drive links, survives only in the unused area of the OST, where NIST recovered it by carving; the reader does not carve, but the e-mail's text is quoted in the reply to it ("RE: It's me").
+- **The suspect's own sent e-mails** name their sender by an Exchange directory address ("/o=ExchangeLabs/.../cn=...-iaman", address type EX) and the name "iaman"; Outlook stored no SMTP address for them, so the records keep what the file holds.
+- `.ost` files were accepted only as `.pst` until now; the question page, ask_file, the mailboxes stage and the count-only check now take both.
+
+### Test
+
+12 questions about this mailbox (src/evaluation/file_qa_leakage_questions.json), each with its expected answer taken from NIST's answers and the NIST question it comes from: the account (Q20), the e-mail program (Q18), who he wrote to and how many e-mails Spy Conspirator sent (Q21), a list of the e-mails (Q21), and seven questions on what the e-mails say about the leak (Q21, Q59). Written before the question path was run on this mailbox; scored once.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\cfreds_leakage\extracted --questions src\evaluation\file_qa_leakage_questions.json`
+
+### Results
+
+Pending.

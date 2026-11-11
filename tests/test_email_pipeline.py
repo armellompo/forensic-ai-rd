@@ -131,6 +131,7 @@ class TestMailboxCollectionWithABadFile(
             (root / "evidence").mkdir()
             (root / "evidence" / "a_fake.pst").write_bytes(b"not a mailbox")
             (root / "evidence" / "b_real.pst").write_bytes(b"!BDN")
+            (root / "evidence" / "c_offline.OST").write_bytes(b"!BDN")
             read = []
 
             def reader(path, source_root, output_directory, attachment_directory):
@@ -142,8 +143,9 @@ class TestMailboxCollectionWithABadFile(
 
             totals = collect_mailboxes(root / "evidence", root / "out", root / "att", root / "work", reader=reader, attachment_reader=lambda *args: {"read": 0})
 
-        self.assertEqual(read, ["b_real.pst"])
-        self.assertEqual((totals["mailboxes"], totals["not_opened"], totals["messages"]), (2, 1, 2))
+        # An offline Outlook mailbox (.ost) is read like a .pst.
+        self.assertEqual(read, ["b_real.pst", "c_offline.OST"])
+        self.assertEqual((totals["mailboxes"], totals["not_opened"], totals["messages"]), (3, 1, 4))
 
 
 if __name__ == "__main__":

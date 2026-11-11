@@ -77,6 +77,8 @@ DOCUMENT_KINDS = {
     ".pdf": "pdf",
     ".docx": "docx",
     ".pst": "pst",
+    # An offline Outlook mailbox (OST) has the same format and the same reader.
+    ".ost": "pst",
 }
 
 PHOTO_EXTENSIONS = {

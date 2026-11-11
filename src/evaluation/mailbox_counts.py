@@ -212,7 +212,7 @@ def main() -> None:
 
         describer = vision_describer(arguments.server_url)
 
-    paths = sorted(path for path in arguments.pst_directory.rglob("*") if path.suffix.lower() == ".pst")
+    paths = sorted(path for path in arguments.pst_directory.rglob("*") if path.suffix.lower() in (".pst", ".ost"))
     print(f"PST files: {len(paths)}")
 
     for number, path in enumerate(paths, start=1):
