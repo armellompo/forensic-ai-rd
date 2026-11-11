@@ -10,10 +10,15 @@ Here a copy of each one is read for its text:
   HTML (every sheet) or PDF, then read as above;
 - RTF with src/ingestion/emails/rtf_text, HTML as an HTML body, and plain
   text, CSV and vCard files as text;
-- Internet shortcuts (.url): the address they point to.
+- Internet shortcuts (.url): the address they point to;
+- images (PNG, JPEG, GIF, BMP, TIFF): their size, their photo metadata
+  (camera, time taken, GPS position, editing software; src/ingestion/images/
+  photo_reader) and any text Tesseract OCR finds in them, such as a
+  screenshot of a document. Images under 120 pixels on a side are logos
+  or icons in almost every mailbox and are not read.
 
-Anything else (images, archives, unknown types) is listed as not read, with
-the reason. Conversions work on copies in their own folder, checked against
+Anything else (archives, programs, unknown types) is listed as not read,
+with the reason. Conversions work on copies in their own folder, checked against
 the attachment's hash, so the saved attachment is never opened by another
 program or changed.
 """
@@ -45,10 +50,15 @@ CONVERTED = {
     ".pps": ("pdf", "pdf"),
     ".pptx": ("pdf", "pdf"),
 }
-NOT_READ = {
-    ".gif": "image", ".jpg": "image", ".jpeg": "image", ".png": "image", ".bmp": "image", ".tif": "image",
-    ".tiff": "image", ".zip": "archive", ".rar": "archive", ".7z": "archive", ".exe": "program", ".dll": "program",
-}
+IMAGE_KINDS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"}
+SMALL_IMAGE_SIDE = 120
+MINIMUM_OCR_WORDS = 3
+# OCR on a photograph turns its texture into short nonsense ("Rae ie: phn :
+# tee. ne"); text is kept only if most of its words look like real words or
+# numbers (Experiment 45).
+MINIMUM_READABLE_SHARE = 0.5
+OCR_LARGEST_SIDE = 3000
+NOT_READ = {".zip": "archive", ".rar": "archive", ".7z": "archive", ".exe": "program", ".dll": "program"}
 
 
 def sha256_of(
@@ -152,6 +162,94 @@ def text_parts(
     return split_parts(text)
 
 
+def default_ocr(
+    path: Path,
+) -> str:
+    """Tesseract OCR; images larger than OCR_LARGEST_SIDE are shrunk first, on a copy."""
+
+    from PIL import Image
+
+    from src.ingestion.documents.image_text_reader import ocr_image
+
+    with Image.open(path) as image:
+        if max(image.size) <= OCR_LARGEST_SIDE:
+            return ocr_image(path)
+
+        smaller = image.copy()
+        smaller.thumbnail((OCR_LARGEST_SIDE, OCR_LARGEST_SIDE))
+
+    with tempfile.TemporaryDirectory(prefix="fai") as directory:
+        copy = Path(directory) / "ocr.png"
+        smaller.save(copy)
+        return ocr_image(copy)
+
+
+def readable_share(
+    text: str,
+) -> float:
+    """The share of words with 4 or more letters, or with digits: low for OCR noise."""
+
+    words = text.split()
+
+    if not words:
+        return 0.0
+
+    def readable(word: str) -> bool:
+        core = word.strip(".,;:!?()[]{}\"'“”‘’$%*-—")
+        return (core.isalpha() and len(core) >= 4) or (any(character.isdigit() for character in core) and len(core) >= 2)
+
+    return sum(readable(word) for word in words) / len(words)
+
+
+def image_parts(
+    path: Path,
+    entry: dict[str, object],
+    ocr=default_ocr,
+) -> list[dict[str, str]]:
+    """An image's metadata line and the text OCR finds in it; small images give nothing."""
+
+    from PIL import Image
+
+    from src.ingestion.images.photo_reader import extract_exif_metadata
+
+    with Image.open(path) as image:
+        width, height = image.size
+        metadata = extract_exif_metadata(image)
+
+    entry["image"] = {"width": width, "height": height, "has_exif": bool(metadata.get("has_exif")), "has_gps": bool(metadata.get("gps"))}
+
+    if min(width, height) < SMALL_IMAGE_SIDE:
+        entry["reason"] = "small image (likely a logo or icon)"
+        return []
+
+    facts = [f"Image, {width} × {height} pixels"]
+    camera = " ".join(str(metadata.get(key) or "") for key in ("camera_make", "camera_model")).strip()
+
+    if metadata.get("capture_time"):
+        facts.append(f"taken {metadata['capture_time']}")
+
+    if camera:
+        facts.append(f"with {camera}")
+
+    gps = metadata.get("gps") or {}
+
+    if gps.get("latitude") is not None and gps.get("longitude") is not None:
+        facts.append(f"at GPS {gps['latitude']:.5f}, {gps['longitude']:.5f}")
+
+    if metadata.get("software"):
+        facts.append(f"software: {metadata['software']}")
+
+    parts = [{"label": "metadata", "text": "; ".join(facts)}]
+    text = " ".join(str(ocr(path) or "").split())
+    entry["image"]["ocr_words"] = len(text.split())
+    entry["image"]["ocr_kept"] = len(text.split()) >= MINIMUM_OCR_WORDS and readable_share(text) >= MINIMUM_READABLE_SHARE
+
+    if entry["image"]["ocr_kept"]:
+        parts += split_parts(text, "text in the image")
+
+    return parts
+
+
 def read_file(
     path: Path,
     kind: str,
@@ -240,6 +338,7 @@ def read_attachments(
     attachment_directory: Path,
     work_directory: Path,
     converter=libreoffice_converter,
+    ocr=default_ocr,
 ) -> dict[str, int]:
     """Add each message's attachment text to its record as "attachment_texts"; return counts."""
 
@@ -269,7 +368,7 @@ def read_attachments(
                 entry.update(status="not read", reason=NOT_READ[suffix])
                 continue
 
-            if suffix not in TEXT_KINDS and suffix not in DIRECT_KINDS and suffix not in CONVERTED:
+            if suffix not in TEXT_KINDS and suffix not in DIRECT_KINDS and suffix not in CONVERTED and suffix not in IMAGE_KINDS:
                 entry.update(status="not read", reason="type not supported")
                 continue
 
@@ -286,6 +385,10 @@ def read_attachments(
             if suffix in CONVERTED:
                 target, kind = CONVERTED[suffix]
                 pending.setdefault(target, []).append((entry, copy, kind))
+                continue
+
+            if suffix in IMAGE_KINDS:
+                read_image_into(entry, copy, ocr)
                 continue
 
             kind = TEXT_KINDS.get(suffix) or DIRECT_KINDS[suffix]
@@ -324,6 +427,27 @@ def read_attachments(
             path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
 
     return counts
+
+
+def read_image_into(
+    entry: dict[str, object],
+    path: Path,
+    ocr,
+) -> None:
+    """Fill an image attachment's entry with its metadata and text, or why not."""
+
+    try:
+        parts = image_parts(path, entry, ocr)
+
+    except Exception as error:
+        entry.update(status="not read", reason=f"could not be read: {type(error).__name__}")
+        return
+
+    if not parts:
+        entry.update(status="not read", reason=entry.get("reason") or "no text found")
+        return
+
+    entry.update(status="read", parts=parts, cut=False)
 
 
 def read_into(

@@ -70,6 +70,7 @@ def count_mailbox(
         "message_classes": dict(summary.get("message_classes") or {}),
         "body_sources": dict(Counter(str(email.get("body_source") or "unknown") for email in emails).most_common()),
         "attachments_by_type": attachment_types(records),
+        "images": image_counts(records),
         "without_internet_headers": summary["messages_without_internet_headers"],
         "folders": len(card["folders"]),
         "with_a_date": sum(message_date(email) is not None for email in emails),
@@ -100,6 +101,29 @@ def attachment_types(
             counts["read"] += entry.get("status") == "read"
 
     return dict(sorted(types.items(), key=lambda item: -item[1]["attachments"]))
+
+
+def image_counts(
+    records: list[dict[str, object]],
+) -> dict[str, int]:
+    """How many image attachments are small (logos, icons), have photo metadata, GPS, or text."""
+
+    counts = {"images": 0, "small": 0, "with_exif": 0, "with_gps": 0, "with_text": 0}
+
+    for record in records:
+        for entry in record.get("attachment_texts") or []:
+            image = entry.get("image")
+
+            if not image:
+                continue
+
+            counts["images"] += 1
+            counts["small"] += min(image["width"], image["height"]) < 120
+            counts["with_exif"] += image["has_exif"]
+            counts["with_gps"] += image["has_gps"]
+            counts["with_text"] += bool(image.get("ocr_kept"))
+
+    return counts
 
 
 def report_lines(
@@ -137,6 +161,15 @@ def report_lines(
 
     for kind, numbers in counts["attachments_by_type"].items():
         lines.append(f"    {kind}: {numbers['read']} / {numbers['attachments']}")
+
+    images = counts["images"]
+    lines += [
+        f"  Image attachments:            {images['images']}",
+        f"    small (logos, icons):       {images['small']}",
+        f"    with photo metadata (EXIF): {images['with_exif']}",
+        f"    with a GPS position:        {images['with_gps']}",
+        f"    with text found by OCR:     {images['with_text']}",
+    ]
 
     lines.append("  Body text read from:")
 

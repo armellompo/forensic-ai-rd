@@ -1865,3 +1865,38 @@ Two bailey-s attachments were cut at 20,000 words.
 ### Conclusion
 
 Attachments, where much of a case's evidence often sits, can now be questioned and cited like the messages that carry them. Whether answers about them are right is still to be measured on questions written for it; the supervisor's sample mailbox (22 attachments) is checked with the count-only command first.
+
+### The supervisor's sample mailbox (count-only, 2026-11-10)
+
+All 22 of its attachments are images: 14 PNG and 8 JPEG. None has text to read this way, so for this mailbox the attachment reader adds nothing; what its attachments show can only be reached through the photo checks (text in images, descriptions, metadata).
+
+---
+
+## Experiment 45 - Image Attachments
+
+### Why
+
+All 22 attachments of the supervisor's sample mailbox are images (Experiment 44), so none of them could be questioned.
+
+### Method (src/ingestion/emails/attachment_text.py)
+
+- Each image attachment (PNG, JPEG, GIF, BMP, TIFF) is read from a hash-checked copy, like every attachment.
+- Images under 120 pixels on a side are not read: in mailboxes they are almost always logos, signature icons and banners.
+- Every other image gives a metadata line from the project's photo reader (size, time taken, camera, GPS position, editing software) and the text Tesseract OCR finds in it, such as a screenshot of a document. Images over 3,000 pixels on a side are shrunk on a copy before OCR.
+- OCR on a photograph turns its texture into short nonsense, so OCR text is kept only if at least half its words have four or more letters or contain digits.
+- Descriptions by the vision model are not made here: they need the model server and take about 50 s per image.
+
+### Checks (2026-11-11; public and generated images only)
+
+| Image | Result |
+|---|---|
+| Generated screenshot, 900 × 260, three lines of text | All 11 words read: "Wire transfer confirmation Amount: $48,250.00 Reference: TX-7781 Beneficiary: Northwind Supplies LLC" (0.4 s) |
+| Apollo 11 crew photo, 8,164 × 6,552 (public) | Metadata read ("software: Adobe Photoshop CS3 Windows"). OCR gave 107 words of noise, which the filter left out. 16.7 s before shrinking, 2.7 s after |
+| The 3 GIFs of south-s, 528 × 106 | A banner logo; not read as a small image |
+
+Readable share of words: 0.05 for the photo's OCR noise, 0.91 for the screenshot.
+
+### Limits
+
+- The 120-pixel and one-half rules were set on these few images; a scan with very short words, or a large logo, could be judged wrongly.
+- What a photo shows (a person, a place, a document on a desk) still needs the photo checks: descriptions, faces and objects.

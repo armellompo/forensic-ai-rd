@@ -4,8 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import io
+
 import pymupdf
 from docx import Document
+from PIL import Image
 
 from src.ingestion.emails.attachment_text import read_attachments
 from src.rag.file_answers import load_units
@@ -30,6 +33,18 @@ def fake_converter(paths, target, output_directory, profile_directory):
 
         elif target == "html":
             converted.write_text("<table><tr><td>Contracted</td><td>106,500</td></tr></table>", encoding="utf-8")
+
+
+def image_bytes(kind, width, height, exif=None):
+    buffer = io.BytesIO()
+    image = Image.new("RGB", (width, height), "white")
+
+    if exif:
+        image.save(buffer, kind, exif=exif)
+    else:
+        image.save(buffer, kind)
+
+    return buffer.getvalue()
 
 
 class TestAttachmentText(
@@ -65,7 +80,7 @@ class TestAttachmentText(
             "site.url": b"[InternetShortcut]\r\nURL=http://www.example.com/rates\r\n",
             "old.doc": b"fake old word file",
             "sheet.xls": b"fake old excel file",
-            "photo.gif": b"GIF89a",
+            "photo.gif": image_bytes("GIF", 16, 16),
             "changed.txt": b"this file was changed after it was saved",
         }
         attachments = []
@@ -133,7 +148,10 @@ class TestAttachmentText(
     def test_images_and_changed_copies_are_not_read_with_the_reason(
         self,
     ):
-        self.assertEqual((self.texts["photo.gif"]["status"], self.texts["photo.gif"]["reason"]), ("not read", "image"))
+        self.assertEqual(
+            (self.texts["photo.gif"]["status"], self.texts["photo.gif"]["reason"]),
+            ("not read", "small image (likely a logo or icon)"),
+        )
         self.assertEqual(self.texts["changed.txt"]["reason"], "copy does not match the recorded hash")
         self.assertEqual(self.counts, {"attachments": 9, "read": 7, "not_read": 2, "cut": 0})
 
@@ -155,7 +173,7 @@ class TestAttachmentText(
         pages = [block for block in message["blocks"] if block.get("attachment_name") == "report.pdf"]
 
         self.assertIn("report.pdf (text read)", header)
-        self.assertIn("photo.gif (not read: image)", header)
+        self.assertIn("photo.gif (not read: small image (likely a logo or icon))", header)
         self.assertEqual(card["attachments_read"], 7)
         self.assertTrue(pages[1]["location_label"].endswith("· attachment “report.pdf”, page 2"))
 
@@ -166,6 +184,68 @@ class TestAttachmentText(
 
         # Counting covers the attachments' text too.
         self.assertIn("Salt Lake City", load_units(corpus)[0]["text"])
+
+
+class TestImageAttachments(
+    unittest.TestCase
+):
+
+    def test_a_photo_gives_its_metadata_and_the_text_in_it(
+        self,
+    ):
+        exif = Image.Exif()
+        exif[271] = "Canon"
+        exif[272] = "EOS 5D"
+        exif[305] = "Adobe Photoshop 7.0"
+        files = {
+            "scan.jpg": image_bytes("JPEG", 400, 300, exif),
+            "chart.png": image_bytes("PNG", 640, 480),
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "attachments" / "box").mkdir(parents=True)
+            (root / "messages").mkdir()
+            attachments = []
+
+            for number, (name, data) in enumerate(files.items(), start=1):
+                (root / "attachments" / "box" / name).write_bytes(data)
+                attachments.append({"number": str(number), "name": name, "sha256": hashlib.sha256(data).hexdigest(), "saved_as": f"box/{name}"})
+
+            record = {"file_name": "m1", "attachments": attachments, "blocks": [], "email": {}}
+            (root / "messages" / "m1.email.json").write_text(json.dumps(record), encoding="utf-8")
+
+            seen = []
+
+            def ocr(path):
+                seen.append(path.suffix)
+                return "INVOICE 4521 total due Friday" if path.suffix == ".jpg" else "x"
+
+            counts = read_attachments(root / "messages", root / "attachments", root / "work", ocr=ocr)
+            texts = {entry["name"]: entry for entry in json.loads((root / "messages" / "m1.email.json").read_text(encoding="utf-8"))["attachment_texts"]}
+
+        self.assertEqual(counts["read"], 2)
+        scan = texts["scan.jpg"]["parts"]
+        self.assertEqual(scan[0]["label"], "metadata")
+        self.assertIn("Image, 400 × 300 pixels", scan[0]["text"])
+        self.assertIn("with Canon EOS 5D", scan[0]["text"])
+        self.assertIn("software: Adobe Photoshop 7.0", scan[0]["text"])
+        self.assertEqual((scan[1]["label"], scan[1]["text"]), ("text in the image", "INVOICE 4521 total due Friday"))
+
+        # OCR noise of fewer than three words is left out; the metadata stays.
+        self.assertEqual([part["label"] for part in texts["chart.png"]["parts"]], ["metadata"])
+        self.assertEqual(texts["chart.png"]["image"], {"width": 640, "height": 480, "has_exif": False, "has_gps": False, "ocr_words": 1, "ocr_kept": False})
+
+    def test_ocr_noise_from_a_photograph_is_left_out(
+        self,
+    ):
+        from src.ingestion.emails.attachment_text import readable_share
+
+        noise = "Rae ie: phn : tee. ne if pees ae eo ea RE er Gosoe si ; ' PrN,a % i ape. me Z Qe ee ile faa ae aia"
+        screenshot = "Wire transfer confirmation Amount: $48,250.00 Reference: TX-7781 Beneficiary: Northwind Supplies LLC"
+
+        self.assertLess(readable_share(noise), 0.5)
+        self.assertGreater(readable_share(screenshot), 0.8)
 
 
 if __name__ == "__main__":
