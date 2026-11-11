@@ -2074,6 +2074,46 @@ Of the 60 questions, 6 are about what e-mails and documents say, which the assis
 
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\cfreds_leakage\extracted --questions src\evaluation\file_qa_leakage_questions.json`
 
-### Results
+### Results (2026-11-11, scored once, as run)
 
-Pending.
+Passed 8 of 12 (67%, 95% interval 39% to 86%). Every answer cited its sources (12 of 12). Median 19.3 s per question.
+
+| Kind | Passed |
+|---|---|
+| Account and e-mail program (Q20, Q18) | 2 of 2 |
+| Count: e-mails sent by Spy Conspirator (Q21) | 1 of 1 |
+| What the e-mails say (Q21, Q59) | 5 of 7 |
+| Who he wrote to (Q21) | 0 of 1 |
+| List of the e-mails (Q21) | 0 of 1 |
+
+Answered: the account iaman.informant@nist.gov, Outlook, 6 e-mails from Spy Conspirator (counted from the headers), the Google Drive links he sent in "It's me" (read from the quoted text of the reply, since the e-mail itself was deleted), why he could not send everything over the internet, the warning that a USB device may be easily detected, the date of "It's done. See you tomorrow", and what Spy Conspirator answered after the sample.
+
+### Analysis
+
+- **Who the suspect is:** asked who the suspect wrote to, the model answered "iaman", the suspect himself. Nothing tells the assistant whose mailbox it is; the owner is plain from the file name, the recipients of the mail he received and the synchronization logs, but the card does not say it.
+- **Listing and folder questions:** a list of all the e-mails (Q21) and the e-mails in Deleted Items cannot be answered from four messages; the model listed 3 of the 11 and, for Deleted Items, read synchronization logs. These are questions about the headers (dates, senders, subjects, folders) that code can answer exactly, as it already does for counts.
+- **Reach inside a message:** asked how Spy Conspirator wanted the rest of the data delivered, the model quoted his "Last request" e-mail; the answer ("U can directly deliver storage devices that stored it") is quoted further down in the suspect's reply, which the part shown did not reach. This is the same limit as in Experiment 46.
+
+### Conclusion
+
+On a case NIST built and answered, the assistant gave NIST's answer to 8 of 12 questions about the suspect's e-mail, all with citations, and the reader recovered 11 of the 12 e-mails NIST lists. Two gaps are specific and fixable: the card should name the mailbox's owner, and listing questions (all e-mails, those in a folder, between two people or two dates) should be answered by code from the headers, like counts. The larger gap is the 54 questions about operating-system traces, which the assistant does not read.
+
+---
+
+## Experiment 50 - The Mailbox's Owner, and Listing Questions
+
+### Changes (2026-11-11), from the misses of Experiment 49
+
+- **The owner on the card** (`mailbox_owner` in src/rag/mailbox.py): in order, an address in the file's name (Outlook names offline files after their account); else the person who receives at least 30% of the messages with recipients outside the sent folders; else the sender of the sent folders; otherwise nothing is claimed. The card says it as "most likely", with where it comes from and how the owner's own sent mail names the sender. Mailbox questions are told that a question about "the suspect" or "the user" without a name is usually about that owner.
+- **Listing questions answered by code from the headers** (`list_messages`): "List the e-mails between A and B", "show me the messages from X / to X", "which e-mails are in the Deleted Items folder", in time order with date and time, sender, recipients, subject and folder, up to 30 in the answer and the first 8 as sources. "The suspect" or "the owner" is read as the card's owner, and the answer says so. A question about what messages say ("which e-mails mention ...") is left to the model.
+
+### Checks (by code, no model)
+
+| Mailbox | Most likely owner | From |
+|---|---|---|
+| NIST Data Leakage (OST) | iaman.informant@nist.gov; sent mail signed "iaman" | the file's name |
+| harris-s | Harris Steven | receives 224 of the 604 messages with recipients |
+| bailey-s | Bailey Susan; sent mail signed "susan", "bailey" | receives 169 of the 516 |
+| south-s | steven | the sender of the sent folders |
+
+On the NIST mailbox, "List the e-mails between the suspect and Spy Conspirator" now gives the 11 e-mails of NIST's answer to Q21 that the reader recovered, in time order with their folders, and "Which of the suspect's e-mails ended up in the Deleted Items folder?" gives the 4 in Deleted Items. Both were missed in Experiment 49, which they were built from, so these checks are not a fair measure.

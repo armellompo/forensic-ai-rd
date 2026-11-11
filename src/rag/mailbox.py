@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 
-CARD_VERSION = 4
+CARD_VERSION = 5
 # The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text), 3 image attachments,
 # 4 descriptions of image attachments by the vision model.
 MAILBOX_VERSION = 4
@@ -249,6 +249,83 @@ def prepare_mailbox(
     return build_mailbox_card(records, file_name)
 
 
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+SENT_FOLDER = re.compile(r"^'?sent( items| mail)?$", re.IGNORECASE)
+OWNER_SHARE = 0.3
+
+
+def is_sent_folder(
+    email: dict[str, object],
+) -> bool:
+    return bool(SENT_FOLDER.match(str(email.get("folder") or "").rsplit("/", 1)[-1].strip()))
+
+
+def mailbox_owner(
+    records: list[dict[str, object]],
+    file_name: str,
+) -> dict[str, object]:
+    """Whose mailbox it most likely is, from what, and how its own sent mail names the sender.
+
+    In order: an address in the file's name (Outlook names offline files
+    after their account); else the person who receives at least 30% of the
+    messages with recipients outside the sent folders; else the sender of
+    the sent folders. Nothing is claimed when none of these holds
+    (Experiment 49: asked who "the suspect" wrote to, the model named the
+    suspect, since nothing said whose mailbox it was).
+    """
+
+    received = Counter()
+    sent_as = Counter()
+    with_recipients = 0
+
+    for record in records:
+        email = record["email"]
+
+        if is_sent_folder(email):
+            sent_as[person(email.get("sender"))] += 1
+            continue
+
+        entries = [person(entry) for entry in email.get("to") or []]
+
+        if entries:
+            with_recipients += 1
+            received.update(set(entries))
+
+    sent_as.pop("unknown", None)
+    received.pop("unknown", None)
+    # The address in an offline file's name, without the file's extension (.ost, .pst).
+    found = ADDRESS.search(Path(file_name).stem)
+
+    if found:
+        owner, evidence = found.group(0), "the file's name"
+
+    elif received and received.most_common(1)[0][1] >= OWNER_SHARE * with_recipients:
+        owner, count = received.most_common(1)[0]
+        evidence = f"it receives {count} of the {with_recipients} messages with recipients outside the sent folders"
+
+    elif sent_as:
+        owner, evidence = sent_as.most_common(1)[0][0], "the sender of the sent folders"
+
+    else:
+        return {"owner": None, "evidence": None, "sent_as": []}
+
+    return {"owner": owner, "evidence": evidence, "sent_as": [name for name, _ in sent_as.most_common(3)]}
+
+
+def owner_sentence(
+    owner: dict[str, object],
+) -> str:
+    if not owner.get("owner"):
+        return ""
+
+    sentence = f"The mailbox most likely belongs to {owner['owner']} (from {owner['evidence']})"
+
+    if owner.get("sent_as"):
+        sentence += "; in its sent folders the sender appears as " + ", ".join(f"“{name}”" for name in owner["sent_as"])
+
+    return sentence + ". "
+
+
 def build_mailbox_card(
     records: list[dict[str, object]],
     file_name: str,
@@ -271,6 +348,7 @@ def build_mailbox_card(
 
     biggest = [(key, count) for key, count in threads.most_common() if count > 1 and key][:TOP_THREADS]
     topics = topic_terms(records)
+    owner = mailbox_owner(records, file_name)
 
     # What the mailbox is about: words in many threads' subjects.
     subject_words = Counter(
@@ -293,7 +371,8 @@ def build_mailbox_card(
         + f", with {attachments} attachments"
         + (f" ({attachments_read} read for their text)" if attachments_read else "")
         + ". "
-        f"Folders: {listed(folders)}. "
+        + owner_sentence(owner)
+        + f"Folders: {listed(folders)}. "
         f"Main senders, with messages sent: {listed(senders)}. "
         + (f"{no_sender} items have no sender recorded (calendar entries and notes often have none). " if no_sender else "")
         + "Names and terms used in the most messages: "
@@ -325,6 +404,7 @@ def build_mailbox_card(
         "threads": dict(biggest),
         "no_sender": no_sender,
         "topic_terms": dict(topics),
+        "owner": owner,
         "subject_words": dict(common_subject_words),
         # The document card's fields, so the question reader can use it as one.
         "opening": "",
@@ -606,6 +686,172 @@ def count_messages(
         )
 
     return answer, passages, notes
+
+
+# "List the e-mails between X and Y", "which messages are in the Deleted
+# Items folder": questions about the headers, answered by code like counts
+# (Experiment 49: four messages shown to the model cannot list eleven).
+LIST_START = re.compile(rf"^\s*(?:please\s+)?(?:list|show(?: me)?|give me)\b.*\b{MESSAGE_WORDS}\b", re.IGNORECASE)
+LIST_WHICH = re.compile(rf"\bwhich (?:of [^?]*?)?{MESSAGE_WORDS}\b", re.IGNORECASE)
+FOLDER_ASKED = re.compile(r"\bin (?:the |his |her |their )?[\"'“]?([A-Za-z][A-Za-z' ]{1,40}?)[\"'”]? folder\b", re.IGNORECASE)
+BETWEEN = re.compile(r"\bbetween (.+?) and (.+?)(?:,| with\b| in\b| from\b| on\b|[?.!]|$)", re.IGNORECASE)
+FROM_PERSON = re.compile(rf"\b{MESSAGE_WORDS} (?:sent )?(?:from|by) (.+?)(?:,| with\b| in\b| to\b| on\b|[?.!]|$)", re.IGNORECASE)
+TO_PERSON = re.compile(rf"\b{MESSAGE_WORDS} (?:sent )?to (.+?)(?:,| with\b| in\b| from\b| on\b|[?.!]|$)", re.IGNORECASE)
+CONTENT_WORDS = re.compile(r"\b(mention|mentions|mentioned|about|contain|contains|say|says|said|discuss|discusses|talk)\b", re.IGNORECASE)
+OWNER_WORDS = re.compile(r"^(?:the )?(?:suspect|owner|mailbox owner|user|account holder|him|her|he|she)$", re.IGNORECASE)
+LISTED_IN_ANSWER = 30
+
+
+def list_request(
+    question: str,
+) -> dict[str, object] | None:
+    """The filters of a listing question (folder, people), or None if it is not one."""
+
+    if not (LIST_START.search(question) or LIST_WHICH.search(question)):
+        return None
+
+    # "Which e-mails mention X?" is about what messages say, not their headers.
+    if CONTENT_WORDS.search(question):
+        return None
+
+    request = {}
+    folder = FOLDER_ASKED.search(question)
+
+    if folder:
+        request["folder"] = folder.group(1).strip()
+
+    between = BETWEEN.search(question)
+
+    if between:
+        request["between"] = [between.group(1).strip(" \"'“”"), between.group(2).strip(" \"'“”")]
+
+    else:
+        sender = FROM_PERSON.search(question)
+        recipient = TO_PERSON.search(question)
+
+        if sender:
+            request["sender"] = sender.group(1).strip(" \"'“”")
+
+        if recipient:
+            request["recipient"] = recipient.group(1).strip(" \"'“”")
+
+    return request
+
+
+def precise_time(
+    email: dict[str, object],
+) -> str:
+    """'23 Mar 2015 17:29 UTC', or that the date was not recorded."""
+
+    when = time_order(email)
+
+    if not when:
+        return "date not recorded"
+
+    try:
+        moment = datetime.fromisoformat(when)
+
+        return moment.strftime("%d %b %Y %H:%M").lstrip("0") + (" UTC" if moment.utcoffset() is not None and moment.utcoffset().total_seconds() == 0 else "")
+
+    except ValueError:
+        return when[:16]
+
+
+def list_messages(
+    question: str,
+    corpus_directory: Path,
+    file_name: str,
+    card: dict[str, object],
+) -> tuple[str, list[dict[str, object]], list[str]] | None:
+    """List messages by folder and people, from the headers; None if not a listing question."""
+
+    request = list_request(question)
+
+    if request is None:
+        return None
+
+    messages = load_messages(corpus_directory)
+    owner = card.get("owner") or {}
+    owner_forms = [form for form in [owner.get("owner")] + list(owner.get("sent_as") or []) if form]
+
+    def is_person(entry, wanted: str) -> bool:
+        if OWNER_WORDS.match(wanted.strip()):
+            return any(match_strength(entry, form) == "full" or entry_key(entry or {}).lower() == form.lower() for form in owner_forms)
+
+        return match_strength(entry, wanted) is not None
+
+    def involved(email, wanted: str, role: str) -> bool:
+        entries = [email.get("sender")] if role == "sender" else list(email.get("to") or []) + list(email.get("cc") or [])
+
+        return any(entry and is_person(entry, wanted) for entry in entries)
+
+    def kept(message) -> bool:
+        email = message["email"]
+
+        if "folder" in request:
+            name = str(email.get("folder") or "").rsplit("/", 1)[-1].strip().lower()
+
+            if name != request["folder"].lower():
+                return False
+
+        if "between" in request:
+            first, second = request["between"]
+
+            if not ((involved(email, first, "sender") and involved(email, second, "recipient"))
+                    or (involved(email, second, "sender") and involved(email, first, "recipient"))):
+                return False
+
+        if "sender" in request and not involved(email, request["sender"], "sender"):
+            return False
+
+        if "recipient" in request and not involved(email, request["recipient"], "recipient"):
+            return False
+
+        return True
+
+    found = [message for message in messages if kept(message)]
+    found.sort(key=lambda message: (time_order(message["email"]) is None, time_order(message["email"]) or ""))
+    described = []
+
+    if "folder" in request:
+        described.append(f"in the folder “{request['folder']}”")
+
+    if "between" in request:
+        described.append(f"between “{request['between'][0]}” and “{request['between'][1]}”")
+
+    if "sender" in request:
+        described.append(f"sent by “{request['sender']}”")
+
+    if "recipient" in request:
+        described.append(f"sent to “{request['recipient']}”")
+
+    scope = " " + " ".join(described) if described else ""
+    notes = ["Listed by code from the message headers, not by the language model."]
+
+    if any(OWNER_WORDS.match(value.strip()) for value in list(request.get("between") or []) + [request.get("sender", ""), request.get("recipient", "")] if value):
+        notes.append(f"“The suspect” or “the owner” was read as the mailbox's most likely owner: {owner.get('owner')} (from {owner.get('evidence')}).")
+
+    if not found:
+        return f"No message in {file_name}{scope} was found. All {len(messages)} messages were checked.", [], notes
+
+    passages = [
+        {"evidence": " ".join(str(message["blocks"][0]["normalized_text"]).split())[:400], "location_label": message["message_label"]}
+        for message in found[:MESSAGES_LISTED]
+    ]
+    lines = []
+
+    for number, message in enumerate(found[:LISTED_IN_ANSWER], start=1):
+        email = message["email"]
+        recipients = [person(entry) for entry in email.get("to") or []]
+        source = f" [Source {number}]" if number <= len(passages) else ""
+        lines.append(
+            f"{number}. {precise_time(email)}, from {person(email.get('sender'))} to {', '.join(recipients) or 'no recipient listed'}, "
+            f"“{' '.join(str(email.get('subject') or '').split()) or 'no subject'}” ({str(email.get('folder') or 'unknown').rsplit('/', 1)[-1]}){source}"
+        )
+
+    more = f"\n…and {len(found) - LISTED_IN_ANSWER} more." if len(found) > LISTED_IN_ANSWER else ""
+
+    return f"{len(found)} of the {len(messages)} messages in {file_name}{scope}, in time order:\n" + "\n".join(lines) + more, passages, notes
 
 
 def entry_key(

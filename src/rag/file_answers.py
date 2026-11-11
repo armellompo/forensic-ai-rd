@@ -219,7 +219,9 @@ MAILBOX_OVERVIEW_HINT = (
 MAILBOX_READING_HINT = (
     "The passages are e-mails. Each label says who sent the message, to whom and when. A message's first lines are "
     "its sender's own words; a line “[Earlier message from X, sent ...]” starts words that X wrote earlier. "
-    "When the question asks who did or said something, the sender of the message that shows it is the answer."
+    "When the question asks who did or said something, the sender of the message that shows it is the answer. "
+    "The mailbox card names the mailbox's most likely owner; a question about “the suspect” or “the user” without a "
+    "name is usually about that owner."
 )
 
 # "he", "his", "they": a follow-up that names no one.
@@ -1033,12 +1035,17 @@ def answer_file_question(
 
     # Messages from or to someone are counted from the headers.
     if mailbox_card:
-        from src.rag.mailbox import count_messages, mention_term
+        from src.rag.mailbox import count_messages, list_messages, mention_term
 
         counted = count_messages(question, corpus_directory, file_name)
 
         if counted:
             return counted
+
+        listed = list_messages(question, corpus_directory, file_name, mailbox_card)
+
+        if listed:
+            return listed
 
         mentioned = mention_term(question)
 
