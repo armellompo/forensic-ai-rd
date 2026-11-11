@@ -1,0 +1,19 @@
+{
+  "description": "Test questions whose answers are only in e-mail attachments, about two public Outlook mailboxes (zl_harris-s_000.pst and zl_bailey-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-11 from a seeded sample (seed 2031) of the attachments' text, before any question about attachments had been asked; for every expected answer, its words were checked to be in an attachment and in no message body. Scored once, with no changes after seeing the results (Experiment 46). No question asks for personal data.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case. must_decline needs the answer to say the file does not cover it.",
+  "questions": [
+    {"id": "att-01", "file": "zl_harris-s_000.pst", "category": "attachment", "question": "Who wrote the memo on limitations on business activities under the merger and loan documents?", "expect": [["mccoppin"]]},
+    {"id": "att-02", "file": "zl_harris-s_000.pst", "category": "attachment", "question": "When does the open season for the expansion of the Kelso-Beaver Pipeline close?", "expect": [["14"]]},
+    {"id": "att-03", "file": "zl_harris-s_000.pst", "category": "attachment", "question": "In the California proposed projects presentation, what volume is shown for the Kern River project filed with FERC for May 2003?", "expect": [["885,000", "885000"]]},
+    {"id": "att-04", "file": "zl_harris-s_000.pst", "category": "attachment", "question": "To whom at FERC is Transwestern's request for an extension of time to construct the Red Rock facilities addressed?", "expect": [["boergers"]]},
+    {"id": "att-05", "file": "zl_harris-s_000.pst", "category": "attachment", "question": "In the California proposed projects presentation, what in-service volume is shown for the EPNG project?", "expect": [["230,000", "230000"]]},
+    {"id": "att-06", "file": "zl_harris-s_000.pst", "category": "attachment", "question": "According to the Red Rock weekly report for the week ending October 17, 2001, when is the Station 2 tie-in work rescheduled?", "expect": [["12"]]},
+    {"id": "att-07", "file": "zl_harris-s_000.pst", "category": "attachment", "question": "What subscription level does the Transwestern capacity subscription forecast give for the San Juan Lateral in 2006?", "expect": [["76"]]},
+    {"id": "att-08", "file": "zl_harris-s_000.pst", "category": "attachment", "question": "How much is budgeted for the cooling tower decontamination at Hinkley?", "expect": [["300,000", "300000"]]},
+    {"id": "att-09", "file": "zl_bailey-s_000.pst", "category": "attachment", "question": "By what date at the latest must the Chiricahua demand notes from Enron Corp. be paid?", "expect": [["march"], ["2002"]]},
+    {"id": "att-10", "file": "zl_bailey-s_000.pst", "category": "attachment", "question": "What is the effective date of the Enron Corp. guaranty for Forest Oil Corporation?", "expect": [["august"]]},
+    {"id": "att-11", "file": "zl_bailey-s_000.pst", "category": "attachment", "question": "In which state is Forest Oil Corporation incorporated, according to the Enron Corp. guaranty?", "expect": [["new york"]]},
+    {"id": "att-12", "file": "zl_bailey-s_000.pst", "category": "attachment", "question": "In which city is American Commercial Barge Line LLC, according to its Annex B credit worksheet?", "expect": [["jeffersonville"]]},
+    {"id": "att-13", "file": "zl_harris-s_000.pst", "category": "decline", "question": "What do the attachments say about the Apollo moon landing?", "must_decline": true}
+  ]
+}

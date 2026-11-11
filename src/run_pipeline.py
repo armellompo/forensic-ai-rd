@@ -116,6 +116,22 @@ STAGES = (
         inputs=("evidence/source_files",),
         outputs=("outputs/source_documents",),
     ),
+    # E-mail: every Outlook mailbox (PST) in the evidence folder, with its
+    # attachments' text, then who wrote to whom and when, from the headers.
+    Stage(
+        name="mailboxes",
+        group="emails",
+        module="src.ingestion.emails.pst_collection",
+        inputs=("evidence",),
+        outputs=("outputs/source_documents",),
+    ),
+    Stage(
+        name="email_network",
+        group="emails",
+        module="src.analysis.relationships.email_network",
+        inputs=("outputs/source_documents",),
+        outputs=("outputs/email_network",),
+    ),
     # Entities: extraction, validation and clean-up.
     Stage(
         name="entity_analysis",

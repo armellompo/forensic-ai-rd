@@ -1907,10 +1907,94 @@ Readable share of words: 0.05 for the photo's OCR noise, 0.91 for the screenshot
 | With photo metadata (EXIF) | 5 |
 | With a GPS position | 0 |
 | With text kept from OCR | 1 |
+| Described by the vision model (run with `--describe`) | 8 of 8 |
 
-Search passages rose from 2,555 to 2,564. Most of the images (14 of 22) are logos or icons; of the 8 others, one holds readable text, and what the rest show can only be told by describing them.
+Search passages rose from 2,555 to 2,564 with the metadata and text, and to 2,572 with the 8 descriptions. Most of the images (14 of 22) are logos or icons; of the 8 others, one holds readable text, and all 8 now have a description that questions can reach.
 
 ### Limits
 
 - The 120-pixel and one-half rules were set on these few images; a scan with very short words, or a large logo, could be judged wrongly.
 - What a photo shows (a person, a place, a document on a desk) still needs the photo checks: descriptions, faces and objects.
+
+---
+
+## Experiment 46 - Questions Answered From Attachments
+
+### Setup (2026-11-11)
+
+- **Questions:** 12 whose answers are only in attachments, plus one the mailboxes cannot answer (src/evaluation/file_qa_mail_attachment_questions.json), on harris-s (8) and bailey-s (5). Written from a seeded sample (seed 2031) of the 147 distinct attachments read for text in these two mailboxes, leaving out personal ones (fitness-class schedules). The attachments are Word memos and letters, Excel worksheets and a PowerPoint presentation.
+- **Attachment-only, checked:** for each expected answer, its words were found in an attachment and in no message body. Two first choices (Flagstaff, Tularosa) were also in message bodies and were replaced.
+- Nothing about attachments had been asked before; only reading checks were run on south-s (Experiment 44). Scored once, with no changes after seeing the result.
+- Both mailboxes are read again on their first question, since the corpus now holds attachment text (Experiments 44 and 45).
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_attachment_questions.json`
+
+### Results (2026-11-11, scored once, as run)
+
+Passed 10 of 13 (77%, 95% interval 50% to 92%): 9 of the 12 attachment questions (75%) and the question the mailboxes cannot answer. Every answer cited its sources (13 of 13). Median 45.8 s per question; the longest, 314.8 s, includes reading a mailbox again with its attachments.
+
+### Analysis
+
+Nine facts that exist only inside attachments (a memo's author, a notice's closing date, a FERC letter's addressee, figures from a presentation and a worksheet, a demand note's date, a guaranty's effective date) were found and cited. The three misses, judged from the answers (the passages shown to the model were not inspected):
+
+- **att-11** (Forest Oil's state of incorporation): the answer quoted the guaranty's notice address in Denver, so the right attachment was found, but the part shown was not the opening clause that says "a New York corporation". A message is shown in at most 280 words, so only part of a long attachment reaches the model.
+- **att-07** (the San Juan Lateral's 2006 subscription level): the figure is in a table row ("San Juan Lateral 95% 95% 93% 90% 76%") whose years are in a header row; the answer used other passages about deliveries. Table rows read as text lose their column headings.
+- **att-12** (the barge line's city): the answer described what the mailbox is about, so the question was most likely read as an overview, the same instability as in Experiments 39 and 42.
+
+### Conclusion
+
+Attachments answer questions: 9 of 12 facts found only in them were answered and cited. What remains is reach inside long attachments (showing the part that holds the answer, and keeping table headings with their rows) and the reading step's habit of calling a precise question an overview.
+
+---
+
+## Experiment 47 - E-mail in the Pipeline
+
+### Method
+
+Two pipeline stages, in a group of their own (`python -m src.run_pipeline --only emails`):
+
+- **mailboxes** (src/ingestion/emails/pst_collection.py): reads every PST under the evidence folder with the PST reader into outputs/source_documents/emails, one record per message, reads the attachments' text (Experiment 44) and adds it to each record as "attachment" blocks labelled with the attachment's name. The entity, search and timeline stages already read every record under outputs/source_documents, so e-mails reach them like documents. Vision-model descriptions are left to the question page.
+- **email_network** (src/analysis/relationships/email_network.py): from the headers, one entry per sender and recipient (To and Cc) pair, with how many messages went between them, the first and last, and up to five records to check them in; and a message timeline, one event per message in time order, with placeholder dates listed last and marked. People are keyed by address when there is one, else by name; names alone never merge two people (Decision 46). Saved as JSON and CSV in outputs/email_network. Both stages print counts only.
+
+### Check on a public mailbox (south-s, 2026-11-11, all folders outside the project)
+
+| | |
+|---|---|
+| Messages read (unreadable) | 246 (4) |
+| Attachments, read for text | 65, 62 |
+| Attachment text blocks added | 8,464 |
+| People (by address or name) | 665 |
+| Sender-recipient pairs | 1,124 |
+| Messages without a sender / without recipients | 8 / 11 |
+| Time span | 9 June 2000 to 30 November 2002 |
+| Time for both stages | 33 s |
+
+The largest pairs are an announcement list (27 messages), the owner writing to a sports-league contact (26) and a pipeline's scheduling notices to the owner (17), each with its first and last date.
+
+### Caution
+
+Spreadsheet attachments are long: 62 attachments gave 8,464 text blocks, so the entity stage will take much longer on mailboxes like this one. When e-mails first reach the entity stage, the document count pinned by the regression test (104 documents) changes and must be checked and updated.
+
+---
+
+## Experiment 48 - OCR on Scanned Documents, and the OCR Filter
+
+### Why
+
+Image attachments are read with Tesseract OCR, and the text is kept only if at least half its words look like real words or numbers (Experiment 45). Both were set on a few images. This measures them on public data with known text.
+
+### Data (outside the project, in C:\Users\lompo\Documents\demo_files)
+
+- **FUNSD:** 199 scanned forms with every word given (Jaume, Ekenel and Thiran, ICDAR-OST 2019), downloaded from the authors' site; terms: non-commercial research and education only. dataset.zip, SHA-256 c31735649e4f441bcbb4fd0f379574f7520b42286e80b01d80b445649d54761f. Only the images and annotations were extracted.
+- **SROIE:** scanned receipts with every text line and four key fields (company, date, address, total), from the ICDAR 2019 SROIE challenge, as grouped on Kaggle (urbikn/sroie-datasetv2, version 4); the Kaggle page states no license, so the challenge's own terms apply. archive.zip, SHA-256 e4502ab884e5fe49e138673f16f6fa72ae0d5fa1d59a2b59a860a2d75e534844. Only the images and text files were extracted; the LayoutLM model in it, stored as PyTorch pickles that can run code when loaded, was left out. The 347 test receipts are used.
+- **Photographs without text:** 200 photos drawn at random (seed 2032) from Labeled Faces in the Wild, the public news-photo set of the face tests.
+
+### Method (src/evaluation/ocr_benchmark.py)
+
+Each image is read with the same OCR call as image attachments (shrunk on a copy above 3,000 pixels). For a document: the share of its true words OCR found (recall) and of OCR's words that are true (precision), as bags of words, since OCR reads in its own order; for a receipt, whether its total and date are in the OCR text exactly, spaces and capitals aside. For every image: whether the filter keeps the text (at least 3 words, at least half of them readable). The filter's rules were set before these data were seen.
+
+`python -m src.evaluation.ocr_benchmark --funsd C:\Users\lompo\Documents\demo_files\funsd --sroie C:\Users\lompo\Documents\demo_files\sroie --photos C:\Users\lompo\scikit_learn_data\lfw_home\lfw_funneled`
+
+### Results
+
+Pending.

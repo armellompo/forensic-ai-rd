@@ -16,6 +16,7 @@ from src.run_pipeline import (
 
 
 EXTERNAL_INPUTS = {
+    "evidence",
     "evidence/source_files",
     "evidence/Photo data",
 }
