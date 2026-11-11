@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from src.analysis.entities.entity_disambiguator import (
     DEFAULT_INPUT_STORE,
@@ -14,7 +15,39 @@ from src.analysis.entities.entity_relationship_filter import (
 # The counts below were recorded on this corpus size. Adding documents
 # legitimately changes them; see assert_baseline_corpus.
 # They include the 9 entity occurrences found in PDF annotation comments.
+# E-mail records (2026-11-11, Experiment 47) are kept apart: the counts are
+# checked on the documents alone, with e-mail occurrences removed, since the
+# disambiguation rules apply to one occurrence at a time.
 BASELINE_DOCUMENT_COUNT = 104
+
+EMAIL_RECORDS_DIRECTORY = DEFAULT_INPUT_STORE.parent / "source_documents" / "emails"
+
+
+def is_email(
+    occurrence: dict[str, object],
+) -> bool:
+    return str(occurrence.get("file_type") or "").strip().lower() == "email"
+
+
+def documents_only(
+    store: dict[str, object],
+    email_record_count: int,
+) -> dict[str, object]:
+    """The store without e-mail: e-mail occurrences removed, and entities left with none dropped."""
+
+    entities = []
+
+    for entity in store.get("entities", []):
+        occurrences = [occurrence for occurrence in entity.get("occurrences", []) if not is_email(occurrence)]
+
+        if occurrences:
+            entities.append({**entity, "occurrences": occurrences})
+
+    return {
+        **store,
+        "entities": entities,
+        "document_count": (store.get("document_count") or 0) - email_record_count,
+    }
 
 EXPECTED_RULE_COUNTS = {
     "CONFLICT_2010_DATE": 43,
@@ -54,9 +87,13 @@ class TestEntityPipelineRegression(
     def setUpClass(
         cls,
     ):
-        source_store = load_store(
+        full_store = load_store(
             DEFAULT_INPUT_STORE
         )
+
+        cls.email_record_count = len(list(Path(EMAIL_RECORDS_DIRECTORY).rglob("*.email.json"))) if Path(EMAIL_RECORDS_DIRECTORY).is_dir() else 0
+        cls.full_store = full_store
+        source_store = documents_only(full_store, cls.email_record_count)
 
         cls.document_count = source_store.get(
             "document_count"
@@ -86,6 +123,20 @@ class TestEntityPipelineRegression(
                 "changed counts are explained by the new documents, then "
                 "update the numbers in this file."
             )
+
+    def test_email_occurrences_are_kept_apart_and_the_whole_store_holds_together(
+        self,
+    ):
+        email_occurrences = sum(
+            is_email(occurrence)
+            for entity in self.full_store.get("entities", [])
+            for occurrence in entity.get("occurrences", [])
+        )
+        full = build_disambiguated_store(self.full_store)["disambiguation_summary"]
+
+        self.assertEqual(self.full_store.get("document_count"), BASELINE_DOCUMENT_COUNT + self.email_record_count)
+        self.assertEqual(self.email_record_count > 0, email_occurrences > 0)
+        self.assertTrue(full["integrity_ok"])
 
     def test_disambiguation_baseline(
         self,

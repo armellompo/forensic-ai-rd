@@ -1999,6 +1999,10 @@ Both stages took 4.3 s. The two readable mailboxes are the supervisor's sample (
 
 **Entity stage on e-mail, tried first on 20 public harris-s messages (outside the project):** it read the e-mail records with no change, took 34 s for the 20 including loading the models, and skipped the PST reader's summary files, which have no file name or hash. The most frequent entities were the public dataset's licence footer (ZL Technologies, the Creative Commons address), which is in every public message and in no case mail; no entity came from the header's folder lines.
 
+**Entity stages on the evidence folder (commit 38a2bac):** all 14 stages from entity analysis to the audits succeeded in about 11 minutes (entity analysis 393 s, search index 195 s). The entity store now holds 205 documents: the 104 of the regression baseline and the 101 e-mail records. The regression test (tests/test_entity_pipeline_regression.py) now checks its pinned counts on the documents alone, with e-mail occurrences removed, since the disambiguation rules apply to one occurrence at a time; a further test checks that the whole store adds up (104 documents plus the e-mail records) and passes the integrity check. If the 104 documents still give every pinned count, the document pipeline is unchanged by e-mail.
+
+**Result (2026-11-11):** all 5 regression tests passed. The 104 documents give every count pinned before e-mail was added (entities, occurrences, the 26 disambiguation rule counts, provenance and the relationship filter), and the whole store adds up to 104 documents plus the e-mail records and passes the integrity check. E-mail joined the entity, relationship, timeline and search stages without changing what they find in the documents.
+
 ---
 
 ## Experiment 48 - OCR on Scanned Documents, and the OCR Filter
