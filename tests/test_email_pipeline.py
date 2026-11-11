@@ -113,10 +113,37 @@ class TestMailboxCollection(
             again = json.loads((root / "out" / "Case Box" / "Inbox" / "m1.email.json").read_text(encoding="utf-8"))
 
         self.assertEqual(read, ["Case Box.pst"])
-        self.assertEqual(totals, {"mailboxes": 1, "messages": 1, "unreadable": 0, "attachments": 1, "attachments_read": 1, "attachment_blocks": 2})
+        self.assertEqual(totals, {"mailboxes": 1, "not_opened": 0, "messages": 1, "unreadable": 0, "attachments": 1, "attachments_read": 1, "attachment_blocks": 2})
         self.assertEqual([block["block_type"] for block in record["blocks"]], ["email_header", "attachment", "attachment"])
         self.assertEqual((record["blocks"][2]["attachment_name"], record["blocks"][2]["attachment_part"]), ("memo.doc", "page 2"))
         self.assertEqual(len(again["blocks"]), 3)
+
+
+class TestMailboxCollectionWithABadFile(
+    unittest.TestCase
+):
+
+    def test_a_file_that_is_not_a_mailbox_is_counted_and_passed_over(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "evidence").mkdir()
+            (root / "evidence" / "a_fake.pst").write_bytes(b"not a mailbox")
+            (root / "evidence" / "b_real.pst").write_bytes(b"!BDN")
+            read = []
+
+            def reader(path, source_root, output_directory, attachment_directory):
+                if path.name == "a_fake.pst":
+                    raise ValueError(f"Not a valid PST/OST file: {path}")
+
+                read.append(path.name)
+                return {"messages": 2, "failed_messages": 0, "attachments": 0}
+
+            totals = collect_mailboxes(root / "evidence", root / "out", root / "att", root / "work", reader=reader, attachment_reader=lambda *args: {"read": 0})
+
+        self.assertEqual(read, ["b_real.pst"])
+        self.assertEqual((totals["mailboxes"], totals["not_opened"], totals["messages"]), (2, 1, 2))
 
 
 if __name__ == "__main__":

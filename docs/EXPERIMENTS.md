@@ -1975,6 +1975,10 @@ The largest pairs are an announcement list (27 messages), the owner writing to a
 
 Spreadsheet attachments are long: 62 attachments gave 8,464 text blocks, so the entity stage will take much longer on mailboxes like this one. When e-mails first reach the entity stage, the document count pinned by the regression test (104 documents) changes and must be checked and updated.
 
+### First run on the evidence folder (2026-11-11)
+
+The mailboxes stage stopped on its first file: a file named .pst in the evidence folder is not a mailbox (most likely a test file from building the PST reader), and the reader's error ended the stage. Such files are now counted ("could not be opened") and passed over, so one bad file does not stop the others.
+
 ---
 
 ## Experiment 48 - OCR on Scanned Documents, and the OCR Filter
@@ -1995,6 +1999,23 @@ Each image is read with the same OCR call as image attachments (shrunk on a copy
 
 `python -m src.evaluation.ocr_benchmark --funsd C:\Users\lompo\Documents\demo_files\funsd --sroie C:\Users\lompo\Documents\demo_files\sroie --photos C:\Users\lompo\scikit_learn_data\lfw_home\lfw_funneled`
 
-### Results
+### Results (2026-11-11)
 
-Pending.
+| | FUNSD forms (199) | SROIE receipts (347) | Photos without text (200) |
+|---|---|---|---|
+| True words found by OCR (median / over all words) | 57% / 54% | 80% / 75% | |
+| OCR words that are true (median) | 63% | 75% | |
+| Exact total in the OCR text | | 281 of 347 (81%) | |
+| Exact date in the OCR text | | 265 of 347 (76%) | |
+| Text kept by the filter | 170 of 199 (85%; 95% interval 80% to 90%) | 315 of 347 (91%; 87% to 93%) | 0 of 200 (0%; 0% to 2%) |
+| Seconds per image (median) | 0.31 | 0.45 | 0.04 |
+
+### Analysis
+
+- **OCR reads receipts better than forms:** three quarters of a receipt's words against about half of a form's. The FUNSD forms are old, noisy scans with handwriting and stamps. On receipts the exact total came through in 81% and the exact date in 76%, so a search for an amount or a date in an image attachment finds it about four times in five.
+- **The filter never kept photo noise:** 41 of the 200 photos gave 3 or more OCR words, and the readable-share rule dropped every one.
+- **The filter drops some documents:** 29 forms (15%) and 32 receipts (9%). Most of them were read badly anyway: the true words OCR found had a median of 32% (forms) and 33% (receipts) in the dropped ones, against 61% and 81% in the kept ones, and 10 receipts gave under 3 words. But 24 of the 546 documents (4%) had at least half their words read correctly and were still dropped; that is text an investigator would want.
+
+### Conclusion
+
+On public scans the OCR path works: receipts mostly come through, with their totals and dates, and the filter kept no photo noise. Its one cost is 4% of documents that were readable but dropped. Lowering the bar would be set on these 546 documents, so it would have to be measured on the 626 SROIE training receipts, which have not been used, and a new sample of photos.

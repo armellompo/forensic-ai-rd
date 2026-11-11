@@ -76,10 +76,17 @@ def collect_mailboxes(
         from src.ingestion.emails.attachment_text import read_attachments as attachment_reader
 
     paths = sorted(path for path in Path(source_root).rglob("*") if path.suffix.lower() == ".pst")
-    totals = {"mailboxes": len(paths), "messages": 0, "unreadable": 0, "attachments": 0, "attachments_read": 0, "attachment_blocks": 0}
+    totals = {"mailboxes": len(paths), "not_opened": 0, "messages": 0, "unreadable": 0, "attachments": 0, "attachments_read": 0, "attachment_blocks": 0}
 
     for path in paths:
-        summary = reader(path, source_root=source_root, output_directory=output_directory, attachment_directory=attachment_directory)
+        # A file named .pst that is not a mailbox (a test file, a damaged copy)
+        # is counted and passed over, so it does not stop the others.
+        try:
+            summary = reader(path, source_root=source_root, output_directory=output_directory, attachment_directory=attachment_directory)
+
+        except (ValueError, OSError):
+            totals["not_opened"] += 1
+            continue
         records = Path(output_directory) / safe_name(path.stem)
         counts = attachment_reader(records, attachment_directory, Path(work_directory) / safe_name(path.stem))
 
@@ -103,7 +110,8 @@ def main() -> None:
 
     totals = collect_mailboxes(arguments.source_root, arguments.output_directory, arguments.attachment_directory)
 
-    print("Mailboxes read:          ", totals["mailboxes"])
+    print("PST files found:         ", totals["mailboxes"])
+    print("Could not be opened:     ", totals["not_opened"])
     print("Messages:                ", totals["messages"])
     print("Unreadable messages:     ", totals["unreadable"])
     print("Attachments:             ", totals["attachments"])
