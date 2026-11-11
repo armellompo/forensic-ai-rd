@@ -1979,6 +1979,26 @@ Spreadsheet attachments are long: 62 attachments gave 8,464 text blocks, so the 
 
 The mailboxes stage stopped on its first file: a file named .pst in the evidence folder is not a mailbox (most likely a test file from building the PST reader), and the reader's error ended the stage. Such files are now counted ("could not be opened") and passed over, so one bad file does not stop the others.
 
+Run again (commit 1476fce), counts only:
+
+| mailboxes | |
+|---|---|
+| PST files found / could not be opened | 3 / 1 |
+| Messages (unreadable) | 101 (0) |
+| Attachments / with text (image metadata or OCR) | 22 / 8 |
+| Attachment text blocks added | 9 |
+
+| email_network | |
+|---|---|
+| People (by address or name) | 45 |
+| Sender-recipient pairs | 43 |
+| Messages without a sender / without recipients | 0 / 0 |
+| Placeholder dates | 0 |
+
+Both stages took 4.3 s. The two readable mailboxes are the supervisor's sample (100 messages) and a one-message test mailbox used when the PST reader was first built (2026-10-20). With 43 pairs for 101 messages, the sample is mostly mail its owner received, as the count-only check found (42 senders, 11 recipients; Experiment 40).
+
+**Entity stage on e-mail, tried first on 20 public harris-s messages (outside the project):** it read the e-mail records with no change, took 34 s for the 20 including loading the models, and skipped the PST reader's summary files, which have no file name or hash. The most frequent entities were the public dataset's licence footer (ZL Technologies, the Creative Commons address), which is in every public message and in no case mail; no entity came from the header's folder lines.
+
 ---
 
 ## Experiment 48 - OCR on Scanned Documents, and the OCR Filter
