@@ -766,7 +766,13 @@ def list_messages(
     file_name: str,
     card: dict[str, object],
 ) -> tuple[str, list[dict[str, object]], list[str]] | None:
-    """List messages by folder and people, from the headers; None if not a listing question."""
+    """List messages by folder and people, from the headers; None if not a listing question.
+
+    As with counts (Decision 46), a message where a person matches only in
+    part ("harris" for the owner Steven Harris, "spy" for Spy Conspirator)
+    is listed apart, with the forms found, not merged in or left out
+    (Experiment 51).
+    """
 
     request = list_request(question)
 
@@ -776,44 +782,83 @@ def list_messages(
     messages = load_messages(corpus_directory)
     owner = card.get("owner") or {}
     owner_forms = [form for form in [owner.get("owner")] + list(owner.get("sent_as") or []) if form]
+    rank = {"full": 2, "part": 1, None: 0}
 
-    def is_person(entry, wanted: str) -> bool:
+    def strength(entry, wanted: str) -> str | None:
+        if not entry:
+            return None
+
         if OWNER_WORDS.match(wanted.strip()):
-            return any(match_strength(entry, form) == "full" or entry_key(entry or {}).lower() == form.lower() for form in owner_forms)
+            if any(match_strength(entry, form) == "full" or entry_key(entry).lower() == form.lower() for form in owner_forms):
+                return "full"
 
-        return match_strength(entry, wanted) is not None
+            return "part" if any(match_strength(entry, form) == "part" for form in owner_forms) else None
 
-    def involved(email, wanted: str, role: str) -> bool:
+        return match_strength(entry, wanted)
+
+    def involved(email, wanted: str, role: str) -> tuple[str | None, list[str]]:
+        """The best strength among the sender (or the recipients), and the forms that matched only in part."""
+
         entries = [email.get("sender")] if role == "sender" else list(email.get("to") or []) + list(email.get("cc") or [])
+        found = [(strength(entry, wanted), entry) for entry in entries if entry]
+        best = max((value for value, _ in found), key=lambda value: rank[value], default=None)
+        partial = [entry_key(entry) for value, entry in found if value == "part"] if best == "part" else []
 
-        return any(entry and is_person(entry, wanted) for entry in entries)
+        return best, partial
 
-    def kept(message) -> bool:
+    def weakest(*results) -> tuple[str | None, list[str]]:
+        values = [value for value, _ in results]
+
+        if None in values:
+            return None, []
+
+        return ("part" if "part" in values else "full"), [form for _, forms in results for form in forms]
+
+    def kept(message) -> tuple[str | None, list[str]]:
         email = message["email"]
 
         if "folder" in request:
             name = str(email.get("folder") or "").rsplit("/", 1)[-1].strip().lower()
 
             if name != request["folder"].lower():
-                return False
+                return None, []
+
+        result = ("full", [])
 
         if "between" in request:
             first, second = request["between"]
+            options = [
+                weakest(involved(email, first, "sender"), involved(email, second, "recipient")),
+                weakest(involved(email, second, "sender"), involved(email, first, "recipient")),
+            ]
+            best = max(options, key=lambda option: rank[option[0]])
+            result = weakest(result, best)
 
-            if not ((involved(email, first, "sender") and involved(email, second, "recipient"))
-                    or (involved(email, second, "sender") and involved(email, first, "recipient"))):
-                return False
+        if "sender" in request:
+            result = weakest(result, involved(email, request["sender"], "sender"))
 
-        if "sender" in request and not involved(email, request["sender"], "sender"):
-            return False
+        if "recipient" in request:
+            result = weakest(result, involved(email, request["recipient"], "recipient"))
 
-        if "recipient" in request and not involved(email, request["recipient"], "recipient"):
-            return False
+        return result
 
-        return True
+    full, part = [], []
+    forms = Counter()
 
-    found = [message for message in messages if kept(message)]
-    found.sort(key=lambda message: (time_order(message["email"]) is None, time_order(message["email"]) or ""))
+    for message in messages:
+        value, partial = kept(message)
+
+        if value == "full":
+            full.append(message)
+
+        elif value == "part":
+            part.append(message)
+            forms.update(set(partial))
+
+    def in_time(found):
+        return sorted(found, key=lambda message: (time_order(message["email"]) is None, time_order(message["email"]) or ""))
+
+    full, part = in_time(full), in_time(part)
     described = []
 
     if "folder" in request:
@@ -834,27 +879,59 @@ def list_messages(
     if any(OWNER_WORDS.match(value.strip()) for value in list(request.get("between") or []) + [request.get("sender", ""), request.get("recipient", "")] if value):
         notes.append(f"“The suspect” or “the owner” was read as the mailbox's most likely owner: {owner.get('owner')} (from {owner.get('evidence')}).")
 
-    if not found:
+    if forms:
+        notes.append("With only part of a name, which may or may not be the same person: " + "; ".join(f"{form} ({count})" for form, count in forms.most_common(6)) + ".")
+
+    if not full and not part:
         return f"No message in {file_name}{scope} was found. All {len(messages)} messages were checked.", [], notes
 
+    # Sources: the full matches first, and at least two partial ones when there are some.
+    shown_full = full[: MESSAGES_LISTED - min(2, len(part))]
+    shown_part = part[: MESSAGES_LISTED - len(shown_full)]
     passages = [
         {"evidence": " ".join(str(message["blocks"][0]["normalized_text"]).split())[:400], "location_label": message["message_label"]}
-        for message in found[:MESSAGES_LISTED]
+        for message in shown_full + shown_part
     ]
-    lines = []
 
-    for number, message in enumerate(found[:LISTED_IN_ANSWER], start=1):
-        email = message["email"]
-        recipients = [person(entry) for entry in email.get("to") or []]
-        source = f" [Source {number}]" if number <= len(passages) else ""
-        lines.append(
-            f"{number}. {precise_time(email)}, from {person(email.get('sender'))} to {', '.join(recipients) or 'no recipient listed'}, "
-            f"“{' '.join(str(email.get('subject') or '').split()) or 'no subject'}” ({str(email.get('folder') or 'unknown').rsplit('/', 1)[-1]}){source}"
+    def lines(found, shown, first_source, limit):
+        result = []
+
+        for number, message in enumerate(found[:limit], start=1):
+            email = message["email"]
+            recipients = [person(entry) for entry in email.get("to") or []]
+            source = f" [Source {first_source + number - 1}]" if number <= len(shown) else ""
+            result.append(
+                f"{number}. {precise_time(email)}, from {person(email.get('sender'))} to {', '.join(recipients) or 'no recipient listed'}, "
+                f"“{' '.join(str(email.get('subject') or '').split()) or 'no subject'}” ({str(email.get('folder') or 'unknown').rsplit('/', 1)[-1]}){source}"
+            )
+
+        if len(found) > limit:
+            result.append(f"…and {len(found) - limit} more.")
+
+        return result
+
+    partial_limit = min(len(part), 10)
+    full_limit = LISTED_IN_ANSWER - partial_limit
+    found_forms = "; ".join(f"“{form}” ({count})" for form, count in forms.most_common(4))
+
+    if full:
+        answer = f"{len(full)} of the {len(messages)} messages in {file_name}{scope}, in time order:\n" + "\n".join(lines(full, shown_full, 1, full_limit))
+
+        if part:
+            answer += (
+                f"\n\n{len(part)} more {'was' if len(part) == 1 else 'were'} found where a name matches only in part, "
+                f"{found_forms}, which may or may not be the same person:\n"
+                + "\n".join(lines(part, shown_part, len(shown_full) + 1, partial_limit))
+            )
+
+    else:
+        answer = (
+            f"No message in {file_name}{scope} matches every name in full. {len(part)} of the {len(messages)} messages match "
+            f"where a name matches only in part, {found_forms}, which may or may not be the same person:\n"
+            + "\n".join(lines(part, shown_part, 1, LISTED_IN_ANSWER))
         )
 
-    more = f"\n…and {len(found) - LISTED_IN_ANSWER} more." if len(found) > LISTED_IN_ANSWER else ""
-
-    return f"{len(found)} of the {len(messages)} messages in {file_name}{scope}, in time order:\n" + "\n".join(lines) + more, passages, notes
+    return answer, passages, notes
 
 
 def entry_key(

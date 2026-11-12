@@ -110,17 +110,41 @@ class TestListingQuestions(
         self.assertIsNone(list_request("Show the e-mail address of the owner"))
         self.assertIsNone(list_request("How many emails did Spy send?"))
 
-    def test_messages_between_the_owner_and_someone_are_listed_in_time_order(
+    def test_messages_between_the_owner_and_someone_are_listed_with_partial_names_apart(
         self,
     ):
         answer, passages, notes = list_messages("List the e-mails between the suspect and Spy Conspirator.", self.corpus, "box.ost", self.card)
 
-        self.assertTrue(answer.startswith("4 of the 5 messages in box.ost between “the suspect” and “Spy Conspirator”, in time order:"))
+        # Full matches: Spy's own address. Apart: the suspect's mail to a bare "spy".
+        self.assertTrue(answer.startswith("2 of the 5 messages in box.ost between “the suspect” and “Spy Conspirator”, in time order:"))
         self.assertIn("1. 23 Mar 2015 17:29 UTC, from spy to iaman, “Hello, Iaman” (Inbox) [Source 1]", answer)
-        self.assertIn("4. 24 Mar 2015 21:05 UTC, from iaman to spy, “Done” (Deleted Items) [Source 4]", answer)
+        self.assertIn("2 more were found where a name matches only in part, “spy” (2), which may or may not be the same person:", answer)
+        self.assertIn("2. 24 Mar 2015 21:05 UTC, from iaman to spy, “Done” (Deleted Items) [Source 4]", answer)
         self.assertNotIn("Lunch", answer)
         self.assertEqual(len(passages), 4)
         self.assertIn("most likely owner: iaman.informant@nist.gov", notes[1])
+        self.assertEqual(notes[2], "With only part of a name, which may or may not be the same person: spy (2).")
+
+    def test_the_owner_stored_by_a_short_form_is_listed_apart(
+        self,
+    ):
+        short = record("m6", {"name": None, "email": "informant"}, [SPY], "From the laptop", "2015-03-25T08:00:00+00:00", "Root/Drafts")
+        (self.root / "messages" / "m6.email.json").write_text(json.dumps(short), encoding="utf-8")
+        card = prepare_mailbox(self.root / "messages", self.root / "corpus2", "iaman.informant@nist.gov.ost")
+
+        answer, _, _ = list_messages("Show me the messages from the owner.", self.root / "corpus2", "box.ost", card)
+
+        self.assertTrue(answer.startswith("2 of the 6 messages in box.ost sent by “the owner”"))
+        self.assertIn("1 more was found where a name matches only in part, “informant” (1)", answer)
+
+    def test_a_named_person_with_every_name_in_full_has_no_partial_section(
+        self,
+    ):
+        answer, _, notes = list_messages("Show me the messages from Spy Conspirator.", self.corpus, "box.ost", self.card)
+
+        self.assertTrue(answer.startswith("2 of the 5 messages in box.ost sent by “Spy Conspirator”"))
+        self.assertNotIn("only in part", answer)
+        self.assertEqual(len(notes), 1)
 
     def test_messages_in_a_folder_are_listed(
         self,
@@ -151,7 +175,7 @@ class TestListingQuestions(
         )
 
         self.assertIn("Listed by code", notes[0])
-        self.assertIn("4 of the 5 messages", answer)
+        self.assertIn("2 of the 5 messages", answer)
 
 
 if __name__ == "__main__":

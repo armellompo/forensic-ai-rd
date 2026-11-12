@@ -2145,6 +2145,14 @@ Scored once, with no changes after seeing the result.
 
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_owner_list_questions.json`
 
-### Results
+### Results (2026-11-12, scored once, as run)
 
-Pending.
+Passed 9 of 10 (90%, 95% interval 60% to 98%): the owner of all three mailboxes (3 of 3), every folder listing (3 of 3) and every listing by sender (2 of 2), and one of the two listings between two people. Every answer cited its sources. The listings, answered by code, took a median of 0.3 s.
+
+The miss is the one foreseen when the expected numbers were counted: between the owner of harris-s and Mary Kay Miller the code listed 10 messages, those that carry the owner's full name, and left out the 2 in which he is stored only as "harris". The owner is found from the mail he receives ("Harris Steven"), and this mailbox has no sent folder from which his short form could be learnt.
+
+### Analysis
+
+Listing applies two rules where counts apply one (Decision 46): for "the owner" it takes only full matches, and for a named person it takes partial matches too, without saying so. Both should do what counts do: list the messages with the full name, and give apart those with only part of it, with the forms found, so the investigator decides.
+
+**Change made after the test (not measured on it; Decision 46, update):** listings now do this. The harris-s question gives the 10 messages with the owner's full name, then "2 more were found where a name matches only in part, “harris” (2) ... which may or may not be the same person", so all 12 are shown and the 2 are flagged. The test still counts it as missed, since it expects one list of 12, and these questions have now been seen.
