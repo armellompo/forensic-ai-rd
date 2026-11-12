@@ -2173,6 +2173,17 @@ Listing applies two rules where counts apply one (Decision 46): for "the owner" 
 
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_table_deep_questions.json`
 
-### Results
+### Results (2026-11-12, scored once, as run)
 
-Pending.
+Passed 3 of 7 (43%, 95% interval 16% to 75%): 1 of the 4 table questions (the July 2000 volume scheduled at SOCAL Needles) and 2 of the 3 deep ones (the annex governing Performance Assurance, the return of Confidential Information). Answers with citations: 6 of 7. Median 51.3 s per question, the mailboxes being read again with the new tables.
+
+### Analysis
+
+After scoring, each missed attachment's message was checked without the model: was the answer in the part of the message shown, with the paragraphs the question's words pick?
+
+- **Shown but misread (2).** tbl-01: the row "Total Current Month Variance: Estimate $15.122; Forecast $15.272; Variance $0.148" was shown, and the answer gave the estimate; the question was also ambiguous, since "Variance" names both the row and a column. tbl-04: deal VZ7397.1's row, with "Price US 3.00000", was shown among other deals, and the answer said the price was not stated. Long rows of paired values are hard for the model to read.
+- **Not shown (2).** deep-01: the definition of a British Thermal Unit is paragraph 25 of a 67-paragraph agreement; the paragraphs picked were those sharing the agreement's own title words (Questar, Southern Trails, hub, interconnect, agreement), which are in many of its paragraphs, while the rare words that point to the answer counted no more. tbl-02: the question says "March 2001" and the spreadsheet "Mar-01", so the right row shared no more words with the question than the other months' rows.
+
+### Conclusion
+
+Keeping headings with table rows put the values where the model can see them, but in two of four cases it then read the wrong one or none. The paragraph picking should weight a word by how rare it is within the message (a word in every paragraph of an agreement says little), and month and year written differently ("March 2001", "Mar-01", "3/2001") should match. Both are to be measured on new questions.
