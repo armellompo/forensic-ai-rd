@@ -2127,3 +2127,24 @@ Passed 8 of 12 again, with a different 8. The listing (leak-05) and Deleted Item
 - **leak-11** ("What did Spy Conspirator say after receiving the sample?") passed before and now quoted his earlier message ("Good, job.") instead of his reply to the sample ("Okay, I got it."): the answers vary from run to run. leak-08 is the same miss as before (the answer is quoted further down a reply than the part shown).
 
 Since the changes were built from these questions, the fair measure is new owner and listing questions on mail they were not set on.
+
+---
+
+## Experiment 51 - Owner and Listing Questions on Mail They Were Not Built On
+
+### Setup (2026-11-12)
+
+10 questions on the three public mailboxes (src/evaluation/file_qa_mail_owner_list_questions.json): whose mailbox it is (3, answered by the model from the card), and listing (7, answered by code): the messages in a folder, from a person, or between two people, one of them "the owner". The owner and listing code was built on the NIST mailbox (Experiment 50) and had not been run on these questions. Expected numbers were counted by plain text matching over the PST reader's records, not with the listing code:
+
+- harris-s Drafts 12; bailey-s Sent Items 15; south-s Drafts 7;
+- messages from Sara Shackleton (bailey-s) 31, from Miki Bode (south-s) 8;
+- between Sara Shackleton and Louis Dicarlo (bailey-s) 35;
+- between the owner of harris-s and Mary Kay Miller 12, counting the owner's messages stored under "harris" alone; 10 of them carry his full name.
+
+Scored once, with no changes after seeing the result.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_owner_list_questions.json`
+
+### Results
+
+Pending.

@@ -1,0 +1,16 @@
+{
+  "description": "Questions on the mailbox's owner and on listing messages, about three public Outlook mailboxes (zl_harris-s_000.pst, zl_bailey-s_000.pst, zl_south-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-12, after the owner and listing code was built on the NIST mailbox (Experiment 50) and before it was run on these questions; expected numbers were counted independently, by plain text matching over the PST reader's records. Scored once, with no changes after seeing the results (Experiment 51).",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {"id": "own-01", "file": "zl_harris-s_000.pst", "category": "owner", "question": "Whose mailbox is this?", "expect": [["harris"]]},
+    {"id": "own-02", "file": "zl_bailey-s_000.pst", "category": "owner", "question": "Whose mailbox is this?", "expect": [["bailey", "susan"]]},
+    {"id": "own-03", "file": "zl_south-s_000.pst", "category": "owner", "question": "Who owns this mailbox?", "expect": [["south", "steven"]]},
+    {"id": "list-01", "file": "zl_harris-s_000.pst", "category": "folder", "question": "Which messages are in the Drafts folder?", "expect": [["12 of the"]]},
+    {"id": "list-02", "file": "zl_harris-s_000.pst", "category": "between", "question": "List the e-mails between the owner and Mary Kay Miller.", "expect": [["12 of the"]]},
+    {"id": "list-03", "file": "zl_bailey-s_000.pst", "category": "folder", "question": "Which messages are in the Sent Items folder?", "expect": [["15 of the"]]},
+    {"id": "list-04", "file": "zl_bailey-s_000.pst", "category": "from", "question": "Show me the messages from Sara Shackleton.", "expect": [["31 of the"]]},
+    {"id": "list-05", "file": "zl_bailey-s_000.pst", "category": "between", "question": "List the e-mails between Sara Shackleton and Louis Dicarlo.", "expect": [["35 of the"]]},
+    {"id": "list-06", "file": "zl_south-s_000.pst", "category": "folder", "question": "Which messages are in the Drafts folder?", "expect": [["7 of the"]]},
+    {"id": "list-07", "file": "zl_south-s_000.pst", "category": "from", "question": "Show me the messages from Miki Bode.", "expect": [["8 of the"]]}
+  ]
+}
