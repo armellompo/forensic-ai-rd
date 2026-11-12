@@ -2156,3 +2156,23 @@ The miss is the one foreseen when the expected numbers were counted: between the
 Listing applies two rules where counts apply one (Decision 46): for "the owner" it takes only full matches, and for a named person it takes partial matches too, without saying so. Both should do what counts do: list the messages with the full name, and give apart those with only part of it, with the forms found, so the investigator decides.
 
 **Change made after the test (not measured on it; Decision 46, update):** listings now do this. The harris-s question gives the 10 messages with the owner's full name, then "2 more were found where a name matches only in part, “harris” (2) ... which may or may not be the same person", so all 12 are shown and the 2 are flagged. The test still counts it as missed, since it expects one list of 12, and these questions have now been seen.
+
+---
+
+## Experiment 52 - Tables, and Reaching Inside Long Messages
+
+### Changes (2026-11-12), from the misses of Experiments 46 and 49
+
+- **Table rows keep their headings** (src/ingestion/emails/attachment_text.py). A Word table row or a spreadsheet row is written with each value next to its column heading ("Buyer NOBLEGASMARKET; Seller ENA; Deal No. QR4832.1; ..."), and a row label under an empty corner cell leads its row. Spreadsheets are read cell by cell from LibreOffice's HTML. A table typed as text under a row of years ("2002 2003 2004 2005 2006") is paired the same way: "San Juan Lateral: 2002 95%; 2003 95%; 2004 93%; 2005 90%; 2006 76%", the row of Experiment 46's miss, which turned out to be lines of text, not a Word table. A form laid out in a grid ("COUNTERPARTY: ... ADDRESS: ...") is left as it is: pairing is used only when most rows fill most columns, since it scrambled the barge line's credit worksheet on a first try.
+- **The paragraphs a question needs** (src/rag/mailbox.py): within each message shown, the paragraphs sharing the most words with the question (at least two) are picked along with those the search found, attachments included; and each paragraph found now brings only the line above it (when it says who wrote it) and the paragraph after it, so a second paragraph is not crowded out by the first one's surroundings.
+- Mailboxes read before are read again on their next question (corpus version 5).
+
+### Test (2026-11-12)
+
+7 questions on attachments not used in Experiment 46 (src/evaluation/file_qa_mail_table_deep_questions.json), from a seeded sample (seed 2033): 4 on values in tables (two spreadsheets of monthly variances and gas flows, a deal list) and 3 on facts more than 350 words into long agreements and confirmations. Each answer's words are in an attachment and in no message body; a first choice (a revenue forecast) was also in two message bodies and was dropped. Scored once.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_table_deep_questions.json`
+
+### Results
+
+Pending.

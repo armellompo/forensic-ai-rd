@@ -124,15 +124,154 @@ def pdf_parts(
     return parts
 
 
+# A table row read as plain text loses its column headings ("San Juan
+# Lateral 95% 95% 93% 90% 76%"), so a question about one column cannot be
+# answered (Experiment 46). Each row is written with its headings instead:
+# "San Juan Lateral: 2002 95%; 2003 95%; ...".
+def table_lines(
+    rows: list[list[str]],
+) -> list[str]:
+    """Rows of one table as lines, each value paired with its column heading where there is one."""
+
+    rows = [[" ".join(str(cell).split()) for cell in row] for row in rows]
+    rows = [row for row in rows if any(row)]
+
+    if len(rows) < 2:
+        return [" | ".join(cell for cell in row if cell) for row in rows]
+
+    width = max(len(row) for row in rows)
+    header_index = next((index for index, row in enumerate(rows) if sum(bool(cell) for cell in row) >= max(2, width // 2)), None)
+
+    if header_index is None:
+        return [" | ".join(cell for cell in row if cell) for row in rows]
+
+    header = rows[header_index] + [""] * (width - len(rows[header_index]))
+    lines = [" | ".join(cell for cell in row if cell) for row in rows[: header_index + 1]]
+
+    # Only a data table, where most rows fill most columns, is paired; a form
+    # laid out in a grid ("DEAL DATE: ... ADDRESS: ...") would be scrambled.
+    filled = [sum(bool(cell) for cell in row) for row in rows[header_index + 1 :]]
+    columns = sum(bool(cell) for cell in header)
+
+    if sum(count >= 0.6 * columns for count in filled) < 0.6 * len(filled):
+        return [" | ".join(cell for cell in row if cell) for row in rows]
+
+    for row in rows[header_index + 1 :]:
+        row = row + [""] * (width - len(row))
+        label = row[0] if row[0] and not header[0] else ""
+        cells = row[1:] if label else row
+        names = header[1:] if label else header
+        pairs = [f"{name} {value}" if name else value for name, value in zip(names, cells) if value]
+
+        if pairs:
+            lines.append((f"{label}: " if label else "") + "; ".join(pairs))
+
+    return lines
+
+
+YEAR_LIKE = re.compile(r"^(?:(?:19|20)\d{2}|Q[1-4]|FY\d{2,4})$", re.IGNORECASE)
+VALUE_LIKE = re.compile(r"^[-+$(]?\d[\d,.]*%?\)?$")
+
+
+def pair_text_tables(
+    lines: list[str],
+) -> list[str]:
+    """A table typed as text under a row of years ("2002 2003 2004"): each value paired with its year.
+
+    Rows are lines that end with as many numbers as there are years; the
+    first line that does not ends the table.
+    """
+
+    result, header = [], None
+
+    for line in lines:
+        tokens = line.split()
+
+        if len(tokens) >= 3 and all(YEAR_LIKE.match(token) for token in tokens):
+            header = tokens
+            result.append(line)
+            continue
+
+        if header and len(tokens) > len(header) and all(VALUE_LIKE.match(token) for token in tokens[-len(header) :]):
+            label = " ".join(tokens[: -len(header)])
+            result.append(f"{label}: " + "; ".join(f"{year} {value}" for year, value in zip(header, tokens[-len(header) :])))
+            continue
+
+        header = None
+        result.append(line)
+
+    return result
+
+
 def docx_parts(
     path: Path,
 ) -> list[dict[str, str]]:
     from src.ingestion.documents.docx_reader import extract_docx_record
 
     record = extract_docx_record(path, source_root=path.parent)
-    text = "\n\n".join(str(block.get("normalized_text") or "") for block in record.get("blocks") or [])
+    paragraphs = []
+    table, rows = None, []
 
-    return split_parts(text)
+    def flush():
+        if rows:
+            paragraphs.extend(table_lines(rows))
+            rows.clear()
+
+    for block in record.get("blocks") or []:
+        if block.get("block_type") == "table_row":
+            if block.get("table_number") != table:
+                flush()
+                table = block.get("table_number")
+
+            rows.append(str(block.get("raw_text") or block.get("normalized_text") or "").split(" | "))
+            continue
+
+        flush()
+        table = None
+        paragraphs.append(str(block.get("normalized_text") or ""))
+
+    flush()
+
+    return split_parts("\n\n".join(pair_text_tables(paragraphs)))
+
+
+def html_tables(
+    html: str,
+) -> list[list[list[str]]]:
+    """Every table in an HTML page as rows of cell texts."""
+
+    from html.parser import HTMLParser
+
+    class Tables(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.tables, self.row, self.cell = [], None, None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "table":
+                self.tables.append([])
+            elif tag == "tr" and self.tables:
+                self.row = []
+            elif tag in ("td", "th") and self.row is not None:
+                self.cell = []
+
+        def handle_endtag(self, tag):
+            if tag in ("td", "th") and self.cell is not None and self.row is not None:
+                self.row.append(" ".join("".join(self.cell).split()))
+                self.cell = None
+            elif tag == "tr" and self.row is not None and self.tables:
+                self.tables[-1].append(self.row)
+                self.row = None
+
+        def handle_data(self, data):
+            if self.cell is not None:
+                self.cell.append(data)
+
+    parser = Tables()
+    parser.feed(html)
+    parser.close()
+
+    return [table for table in parser.tables if table]
 
 
 def html_parts(
@@ -140,8 +279,12 @@ def html_parts(
 ) -> list[dict[str, str]]:
     from src.ingestion.emails.pst_ingest import html_to_text
 
-    # Table cells end with a tab, so a spreadsheet's rows keep their columns apart.
-    html = re.sub(r"</t[dh]>", "\t", decode(path.read_bytes()), flags=re.IGNORECASE)
+    html = decode(path.read_bytes())
+    tables = html_tables(html)
+
+    # A spreadsheet saved as HTML: each sheet's table, rows paired with their headings.
+    if tables:
+        return split_parts("\n\n".join(line for table in tables for line in table_lines(table)))
 
     return split_parts(html_to_text(html))
 

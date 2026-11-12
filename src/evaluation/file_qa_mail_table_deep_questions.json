@@ -1,0 +1,13 @@
+{
+  "description": "Questions on values in attachment tables and on facts deep inside long attachments, about two public Outlook mailboxes (zl_harris-s_000.pst and zl_bailey-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-12 from a seeded sample (seed 2033) of attachments not used in Experiment 46, after the table and paragraph changes of Experiment 52 were built and before they were run on these questions; each answer's words were checked to be in an attachment and in no message body. Scored once (Experiment 52).",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {"id": "tbl-01", "file": "zl_harris-s_000.pst", "category": "table", "question": "In the spreadsheet sharris1001wk3.xls, what is the Total Current Month Variance?", "expect": [["0.148"]]},
+    {"id": "tbl-02", "file": "zl_harris-s_000.pst", "category": "table", "question": "According to the USGT west flows spreadsheet, how much was nominated at SOCAL Needles for March 2001?", "expect": [["3,990,862", "3990862"]]},
+    {"id": "tbl-03", "file": "zl_harris-s_000.pst", "category": "table", "question": "According to the USGT west flows spreadsheet, how much was scheduled at SOCAL Needles for July 2000?", "expect": [["137,405", "137405"]]},
+    {"id": "tbl-04", "file": "zl_bailey-s_000.pst", "category": "table", "question": "What is the price of the Noble Gas Marketing deal VZ7397.1?", "expect": [["3.00"]]},
+    {"id": "deep-01", "file": "zl_harris-s_000.pst", "category": "deep", "question": "How does the Questar Southern Trails hub interconnect agreement define a British Thermal Unit?", "expect": [["fifty-nine", "59"]]},
+    {"id": "deep-02", "file": "zl_bailey-s_000.pst", "category": "deep", "question": "Under the confirmation with American Commercial Barge Line, which annex governs the Performance Assurance the counterparty must maintain?", "expect": [["b-1"]]},
+    {"id": "deep-03", "file": "zl_bailey-s_000.pst", "category": "deep", "question": "Under the New Dominion confidentiality agreement, what must happen to written Confidential Information when the Disclosing Party asks?", "expect": [["return"]]}
+  ]
+}

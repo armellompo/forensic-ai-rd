@@ -28,8 +28,8 @@ from pathlib import Path
 
 CARD_VERSION = 5
 # The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text), 3 image attachments,
-# 4 descriptions of image attachments by the vision model.
-MAILBOX_VERSION = 4
+# 4 descriptions of image attachments by the vision model, 5 table rows with their headings.
+MAILBOX_VERSION = 5
 CARD_FILE = "mailbox.json"
 
 SUBJECT_CHARACTERS = 70
@@ -1119,6 +1119,10 @@ def message_window(
         order.append(position)
         opening += size
 
+    # Each paragraph found comes with the line above it when that line says
+    # who wrote it, and with the paragraph after it; only then the rest, so a
+    # second paragraph found is not crowded out by the first one's
+    # surroundings (Experiments 46 and 49).
     for number in focus:
         found = next((position for position, block in enumerate(blocks) if block.get("block_number") == number), None)
 
@@ -1128,7 +1132,7 @@ def message_window(
         if found > 0 and texts[found - 1].startswith("[Earlier message from"):
             order.append(found - 1)
 
-        order.extend(range(found, len(blocks)))
+        order.extend(range(found, min(found + 2, len(blocks))))
 
     order.extend(range(len(blocks)))
 
@@ -1178,6 +1182,29 @@ def message_window(
     ] if header else []
 
     return "\n".join(notes + lines) or "(no text)"
+
+
+KEYWORD_FOCUS = 2
+KEYWORD_FOCUS_TERMS = 2
+
+
+def keyword_focus(
+    message: dict[str, object],
+    query: str,
+    boilerplate: set[str],
+) -> list[int]:
+    """The message's paragraphs (attachments included) sharing the most words with the query, best first."""
+
+    wanted = set(search_terms(query))
+    scored = []
+
+    for block in body_blocks(message, boilerplate):
+        shared = len(wanted & set(search_terms(block_text(block))))
+
+        if shared >= KEYWORD_FOCUS_TERMS:
+            scored.append((-shared, block.get("block_number")))
+
+    return [number for _, number in sorted(scored)[:KEYWORD_FOCUS]]
 
 
 def as_message_passage(
@@ -1267,7 +1294,9 @@ def message_passages(
 
     for number, _ in sorted(scores.items(), key=lambda item: (-item[1], item[0])):
         message = by_number[number]
-        text = message_window(message, focus.get(number, []), boilerplate)
+        # The paragraphs the search found, then those sharing the most words with the query.
+        wanted = focus.get(number, [])[:2] + [block for block in keyword_focus(message, query, boilerplate) if block not in focus.get(number, [])[:2]]
+        text = message_window(message, wanted, boilerplate)
 
         copy = next((position for position, passage in enumerate(passages) if overlap(text, passage["evidence"]) >= DUPLICATE_SHARE), None)
 
