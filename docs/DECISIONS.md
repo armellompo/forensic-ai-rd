@@ -579,3 +579,5 @@ A file made on request holds what the page answered, written by code: a list or 
 A timeline of messages is built from the headers by code, like counts and listings (Decisions 39 and 46), because times, senders and recipients are exact there; only "what was said" comes from the message itself, as the sender's first words. A timeline of a document is the model's reading of dated passages, and is labelled so.
 
 No new package was added: the spreadsheet is written as Office Open XML directly, the CSV file with a byte-order mark so Excel reads its accents, the PDF with PyMuPDF and the Word file with python-docx, all already used by the project.
+
+Update (2026-11-15): a document's timeline stays the model's reading, but what code can check is checked before it is shown: citations must name a passage that was given, times are taken from the cited passage, an event given twice is merged, and the events are put in date and time order (Experiment 54). An answer that repeats itself is not shown at all.

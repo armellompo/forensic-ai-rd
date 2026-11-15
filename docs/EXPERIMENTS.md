@@ -2218,3 +2218,49 @@ These were run on the mailbox the listing code was built on (Experiment 50), so 
 
 - Document timelines need the model, which was not running: they are to be measured on documents with known dates, with questions not used to build them.
 - Whether investigators find the files useful as they are: the first look is the supervisor's.
+
+
+---
+
+## Experiment 54 - Timelines of Documents, Checked by Code
+
+### What the first run showed (2026-11-15)
+
+Asked "Create a timeline of the events" about the fictional incident report (a public demo file whose text has its own timeline of 8 events), the model answered 6 lines with four problems:
+
+- **A citation to a passage that was not given:** "[Source 10]", with 9 passages. The sixth passage was labelled "Paragraph 10"; the model most likely took that for the source number.
+- **One event twice:** the guard seeing the van, once without a time and once at 02:10.
+- **Wrong order within a day:** 07:40 before 02:10; and the gate entry's time (22:15) was left out though its passage gives it.
+- **3 of the report's 8 timeline events missing** (02:25 CCTV, 06:30 cleaner, 13 October van traced). They never reached the model: passages were chosen by how many dates they held, and only years counted, so the one-line timeline entries (one year each) lost to the summary paragraphs. Of the 8 entries, 2 were among the passages.
+
+On the page, a mailbox timeline (answered by code) took 20.1 s to answer: the answer function loaded the search libraries before anything else, which takes 10.5 s on a warm start, though counts, lists and timelines answered by code need none of them.
+
+### Changes
+
+- **Timelines of documents move to src/rag/timelines.py.** The model's lines are read as events, then checked by code: a time given after the date ("12 October 2026 — 07:40 — ...") joins the date; a missing time is added when the cited passage gives exactly one right after the same date ("11 October 2026, 22:15: ..."); two lines on the same day that share at least 60% of their words, and do not give two different times, are one event; and when every date can be read, the events are put in date and time order. Dates written only in numbers ("3/4/2015") are not read, since the day and the month cannot be told apart. The answer is rewritten from the events, and the note says what the code did.
+- **Passages for a document timeline:** times count as well as dates, and passages are taken up to 1,100 words (at most 14) instead of six. On the report, the passages now hold all 8 timeline entries.
+- **Citations to passages that were not given** are removed from any answer, and the sentence is cited again where a passage is close (as for uncited answers, Decision 36); the answer says so.
+- **The search libraries load only when needed,** and the page loads them in the background when it starts.
+
+Replayed through the new code, the model's answer from the first run becomes, in order: 11 October 22:15 gate entry [5], 12 October 02:10 the van [6], 12 October 07:40 the report [1], 14 October the arrest [3], 15 October the charge [4]. This is a development check on the answer the changes were built from.
+
+### Fresh check (2026-11-15, scored once, as run)
+
+Two documents not used to build the changes, with the expected events written down before the run: the public Katz v. United States opinion (28 pages; its own dates are argued 17 October 1967 and decided 18 December 1967) and a fictional witness statement written for this check (9 events, given out of order, in different forms, one only as "23:52 the night before").
+
+| Document | Required events found | Wrong events | Order | Citations | Answering |
+|---|---|---|---|---|---|
+| Witness statement | 8 of 9 | 0 | right | all to the right passage | 90.8 s |
+| Katz v. United States | 0 of 2 | (none listed) | none | none | 129.6 s |
+
+On the statement, the model placed "23:52 the night before" on 3 March, and missed only "statement taken on 9 March", whose passage it was given. On Katz, it wrote "1928, 1942, 1967, 1967, ..." until it was stopped, with no event and no citation. Its passages were dense with years: the running head "OCTOBER TERM, 1967" on each page and the years of the cases the opinion cites.
+
+Two documents and one question each: this says the approach works on a narrative with dated events and fails on a legal opinion, not how often either happens.
+
+### Changes after the fresh check (not measured on it)
+
+- **An answer that repeats itself** (one word over 40% of a long answer, or fewer than one word in ten distinct) is not shown; the page says the model could not answer and suggests a narrower question.
+- **A date found in at least 30% of a document's passages** (a running head) no longer counts when choosing passages for a timeline.
+- An empty time left by the model ("2019, —") no longer leaves a comma, and the note says the events were reordered only when they were.
+
+These are to be measured on documents not yet used, including another court opinion.

@@ -497,10 +497,16 @@ def main() -> None:
         port=arguments.port,
     )
 
-    # Load the face, object and splice models now, so the first photo
-    # question does not wait for them.
+    # Load the search libraries, then the face, object and splice models,
+    # now, so the first question does not wait for them (one thread, so
+    # they do not import the same libraries at once).
+    def warm_up() -> None:
+        import src.rag.forensic_rag  # noqa: F401
+
+        get_photo_tools()
+
     threading.Thread(
-        target=get_photo_tools,
+        target=warm_up,
         daemon=True,
     ).start()
 

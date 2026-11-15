@@ -34,11 +34,13 @@ The corpus RAG and its evaluation are unchanged.
 
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from difflib import get_close_matches
 from pathlib import Path
 
 import numpy as np
+
+from src.rag.timelines import TIMELINE_ASKED, TIMELINE_HINT, tidy_timeline, timeline_answer, timeline_events, timeline_passages
 
 
 ANSWER_TOKENS = 400
@@ -223,49 +225,6 @@ MAILBOX_READING_HINT = (
     "The mailbox card names the mailbox's most likely owner; a question about “the suspect” or “the user” without a "
     "name is usually about that owner."
 )
-
-# A timeline of a document (a report, a contract, a statement) needs the
-# model to read the events; asked for one line per dated event, its answer
-# can be drawn as a timeline. A mailbox's timeline comes from the headers
-# (src/rag/mailbox.timeline_messages).
-TIMELINE_ASKED = re.compile(
-    r"\b(?:time ?line|chronolog\w*|sequence of events|in (?:chronological|time) order|what happened when)\b",
-    re.IGNORECASE,
-)
-TIMELINE_HINT = (
-    "The question asks for a timeline. Answer with the dated events the passages state, oldest first, one event per "
-    "line, each in the form: date — what happened [Source n]. Write each date as the passage gives it. Leave out "
-    "events without a date. Do not add events the passages do not state."
-)
-TIMELINE_LINE = re.compile(r"^\s*(?:[-*•]|\d{1,3}[.)])?\s*\**(?P<when>[^—–]{3,60}?)\**\s+(?:[—–]|-)\s+(?P<what>.+?)\s*$")
-TIMELINE_COLON_LINE = re.compile(r"^\s*(?:[-*•]|\d{1,3}[.)])?\s*\**(?P<when>[^:]{3,40}?\d[^:]{0,20}?)\**:\s+(?P<what>.+?)\s*$")
-
-
-def timeline_events(
-    answer: str,
-) -> list[dict[str, object]]:
-    """The answer's "date — what happened [Source n]" lines as timeline events, in the model's order."""
-
-    events = []
-
-    for line in answer.splitlines():
-        found = TIMELINE_LINE.match(line) or TIMELINE_COLON_LINE.match(line)
-
-        if not found or not re.search(r"\d", found.group("when")):
-            continue
-
-        what = found.group("what")
-        sources = [int(number) for number in re.findall(r"\[Source (\d+)\]", what)]
-        events.append(
-            {
-                "time": found.group("when").strip(" *"),
-                "said": " ".join(re.sub(r"\s*\[Source \d+\]", "", what).split()),
-                "source": sources[0] if sources else None,
-            }
-        )
-
-    return events
-
 
 # "he", "his", "they": a follow-up that names no one.
 PERSON_PRONOUN = re.compile(r"\b(he|she|him|her|his|hers|they|them|their)\b", re.IGNORECASE)
@@ -573,36 +532,6 @@ def select_passages(
     return passages
 
 
-# Dates as documents write them: "2015", "March 3", "3/23/2015", "2015-03-23".
-DATE_MENTION = re.compile(
-    r"\b(?:(?:19|20)\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|"
-    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{1,2}\b)",
-    re.IGNORECASE,
-)
-TIMELINE_PASSAGES = 6
-TIMELINE_MATCHES = 2
-
-
-def timeline_passages(
-    question: str,
-    chunks: list[dict[str, object]],
-    search,
-) -> list[dict[str, object]]:
-    """The passages with the most dates, in document order, and the best search matches."""
-
-    counted = [(len(DATE_MENTION.findall(str(chunk.get("text") or chunk.get("evidence") or ""))), order) for order, chunk in enumerate(chunks)]
-    dated = sorted((order for count, order in sorted(counted, key=lambda item: (-item[0], item[1]))[:TIMELINE_PASSAGES] if count))
-    passages = [as_passage(chunks[order]) for order in dated]
-    seen = {str(passage["evidence"]) for passage in passages}
-
-    for hit in search(question, TIMELINE_MATCHES + len(passages)):
-        if str(hit.get("evidence", "")) not in seen and len(passages) < TIMELINE_PASSAGES + TIMELINE_MATCHES:
-            passages.append(hit)
-            seen.add(str(hit.get("evidence", "")))
-
-    return passages
-
-
 def spacy_entities(
     text: str,
 ) -> list[tuple[str, str]]:
@@ -880,6 +809,95 @@ def split_sentences(
     return sentences
 
 
+REPEATED_ANSWER = (
+    "The model could not give a usable answer to this question: it repeated the same words until it was stopped. "
+    "Try a narrower question, for example about one part or one period of the document."
+)
+
+
+def repeats_itself(
+    answer: str,
+) -> bool:
+    """True when one word is most of a long answer, or nearly every word is a repeat."""
+
+    words = re.findall(r"\w+", answer.lower())
+
+    if len(words) < 30:
+        return False
+
+    top = Counter(words).most_common(1)[0][1]
+
+    return top / len(words) > 0.4 or len(set(words)) / len(words) < 0.1
+
+
+def cite(
+    sentence: str,
+    number: int,
+) -> str:
+    """The sentence with " [Source n]" before its closing punctuation."""
+
+    marker = f" [Source {number}]"
+    match = re.search(r"([.!?]+[\"'”’)]*)$", sentence)
+
+    return sentence[: match.start()] + marker + match.group(1) if match else sentence + marker
+
+
+def fix_unknown_citations(
+    answer: str,
+    passages: list[dict[str, object]],
+    embedder,
+    threshold: float = CITATION_MATCH,
+) -> tuple[str, list[int]]:
+    """Remove citations to passages that were not given, and cite those sentences again where a passage is close.
+
+    With 9 passages the model once cited "[Source 10]": the sixth passage's
+    label was "Paragraph 10" (Experiment 54). Returns the answer and the
+    numbers removed; lines are kept, so a timeline stays one event per line.
+    """
+
+    count = len(passages)
+    unknown = sorted({int(number) for number in re.findall(r"\[Source (\d+)\]", answer) if not 1 <= int(number) <= count})
+
+    if not unknown:
+        return answer, []
+
+    def known_only(match):
+        return match.group(0) if 1 <= int(match.group(1)) <= count else ""
+
+    lines = answer.split("\n")
+    pending = []
+
+    for line_number, line in enumerate(lines):
+        if not any(f"[Source {number}]" in line for number in unknown):
+            continue
+
+        sentences = split_sentences(line)
+
+        for sentence_number, sentence in enumerate(sentences):
+            stripped = re.sub(r"\s*\[Source (\d+)\]", known_only, sentence)
+            sentences[sentence_number] = stripped
+
+            if stripped != sentence and not re.search(r"\[Source \d+\]", stripped):
+                pending.append((line_number, sentence_number))
+
+        lines[line_number] = sentences
+
+    if pending and passages:
+        texts = [lines[line_number][sentence_number] for line_number, sentence_number in pending]
+        vectors = np.asarray(embedder(texts + [str(passage.get("evidence", "")) for passage in passages]), dtype=float)
+        norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+        vectors = np.divide(vectors, norms, out=np.zeros_like(vectors), where=norms > 0)
+        similarity = vectors[: len(texts)] @ vectors[len(texts) :].T
+
+        for (line_number, sentence_number), scores in zip(pending, similarity):
+            best = int(np.argmax(scores))
+
+            if scores[best] >= threshold:
+                lines[line_number][sentence_number] = cite(lines[line_number][sentence_number], best + 1)
+
+    return "\n".join(" ".join(line) if isinstance(line, list) else line for line in lines), unknown
+
+
 def attribute_citations(
     answer: str,
     passages: list[dict[str, object]],
@@ -917,14 +935,7 @@ def attribute_citations(
         best = int(np.argmax(scores))
 
         if scores[best] >= threshold:
-            marker = f" [Source {best + 1}]"
-            match = re.search(r"([.!?]+[\"'”’)]*)$", sentence)
-
-            sentence = (
-                sentence[: match.start()] + marker + match.group(1)
-                if match
-                else sentence + marker
-            )
+            sentence = cite(sentence, best + 1)
             added = True
 
         cited.append(sentence)
@@ -1094,13 +1105,6 @@ def answer_file_question(
     (events in time order) and "table" (columns and rows).
     """
 
-    if caller is None or searcher is None:
-        # Imported here: they load the search models, which tests replace.
-        from src.rag.forensic_rag import call_local_llm, hybrid_search
-
-        caller = caller or call_local_llm
-        searcher = searcher or hybrid_search
-
     def search(
         query: str,
         count: int,
@@ -1143,6 +1147,14 @@ def answer_file_question(
 
     if term and term.lower() not in PRONOUNS:
         return count_answer(term, load_units(corpus_directory), file_name)
+
+    # Imported only here: loading the search libraries takes 10 to 20 s, and
+    # counts, lists and timelines answered by code above need none of it.
+    if caller is None or searcher is None:
+        from src.rag.forensic_rag import call_local_llm, hybrid_search
+
+        caller = caller or call_local_llm
+        searcher = searcher or hybrid_search
 
     chunks = load_chunks(index_directory)
     notes = []
@@ -1248,26 +1260,50 @@ def answer_file_question(
         maximum_tokens=ANSWER_TOKENS,
     ).strip()
 
+    # Asked for a timeline of a court opinion, the model once wrote "1928,
+    # 1942, 1967, 1967, ..." until it was stopped (Experiment 54); such an
+    # answer is not shown as one.
+    if repeats_itself(answer):
+        notes.append("The model's answer repeated the same words over and over, so it was set aside.")
+
+        return REPEATED_ANSWER, passages, notes
+
+    embedder = embedder or search_embedder()
+    answer, unknown = fix_unknown_citations(answer, passages, embedder)
+
+    if unknown:
+        notes.append(
+            "The answer cited "
+            + ", ".join(f"Source {number}" for number in unknown)
+            + f", but only {len(passages)} passages were given; that citation was removed, and the sentence cited again where a passage was close."
+        )
+
     answer, matched = attribute_citations(
         answer,
         passages,
-        embedder or search_embedder(),
+        embedder,
     )
 
     if matched:
         notes.append(MATCHED_NOTE)
 
-    if timeline and extras is not None:
-        events = timeline_events(answer)
+    if timeline:
+        events, tidied = tidy_timeline(timeline_events(answer), passages)
 
         if len(events) >= 2:
-            extras["timeline"] = events
-            extras["table"] = {
-                "title": f"Timeline of {file_name}",
-                "columns": ["Date", "What happened", "Source"],
-                "keys": ["time", "said", "source"],
-                "rows": events,
-            }
-            notes.append("The timeline was read from the passages by the language model; check each event in its source.")
+            answer = timeline_answer(events, answer)
+            notes.append(
+                "The timeline was read from the passages by the language model; check each event in its source."
+                + (f" {tidied}" if tidied else "")
+            )
+
+            if extras is not None:
+                extras["timeline"] = events
+                extras["table"] = {
+                    "title": f"Timeline of {file_name}",
+                    "columns": ["Date", "What happened", "Source"],
+                    "keys": ["time", "said", "source"],
+                    "rows": events,
+                }
 
     return answer, passages, notes
