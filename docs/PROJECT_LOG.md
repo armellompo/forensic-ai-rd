@@ -548,6 +548,8 @@ The sidebar followed: a tinted panel of its own, file-type icons with each file'
 
 The demonstration on 2026-10-22 went well. Its one problem was counting: asked how many times a name was mentioned, the model said "twice" and listed 6 sources, 4 of them unrelated (Issue 37). Counting is now done by the code over the whole file, with every place quoted, and agreed with an independent count on 9 of 9 questions (Experiment 28); answers now show only the passages they cite, with the rest folded away (Decision 39).
 
+On 2026-11-15, after the onsite supervisor's suggestion, the page gained timelines and files on request (Experiment 53, Decision 47). "Create a timeline of the discussion between A and B" is answered by code from the message headers and drawn by day, with each sender's own words and partial names marked; a document's timeline is the model's reading of its dated passages. Adding "in a spreadsheet", "as a PDF" or "in a Word document" to a question, or asking "Put that in a spreadsheet" after it, also gives the answer as a file to download, with its sources and the reminder that it is a lead to verify.
+
 ---
 
 ## 23. Current Stage
@@ -566,6 +568,7 @@ Evidence
 → camera identification
 → altered-photo checks (re-save, copy-move, splice)
 → offline question answering on a single file
+→ timelines of messages and files made on request (spreadsheet, CSV, PDF, Word)
 
 Every image component has a measured accuracy on public data, with 95% confidence ranges.
 

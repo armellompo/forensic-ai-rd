@@ -20,6 +20,7 @@ import io
 import json
 import os
 import re
+import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,10 +34,18 @@ from src.rag.ask_file import (
     file_kind,
     get_photo_tools,
 )
+from src.rag.exports import FORMAT_NAMES, export_answer, export_request, refers_back
 from src.rag.file_answers import HISTORY_TURNS
 
 
 DEFAULT_PORT = 8765
+
+DOWNLOAD_TYPES = {
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".csv": "text/csv; charset=utf-8",
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 DISPLAY_SIDE = 1600
 
 
@@ -179,9 +188,13 @@ class AskState:
         server_url: str = DEMO_SERVER_URL,
     ):
         self.upload_directory = work_directory / "uploads"
+        self.export_directory = work_directory / "exports"
         self.asker = asker
         self.server_url = server_url
         self.files = {}
+
+        # Files made on request, by a token that is hard to guess.
+        self.downloads = {}
 
         # The model server answers one request at a time.
         self.lock = threading.Lock()
@@ -212,6 +225,7 @@ class AskState:
             "size": None,
             "display": None,
             "history": [],
+            "last_result": None,
         }
 
         if kind == "photo":
@@ -244,22 +258,65 @@ class AskState:
 
         Each file keeps its own conversation; the last turns go with the
         next question so follow-ups such as "what was he convicted of?"
-        are understood.
+        are understood. A question that asks for a file ("... in a
+        spreadsheet", "Put that in a PDF") is answered without those words,
+        and the answer is also written to that file (src/rag/exports).
         """
 
         if file_id not in self.files:
             raise ValueError("Open a file first.")
 
         entry = self.files[file_id]
+        kind, asked = export_request(question)
+        previous = entry.get("last_result")
+
+        # "Put that in a spreadsheet": the previous answer, as it was shown.
+        if kind and refers_back(asked):
+            if not previous:
+                return {
+                    "file_name": entry["name"],
+                    "kind": "chat",
+                    "question": question,
+                    "answer": (
+                        f"There is no earlier answer about this file to put in a {FORMAT_NAMES[kind]}. Ask the question "
+                        f"first, then ask for the file, or both at once, for example “List the e-mails from X in a spreadsheet”."
+                    ),
+                    "notes": [],
+                    "seconds": {},
+                }
+
+            # The file holds the previous answer in full; the page shows a
+            # short line and the file, not the same answer twice.
+            rows = len((previous.get("table") or {}).get("rows") or [])
+            entry["history"].append({"question": question, "answer": f"The previous answer was put in a {FORMAT_NAMES[kind]}."})
+
+            return {
+                "file_name": entry["name"],
+                "kind": "file",
+                "question": question,
+                "answer": f"The answer to “{previous.get('question')}” is in this {FORMAT_NAMES[kind]}"
+                + (f", one row per {'event' if previous.get('timeline') else 'message'} ({rows} rows)." if rows else "."),
+                "notes": [],
+                "sources": [],
+                "seconds": {},
+                "download": self.export(previous, kind, str(previous.get("question") or question)),
+            }
 
         with self.lock:
             result = self.asker(
                 entry["path"],
-                question,
+                asked if kind else question,
                 self.server_url,
                 findings=entry["findings"],
                 history=entry["history"][-HISTORY_TURNS:],
             )
+
+        if result.get("kind") != "chat":
+            entry["last_result"] = result
+
+            if kind:
+                result["notes"] = [f"Answered as “{asked}”; the {FORMAT_NAMES[kind]} holds this answer."] + list(result.get("notes") or [])
+                result = {**result, "download": self.export(result, kind, question)}
 
         # Thanks and greetings are not part of the conversation.
         if result.get("kind") != "chat":
@@ -276,6 +333,20 @@ class AskState:
             )
 
         return result
+
+    def export(
+        self,
+        result: dict[str, object],
+        kind: str,
+        question: str,
+    ) -> dict[str, str]:
+        """Write an answer to a file and return its download link, name and kind."""
+
+        written = export_answer(result, kind, question, self.export_directory)
+        token = secrets.token_urlsafe(12)
+        self.downloads[token] = written
+
+        return {"url": f"/download/{token}", "name": written.name, "format": FORMAT_NAMES[kind]}
 
     def reset(
         self,
@@ -311,9 +382,13 @@ def make_server(
             body: bytes,
             content_type: str,
             status: int = 200,
+            headers: dict[str, str] | None = None,
         ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
+
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -340,6 +415,18 @@ def make_server(
 
                 if entry and entry["display"]:
                     self.send(entry["display"], "image/jpeg")
+                    return
+
+            # A file made on request is saved by the browser, not shown.
+            if self.path.startswith("/download/"):
+                written = state.downloads.get(self.path.rsplit("/", 1)[-1])
+
+                if written and written.is_file():
+                    self.send(
+                        written.read_bytes(),
+                        DOWNLOAD_TYPES.get(written.suffix.lower(), "application/octet-stream"),
+                        headers={"Content-Disposition": f'attachment; filename="{written.name}"'},
+                    )
                     return
 
             self.send(b"Not found", "text/plain", status=404)

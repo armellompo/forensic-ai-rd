@@ -224,6 +224,49 @@ MAILBOX_READING_HINT = (
     "name is usually about that owner."
 )
 
+# A timeline of a document (a report, a contract, a statement) needs the
+# model to read the events; asked for one line per dated event, its answer
+# can be drawn as a timeline. A mailbox's timeline comes from the headers
+# (src/rag/mailbox.timeline_messages).
+TIMELINE_ASKED = re.compile(
+    r"\b(?:time ?line|chronolog\w*|sequence of events|in (?:chronological|time) order|what happened when)\b",
+    re.IGNORECASE,
+)
+TIMELINE_HINT = (
+    "The question asks for a timeline. Answer with the dated events the passages state, oldest first, one event per "
+    "line, each in the form: date — what happened [Source n]. Write each date as the passage gives it. Leave out "
+    "events without a date. Do not add events the passages do not state."
+)
+TIMELINE_LINE = re.compile(r"^\s*(?:[-*•]|\d{1,3}[.)])?\s*\**(?P<when>[^—–]{3,60}?)\**\s+(?:[—–]|-)\s+(?P<what>.+?)\s*$")
+TIMELINE_COLON_LINE = re.compile(r"^\s*(?:[-*•]|\d{1,3}[.)])?\s*\**(?P<when>[^:]{3,40}?\d[^:]{0,20}?)\**:\s+(?P<what>.+?)\s*$")
+
+
+def timeline_events(
+    answer: str,
+) -> list[dict[str, object]]:
+    """The answer's "date — what happened [Source n]" lines as timeline events, in the model's order."""
+
+    events = []
+
+    for line in answer.splitlines():
+        found = TIMELINE_LINE.match(line) or TIMELINE_COLON_LINE.match(line)
+
+        if not found or not re.search(r"\d", found.group("when")):
+            continue
+
+        what = found.group("what")
+        sources = [int(number) for number in re.findall(r"\[Source (\d+)\]", what)]
+        events.append(
+            {
+                "time": found.group("when").strip(" *"),
+                "said": " ".join(re.sub(r"\s*\[Source \d+\]", "", what).split()),
+                "source": sources[0] if sources else None,
+            }
+        )
+
+    return events
+
+
 # "he", "his", "they": a follow-up that names no one.
 PERSON_PRONOUN = re.compile(r"\b(he|she|him|her|his|hers|they|them|their)\b", re.IGNORECASE)
 
@@ -499,6 +542,9 @@ def select_passages(
     if mode == "search":
         return list(search(question, 5))
 
+    if mode == "timeline":
+        return timeline_passages(question, chunks, search)
+
     if mode == "overview":
         opening, spread_count, matches, limit = 3, 2, 3, 7
     else:
@@ -521,6 +567,36 @@ def select_passages(
 
     for hit in search(query, matches):
         if str(hit.get("evidence", "")) not in seen and len(passages) < limit:
+            passages.append(hit)
+            seen.add(str(hit.get("evidence", "")))
+
+    return passages
+
+
+# Dates as documents write them: "2015", "March 3", "3/23/2015", "2015-03-23".
+DATE_MENTION = re.compile(
+    r"\b(?:(?:19|20)\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|"
+    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? \d{1,2}\b)",
+    re.IGNORECASE,
+)
+TIMELINE_PASSAGES = 6
+TIMELINE_MATCHES = 2
+
+
+def timeline_passages(
+    question: str,
+    chunks: list[dict[str, object]],
+    search,
+) -> list[dict[str, object]]:
+    """The passages with the most dates, in document order, and the best search matches."""
+
+    counted = [(len(DATE_MENTION.findall(str(chunk.get("text") or chunk.get("evidence") or ""))), order) for order, chunk in enumerate(chunks)]
+    dated = sorted((order for count, order in sorted(counted, key=lambda item: (-item[0], item[1]))[:TIMELINE_PASSAGES] if count))
+    passages = [as_passage(chunks[order]) for order in dated]
+    seen = {str(passage["evidence"]) for passage in passages}
+
+    for hit in search(question, TIMELINE_MATCHES + len(passages)):
+        if str(hit.get("evidence", "")) not in seen and len(passages) < TIMELINE_PASSAGES + TIMELINE_MATCHES:
             passages.append(hit)
             seen.add(str(hit.get("evidence", "")))
 
@@ -1007,12 +1083,15 @@ def answer_file_question(
     history: list[dict[str, str]] | None = None,
     file_name: str = "The document",
     mailbox_card: dict[str, object] | None = None,
+    extras: dict[str, object] | None = None,
 ) -> tuple[str, list[dict[str, object]], list[str]]:
     """Answer from the file's passages; returns answer, passages and notes.
 
     history holds the earlier turns about this file, as
     {"question": ..., "answer": ...}, oldest first. For a mailbox,
-    mailbox_card replaces the document card (src/rag/mailbox).
+    mailbox_card replaces the document card (src/rag/mailbox). extras, if
+    given, receives what the page draws besides the text: "timeline"
+    (events in time order) and "table" (columns and rows).
     """
 
     if caller is None or searcher is None:
@@ -1033,19 +1112,25 @@ def answer_file_question(
             maximum_results=count,
         )
 
-    # Messages from or to someone are counted from the headers.
+    # Messages from or to someone are counted, listed and put on a timeline
+    # from the headers; the rows also go to extras, for the page and for
+    # exported files.
     if mailbox_card:
-        from src.rag.mailbox import count_messages, list_messages, mention_term
+        from src.rag.mailbox import count_messages, list_messages, mention_term, timeline_messages
 
         counted = count_messages(question, corpus_directory, file_name)
 
         if counted:
             return counted
 
-        listed = list_messages(question, corpus_directory, file_name, mailbox_card)
+        for builder in (timeline_messages, list_messages):
+            built = builder(question, corpus_directory, file_name, mailbox_card)
 
-        if listed:
-            return listed
+            if built:
+                if extras is not None:
+                    extras.update(built[3])
+
+                return built[0], built[1], built[2]
 
         mentioned = mention_term(question)
 
@@ -1097,6 +1182,12 @@ def answer_file_question(
             "role": "people",
         }.get(reading["intent"], "search")
 
+    timeline = bool(TIMELINE_ASKED.search(question))
+
+    # A document's timeline reads the passages that give dates.
+    if timeline and not mailbox_card:
+        mode = "timeline"
+
     role = (
         reading["intent"] == "role"
         or asks_about_role(question)
@@ -1130,7 +1221,9 @@ def answer_file_question(
     else:
         passages = select_passages(mode, search_query, chunks, search)
 
-    if role:
+    if timeline:
+        hint = TIMELINE_HINT
+    elif role:
         hint = ROLE_HINT
     elif mode == "people":
         hint = NAMES_HINT
@@ -1163,5 +1256,18 @@ def answer_file_question(
 
     if matched:
         notes.append(MATCHED_NOTE)
+
+    if timeline and extras is not None:
+        events = timeline_events(answer)
+
+        if len(events) >= 2:
+            extras["timeline"] = events
+            extras["table"] = {
+                "title": f"Timeline of {file_name}",
+                "columns": ["Date", "What happened", "Source"],
+                "keys": ["time", "said", "source"],
+                "rows": events,
+            }
+            notes.append("The timeline was read from the passages by the language model; check each event in its source.")
 
     return answer, passages, notes

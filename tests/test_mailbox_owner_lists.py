@@ -113,7 +113,7 @@ class TestListingQuestions(
     def test_messages_between_the_owner_and_someone_are_listed_with_partial_names_apart(
         self,
     ):
-        answer, passages, notes = list_messages("List the e-mails between the suspect and Spy Conspirator.", self.corpus, "box.ost", self.card)
+        answer, passages, notes, _ = list_messages("List the e-mails between the suspect and Spy Conspirator.", self.corpus, "box.ost", self.card)
 
         # Full matches: Spy's own address. Apart: the suspect's mail to a bare "spy".
         self.assertTrue(answer.startswith("2 of the 5 messages in box.ost between “the suspect” and “Spy Conspirator”, in time order:"))
@@ -132,7 +132,7 @@ class TestListingQuestions(
         (self.root / "messages" / "m6.email.json").write_text(json.dumps(short), encoding="utf-8")
         card = prepare_mailbox(self.root / "messages", self.root / "corpus2", "iaman.informant@nist.gov.ost")
 
-        answer, _, _ = list_messages("Show me the messages from the owner.", self.root / "corpus2", "box.ost", card)
+        answer, _, _, _ = list_messages("Show me the messages from the owner.", self.root / "corpus2", "box.ost", card)
 
         self.assertTrue(answer.startswith("2 of the 6 messages in box.ost sent by “the owner”"))
         self.assertIn("1 more was found where a name matches only in part, “informant” (1)", answer)
@@ -140,7 +140,7 @@ class TestListingQuestions(
     def test_a_named_person_with_every_name_in_full_has_no_partial_section(
         self,
     ):
-        answer, _, notes = list_messages("Show me the messages from Spy Conspirator.", self.corpus, "box.ost", self.card)
+        answer, _, notes, _ = list_messages("Show me the messages from Spy Conspirator.", self.corpus, "box.ost", self.card)
 
         self.assertTrue(answer.startswith("2 of the 5 messages in box.ost sent by “Spy Conspirator”"))
         self.assertNotIn("only in part", answer)
@@ -149,7 +149,7 @@ class TestListingQuestions(
     def test_messages_in_a_folder_are_listed(
         self,
     ):
-        answer, _, _ = list_messages("Which of the suspect's e-mails ended up in the Deleted Items folder?", self.corpus, "box.ost", self.card)
+        answer, _, _, _ = list_messages("Which of the suspect's e-mails ended up in the Deleted Items folder?", self.corpus, "box.ost", self.card)
 
         self.assertTrue(answer.startswith("1 of the 5 messages in box.ost in the folder “Deleted Items”"))
 

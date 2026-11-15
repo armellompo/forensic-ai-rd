@@ -570,3 +570,12 @@ When the question page counts messages from or to a person, a header entry that 
 Before, both were added together: on the test mailbox, 76 messages "sent to Stephanie Panus" included 22 addressed only to "stephanie" or "panus", which nothing in the headers ties to her (Experiment 41). A tool for evidence must not make that call silently.
 
 Update (2026-11-12): listings follow the same rule. Asked to list the messages between the owner of a public mailbox and Mary Kay Miller, the listing code took 10 messages with the owner's full name and left out the 2 in which he is stored only as "harris"; for a named person it took partial matches in without saying so (Experiment 51). A listing now gives the messages where every name matches in full, then, apart, those where a name matches only in part, with the forms found. On the NIST mailbox, the suspect's 5 e-mails addressed to a bare "spy" are listed apart from the 6 sent from spy.conspirator@nist.gov.
+
+
+## Decision 47 - Files and Timelines Are Made From the Answer's Own Rows
+
+A file made on request holds what the page answered, written by code: a list or a timeline as the rows the code found in the headers, any other answer as its text and cited sources. The language model does not rewrite the answer for the file, so the file cannot say more, or other, than the answer that was checked. Every file names the file asked about, the question, when it was made and its sources, and says that it is a lead to verify.
+
+A timeline of messages is built from the headers by code, like counts and listings (Decisions 39 and 46), because times, senders and recipients are exact there; only "what was said" comes from the message itself, as the sender's first words. A timeline of a document is the model's reading of dated passages, and is labelled so.
+
+No new package was added: the spreadsheet is written as Office Open XML directly, the CSV file with a byte-order mark so Excel reads its accents, the PDF with PyMuPDF and the Word file with python-docx, all already used by the project.

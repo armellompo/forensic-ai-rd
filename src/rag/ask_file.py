@@ -24,6 +24,7 @@ Examples:
 """
 
 import argparse
+import inspect
 import json
 import os
 import re
@@ -308,6 +309,12 @@ def ask_document(
     else:
         extra = {}
 
+    # Lists and timelines also come as rows, for the page and for files.
+    drawn = {}
+
+    if "extras" in inspect.signature(answerer).parameters:
+        extra["extras"] = drawn
+
     answer, results, notes = answerer(
         question=question,
         corpus_directory=corpus_directory,
@@ -323,6 +330,7 @@ def ask_document(
     cited = {int(number) for number in re.findall(r"\[Source (\d+)\]", answer)}
 
     return {
+        **{key: drawn[key] for key in ("timeline", "table") if key in drawn},
         "file_name": path.name,
         "kind": kind,
         "question": question,

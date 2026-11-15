@@ -2187,3 +2187,34 @@ After scoring, each missed attachment's message was checked without the model: w
 ### Conclusion
 
 Keeping headings with table rows put the values where the model can see them, but in two of four cases it then read the wrong one or none. The paragraph picking should weight a word by how rare it is within the message (a word in every paragraph of an agreement says little), and month and year written differently ("March 2001", "Mar-01", "3/2001") should match. Both are to be measured on new questions.
+
+
+---
+
+## Experiment 53 - Timelines, and Files Made on Request
+
+### Changes (2026-11-15), from the onsite supervisor's suggestion
+
+The supervisor asked for two things: that the assistant can put requested information in a spreadsheet, a PDF or a document, and that it can lay out a timeline of a discussion between two or more people ("this was said at this time").
+
+- **Timelines of messages, by code from the headers** (`timeline_messages` in src/rag/mailbox.py). "Create a timeline of the discussion between A and B", "Show the chronology of his conversation with X", "Give me a timeline" use the same filters as listings (folder, sender, recipient, between two people, "the suspect" read as the card's owner) and the same rule for partial names (Decision 46). Each message gives its time, sender, recipients, subject and the start of what the sender wrote (30 words). A question about a schedule ("What is the timeline for the pipeline repairs?") is still answered by the model: a timeline is built only when one is asked for (create, give, show, ...) or the question is about messages or people.
+- **A reply's own words stop where the quoted message starts** (`own_words`): at "-----Original Message-----", at Outlook's inline "From: X Sent: ..." and at "On ..., X wrote:". The timeline says whose earlier message the reply quotes, and when it was sent.
+- **Timelines of documents, by the model.** For a PDF or Word file, the passages are the six with the most dates, in document order, and the two best search matches; the model is asked for one dated event per line ("date — what happened [Source n]"), and those lines are drawn as a timeline. These are the model's reading, and the answer says so.
+- **Files made on request** (src/rag/exports.py): an Excel spreadsheet, a CSV file, a PDF or a Word document. A request is recognised when the question starts as one (create, put, export, give me, can you ..., I need ...) and names a format after "in", "as", "into", "to" or "a": "List the e-mails in the Deleted Items folder in a spreadsheet", "Create a PDF with a timeline of the messages from X", "Export that to Word". The question is answered without those words and the answer is written to the file: a list or a timeline as a table (one row per message), any other answer as its text with its list items as rows, then the notes and the cited sources. "Put that in a PDF" uses the previous answer as it was shown, without asking again. Every file names the file asked about, the question and the time it was made, and says that it is a lead to verify.
+- **The page** draws a timeline (by day, one colour per sender, deleted messages and partial names marked, each entry with its source) and shows a download button for a file made on request. Files are saved in the page's work folder and served only to the page.
+
+### Checks (2026-11-15, by code, no model, on the public NIST mailbox)
+
+These were run on the mailbox the listing code was built on (Experiment 50), so they show that the parts work, not how well they do on new mail.
+
+- **Timeline between the suspect and Spy Conspirator:** 11 messages, from 23 Mar 2015 17:29 UTC to 24 Mar 2015 21:05 UTC, the same 11 as the listing in Experiment 50. The 5 addressed only to "spy" are marked as partial name matches. In 6 replies the quoted message was cut off; for example "RE: Hello, Iaman" shows "Successfully secured." and that it quotes spy's message sent Monday, March 23, 2015 1:29 PM. Before the cut, the same entry ran on into spy's words ("Successfully secured. From: spy Sent: Monday ...").
+- **Whole-mailbox timeline:** 14 messages, including 3 Outlook synchronisation logs, from 23 to 25 Mar 2015.
+- **Files:** the timeline was written in all four formats. LibreOffice opened the spreadsheet (converted to CSV, rows intact) and the Word file (2 landscape pages); PyMuPDF read the PDF back (2 landscape pages, table, notes and sources). A first Word version gave every column the same width in LibreOffice, which reads the table's column grid rather than each cell's width; both are now set, by the length of each column's text.
+- **Reading requests:** of 20 phrasings tried, every request was recognised with the right format, and none of 6 questions about a file was taken for one ("Summarize the PDF", "What does the PDF say about the budget?", "Did he create a spreadsheet?", "Is there a spreadsheet attached?", "Give me a summary of the document", "List the e-mails in the Deleted Items folder"). "Export to Word" first left "Export" as the question; it now counts as "that", the previous answer.
+- **In the browser** (a copy of the page working in a scratch folder): the timeline was drawn in 0 s of answering after 58.2 s spent reading and indexing the mailbox on the first question; "List the e-mails in the Deleted Items folder in a spreadsheet" gave the 4 messages and a spreadsheet; "Put that in a PDF" gave a one-line reply and the PDF (4 rows). The download was served as an attachment of the right type (5,879 bytes for the spreadsheet). "Put that in a spreadsheet" first drew the whole timeline a second time; such a reply is now one line and the file.
+- **Tests:** 18 new tests (tests/test_timelines_and_exports.py), and the listing tests updated for the rows listings now return.
+
+### Not yet measured
+
+- Document timelines need the model, which was not running: they are to be measured on documents with known dates, with questions not used to build them.
+- Whether investigators find the files useful as they are: the first look is the supervisor's.

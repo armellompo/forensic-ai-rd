@@ -534,6 +534,74 @@
 
   .photo-card.zoomed .zoom-hint, .photo-card.zoomed .layer .n { color: rgba(255, 255, 255, .65); }
 
+  /* Timeline */
+
+  .tl-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
+
+  .tl-legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+  .tl-legend i { width: 9px; height: 9px; border-radius: 50%; background: var(--dot); }
+
+  .tl-legend i.hollow { background: transparent; border: 2px dashed var(--muted); width: 5px; height: 5px; }
+
+  .tl-day {
+    font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin: 12px 0 6px;
+  }
+
+  .tl-list { position: relative; margin-left: 5px; padding-left: 20px; border-left: 2px solid var(--line); }
+
+  .tl-event { position: relative; padding: 1px 0 13px; max-width: 760px; }
+
+  .tl-event::before {
+    content: ""; position: absolute; left: -27px; top: 5px; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--dot, var(--accent)); box-shadow: 0 0 0 3px var(--surface);
+  }
+
+  .tl-event.partial::before { width: 6px; height: 6px; background: var(--surface); border: 2px dashed var(--dot, var(--accent)); }
+
+  .tl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; }
+
+  .tl-time { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  .tl-who { font-weight: 600; color: var(--dot, var(--accent)); }
+
+  .tl-subject { color: var(--ink-2); }
+
+  .tl-said { margin: 3px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+
+  .tl-quote { margin-top: 2px; font-size: 12px; color: var(--muted); }
+
+  .tl-tag { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--surface-2); color: var(--muted); }
+
+  .tl-tag.deleted { background: var(--bad-soft); color: var(--bad); }
+
+  .tl-tag.partial { background: var(--warn-soft); color: var(--warn); }
+
+  /* A file made on request */
+
+  .download {
+    display: flex; align-items: center; gap: 12px; max-width: 560px; margin: 4px 0 12px; padding: 10px 12px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-sm);
+  }
+
+  .download .file-icon {
+    flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent-ink);
+  }
+
+  .download .file-name { font-size: 13px; font-weight: 600; color: var(--ink); word-break: break-all; }
+
+  .download .file-kind { font-size: 12px; color: var(--muted); }
+
+  .download a {
+    flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+    font-size: 12.5px; font-weight: 600; border-radius: 8px; padding: 7px 12px;
+    color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  }
+
+  .download a:hover { opacity: .9; }
+
   /* Answer footer */
 
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 14px; font-size: 12px; color: var(--muted); }
@@ -723,9 +791,9 @@ const FILE_ICON = {pdf: "doc", docx: "doc", pst: "doc", photo: "photo"};
 const PILLS = {ok: "Clear", info: "Found", warn: "Worth a look", bad: "Flagged", none: "Unavailable", quiet: "Not flagged"};
 const SOURCES_SHOWN = 4;
 const SUGGESTIONS = {
-  pdf: ["Summarise this document", "Who is mentioned, and in what role?", "What dates and events does it give?"],
-  docx: ["Summarise this document", "Who is mentioned, and in what role?", "What dates and events does it give?"],
-  pst: ["What is this mailbox about?", "Who sends the most messages?", "What are the biggest threads about?"],
+  pdf: ["Summarise this document", "Who is mentioned, and in what role?", "Create a timeline of the events"],
+  docx: ["Summarise this document", "Who is mentioned, and in what role?", "Create a timeline of the events"],
+  pst: ["What is this mailbox about?", "Who sends the most messages?", "Give me a timeline of the messages", "List the e-mails in the Deleted Items folder in a spreadsheet"],
   photo: ["Describe this photo", "Is anyone in this photo?", "Has this photo been altered?", "When and where was it taken?"],
 };
 
@@ -745,7 +813,13 @@ const ICONS = {
   system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 18v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/>',
+  sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
 };
+
+// One colour per sender on a timeline.
+const SENDER_COLOURS = ["--accent", "--ok", "--warn", "--info", "--accent-2", "--bad"];
+const TIMELINE_SHOWN = 60;
 
 const files = {};
 let currentId = null;
@@ -987,20 +1061,111 @@ function answerText(container, text, sources, sourcesBox) {
       paragraph.appendChild(document.createTextNode(part));
       continue;
     }
-    const number = match[1];
-    const pill = el("button", "cite", number);
-    pill.type = "button";
-    pill.setAttribute("aria-label", "Source " + number);
-    const source = byNumber[number];
-    if (source) {
-      const pop = el("span", "pop");
-      pop.append(el("b", "", "Source " + number + " · " + source.location), document.createTextNode(clip(source.excerpt, 320)));
-      pill.appendChild(pop);
-    }
-    pill.addEventListener("click", () => showSource(sourcesBox, number));
-    paragraph.appendChild(pill);
+    paragraph.appendChild(citePill(match[1], byNumber, sourcesBox));
   }
   container.appendChild(paragraph);
+}
+
+function citePill(number, byNumber, sourcesBox) {
+  const pill = el("button", "cite", String(number));
+  pill.type = "button";
+  pill.setAttribute("aria-label", "Source " + number);
+  const source = byNumber[number];
+  if (source) {
+    const pop = el("span", "pop");
+    pop.append(el("b", "", "Source " + number + " · " + source.location), document.createTextNode(clip(source.excerpt, 320)));
+    pill.appendChild(pop);
+  }
+  pill.addEventListener("click", () => showSource(sourcesBox, String(number)));
+  return pill;
+}
+
+// A timeline: messages by day, one colour per sender, with what each
+// sender wrote; or a document's dated events, in the model's order.
+function timelineBlock(events, sources, sourcesBox) {
+  const wrap = el("div", "timeline");
+  const byNumber = {};
+  for (const source of sources) byNumber[source.source] = source;
+  const mailbox = events.some((event) => event.from);
+  const colours = {};
+  if (mailbox) {
+    const legend = el("div", "tl-legend");
+    for (const event of events) {
+      if (event.from in colours) continue;
+      colours[event.from] = "var(" + SENDER_COLOURS[Object.keys(colours).length % SENDER_COLOURS.length] + ")";
+      if (Object.keys(colours).length <= SENDER_COLOURS.length) {
+        const item = el("span");
+        const swatch = el("i");
+        swatch.style.setProperty("--dot", colours[event.from]);
+        item.append(swatch, document.createTextNode(event.from));
+        legend.appendChild(item);
+      }
+    }
+    if (events.some((event) => event.match && event.match !== "full names")) {
+      const item = el("span");
+      item.append(el("i", "hollow"), document.createTextNode("a name matches only in part"));
+      legend.appendChild(item);
+    }
+    wrap.appendChild(legend);
+  }
+  let list = null;
+  let day = null;
+  const draw = (shown) => {
+    for (const event of shown) {
+      const eventDay = mailbox ? (event.sortable ? event.sortable.slice(0, 10) : "Date not recorded") : "";
+      if (!list || eventDay !== day) {
+        day = eventDay;
+        if (mailbox) wrap.appendChild(el("div", "tl-day", dayLabel(day)));
+        list = el("div", "tl-list");
+        wrap.appendChild(list);
+      }
+      const item = el("div", "tl-event" + (event.match && event.match !== "full names" ? " partial" : ""));
+      if (mailbox) item.style.setProperty("--dot", colours[event.from]);
+      const head = el("div", "tl-head");
+      head.appendChild(el("span", "tl-time", mailbox ? (event.sortable ? event.sortable.slice(11, 16) + " UTC" : "no time") : event.time));
+      if (mailbox) {
+        head.appendChild(el("span", "tl-who", event.from + " → " + event.to));
+        head.appendChild(el("span", "tl-subject", "“" + event.subject + "”"));
+        if (/deleted/i.test(event.folder || "")) head.appendChild(el("span", "tl-tag deleted", event.folder));
+        if (event.match && event.match !== "full names") head.appendChild(el("span", "tl-tag partial", "part of a name"));
+      }
+      if (event.source) head.appendChild(citePill(event.source, byNumber, sourcesBox));
+      item.appendChild(head);
+      if (event.said) item.appendChild(el("p", "tl-said", event.said));
+      if (event.quotes) item.appendChild(el("div", "tl-quote", "Quotes an earlier message from " + event.quotes));
+      list.appendChild(item);
+    }
+  };
+  draw(events.slice(0, TIMELINE_SHOWN));
+  if (events.length > TIMELINE_SHOWN) {
+    const more = el("button", "ghost more", "Show all " + events.length + " events");
+    more.type = "button";
+    more.addEventListener("click", () => { more.remove(); draw(events.slice(TIMELINE_SHOWN)); });
+    const holder = el("div");
+    holder.appendChild(more);
+    return [wrap, holder];
+  }
+  return [wrap];
+}
+
+function dayLabel(day) {
+  const moment = new Date(day + "T00:00:00Z");
+  if (isNaN(moment)) return day;
+  return moment.toLocaleDateString(undefined, {weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
+}
+
+function downloadCard(download) {
+  const card = el("div", "download");
+  const fileIcon = el("div", "file-icon");
+  fileIcon.appendChild(icon(/spreadsheet|csv/i.test(download.format) ? "sheet" : "doc", 18));
+  const words = el("div");
+  words.append(el("div", "file-name", download.name), el("div", "file-kind", download.format + " · made from this answer"));
+  const link = el("a");
+  link.href = download.url;
+  link.setAttribute("download", download.name);
+  link.append(icon("download", 14), document.createTextNode("Download"));
+  card.append(fileIcon, words, link);
+  return card;
 }
 
 function clip(text, length) {
@@ -1103,7 +1268,13 @@ function fillReply(container, reply) {
     sourcesBox = sourceGrid(cited, true);
   }
 
-  answerText(container, reply.answer, sources, sourcesBox);
+  // A timeline is drawn; its text version stays in "Copy answer".
+  const timeline = reply.timeline && reply.timeline.length ? reply.timeline : null;
+  answerText(container, timeline ? reply.answer.split(/\r?\n/)[0] : reply.answer, sources, sourcesBox);
+
+  if (reply.download) container.appendChild(downloadCard(reply.download));
+
+  if (timeline) container.append(...timelineBlock(timeline, sources, sourcesBox));
 
   if ((reply.notes || []).length) container.appendChild(notesBlock(reply.notes));
 

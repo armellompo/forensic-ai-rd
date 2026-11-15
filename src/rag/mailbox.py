@@ -705,17 +705,10 @@ OWNER_WORDS = re.compile(r"^(?:the )?(?:suspect|owner|mailbox owner|user|account
 LISTED_IN_ANSWER = 30
 
 
-def list_request(
+def parse_filters(
     question: str,
-) -> dict[str, object] | None:
-    """The filters of a listing question (folder, people), or None if it is not one."""
-
-    if not (LIST_START.search(question) or LIST_WHICH.search(question)):
-        return None
-
-    # "Which e-mails mention X?" is about what messages say, not their headers.
-    if CONTENT_WORDS.search(question):
-        return None
+) -> dict[str, object]:
+    """The folder and people a question names: "in the Deleted Items folder", "between A and B", "from X", "to X"."""
 
     request = {}
     folder = FOLDER_ASKED.search(question)
@@ -741,6 +734,61 @@ def list_request(
     return request
 
 
+def list_request(
+    question: str,
+) -> dict[str, object] | None:
+    """The filters of a listing question (folder, people), or None if it is not one."""
+
+    if not (LIST_START.search(question) or LIST_WHICH.search(question)):
+        return None
+
+    # "Which e-mails mention X?" is about what messages say, not their headers.
+    if CONTENT_WORDS.search(question):
+        return None
+
+    return parse_filters(question)
+
+
+# "A timeline of the discussion between A and B", "the chronology of the
+# messages from X": answered by code from the headers, with each sender's
+# own first words, so it shows what was said when.
+TIMELINE_WORDS = re.compile(
+    r"\b(?:time ?line|chronolog\w*|sequence of (?:events|messages|e-?mails)|in (?:chronological|time) order|what happened when)\b",
+    re.IGNORECASE,
+)
+WITH_PERSON = re.compile(r"\b(?:conversation|discussion|exchange|correspondence|messages|e-?mails)s? with (.+?)(?:,| in\b| from\b|[?.!]|$)", re.IGNORECASE)
+TIMELINE_ASKED = re.compile(r"\b(?:give|make|create|build|show|draw|produce|generate|provide|prepare|put|export|need|want)\b", re.IGNORECASE)
+MESSAGE_SUBJECT = re.compile(r"\b(?:e-?mails?|messages?|mails?|mailbox|discussions?|conversations?|exchanges?|correspondence|communications?|threads?)\b", re.IGNORECASE)
+OWN_WORDS = 30
+
+
+def timeline_request(
+    question: str,
+) -> dict[str, object] | None:
+    """The filters of a timeline question, or None if it is not one.
+
+    "What is the timeline for the pipeline repairs?" asks what a message
+    says, so it goes to the model; a timeline is built when one is asked
+    for, or when the question is about messages or people.
+    """
+
+    if not TIMELINE_WORDS.search(question):
+        return None
+
+    request = parse_filters(question)
+
+    if not (request or TIMELINE_ASKED.search(question) or MESSAGE_SUBJECT.search(question) or WITH_PERSON.search(question)):
+        return None
+
+    if not request.get("between"):
+        partner = WITH_PERSON.search(question)
+
+        if partner:
+            request["between"] = ["the owner", partner.group(1).strip(" \"'“”")]
+
+    return request
+
+
 def precise_time(
     email: dict[str, object],
 ) -> str:
@@ -760,26 +808,71 @@ def precise_time(
         return when[:16]
 
 
-def list_messages(
-    question: str,
-    corpus_directory: Path,
-    file_name: str,
+# Where a reply starts quoting: "-----Original Message-----", Outlook's
+# inline "From: X Sent: ... To: ...", or "On ... X wrote:".
+QUOTE_START = re.compile(
+    r"-{2,}\s*(?:Original Message|Forwarded by)|"
+    r"\bFrom:\s*(?P<sender>[^:]{1,120}?)\s+Sent:\s*(?P<sent>[^:]{4,60}?\d{1,2}:\d{2}(?:\s*[AP]M)?)|"
+    r"\bOn\s+(?P<on>[^:]{4,60}?),\s*(?P<writer>[^,:]{1,80}?)\s+wrote:",
+    re.IGNORECASE,
+)
+
+
+def own_words(
+    message: dict[str, object],
+    words: int = OWN_WORDS,
+) -> tuple[str, str]:
+    """(the start of what the sender wrote, whose earlier message it quotes, if any).
+
+    A reply's own words stop where the quoted earlier message starts, so
+    a timeline shows who said what (Experiment 53).
+    """
+
+    kept = []
+    quoted = ""
+
+    for block in message["blocks"]:
+        if block.get("block_type") != "email_body":
+            continue
+
+        text = block_text(block)
+        found = QUOTE_START.search(text)
+
+        if found:
+            kept.append(text[: found.start()])
+
+            if found.group("sender"):
+                quoted = f"{found.group('sender').strip()}, sent {found.group('sent').strip()}"
+
+            elif found.group("writer"):
+                quoted = f"{found.group('writer').strip()}, on {found.group('on').strip()}"
+
+            break
+
+        kept.append(text)
+
+        if sum(len(part.split()) for part in kept) >= words:
+            break
+
+    all_words = " ".join(kept).split()
+    said = " ".join(all_words[:words])
+
+    return said + (" …" if len(all_words) > words else ""), quoted
+
+
+def select_messages(
+    request: dict[str, object],
+    messages: list[dict[str, object]],
     card: dict[str, object],
-) -> tuple[str, list[dict[str, object]], list[str]] | None:
-    """List messages by folder and people, from the headers; None if not a listing question.
+) -> tuple[list[dict[str, object]], list[dict[str, object]], Counter]:
+    """(full matches, partial matches, partial forms) for a request's folder and people, in time order.
 
     As with counts (Decision 46), a message where a person matches only in
     part ("harris" for the owner Steven Harris, "spy" for Spy Conspirator)
-    is listed apart, with the forms found, not merged in or left out
+    is kept apart, with the forms found, not merged in or left out
     (Experiment 51).
     """
 
-    request = list_request(question)
-
-    if request is None:
-        return None
-
-    messages = load_messages(corpus_directory)
     owner = card.get("owner") or {}
     owner_forms = [form for form in [owner.get("owner")] + list(owner.get("sent_as") or []) if form]
     rank = {"full": 2, "part": 1, None: 0}
@@ -797,8 +890,6 @@ def list_messages(
         return match_strength(entry, wanted)
 
     def involved(email, wanted: str, role: str) -> tuple[str | None, list[str]]:
-        """The best strength among the sender (or the recipients), and the forms that matched only in part."""
-
         entries = [email.get("sender")] if role == "sender" else list(email.get("to") or []) + list(email.get("cc") or [])
         found = [(strength(entry, wanted), entry) for entry in entries if entry]
         best = max((value for value, _ in found), key=lambda value: rank[value], default=None)
@@ -820,7 +911,7 @@ def list_messages(
         if "folder" in request:
             name = str(email.get("folder") or "").rsplit("/", 1)[-1].strip().lower()
 
-            if name != request["folder"].lower():
+            if name != str(request["folder"]).lower():
                 return None, []
 
         result = ("full", [])
@@ -831,8 +922,7 @@ def list_messages(
                 weakest(involved(email, first, "sender"), involved(email, second, "recipient")),
                 weakest(involved(email, second, "sender"), involved(email, first, "recipient")),
             ]
-            best = max(options, key=lambda option: rank[option[0]])
-            result = weakest(result, best)
+            result = weakest(result, max(options, key=lambda option: rank[option[0]]))
 
         if "sender" in request:
             result = weakest(result, involved(email, request["sender"], "sender"))
@@ -858,7 +948,12 @@ def list_messages(
     def in_time(found):
         return sorted(found, key=lambda message: (time_order(message["email"]) is None, time_order(message["email"]) or ""))
 
-    full, part = in_time(full), in_time(part)
+    return in_time(full), in_time(part), forms
+
+
+def describe_request(
+    request: dict[str, object],
+) -> str:
     described = []
 
     if "folder" in request:
@@ -873,19 +968,60 @@ def list_messages(
     if "recipient" in request:
         described.append(f"sent to “{request['recipient']}”")
 
-    scope = " " + " ".join(described) if described else ""
-    notes = ["Listed by code from the message headers, not by the language model."]
+    return " " + " ".join(described) if described else ""
 
-    if any(OWNER_WORDS.match(value.strip()) for value in list(request.get("between") or []) + [request.get("sender", ""), request.get("recipient", "")] if value):
+
+def request_notes(
+    request: dict[str, object],
+    card: dict[str, object],
+    forms: Counter,
+    how: str,
+) -> list[str]:
+    owner = card.get("owner") or {}
+    notes = [f"{how} by code from the message headers, not by the language model."]
+    named = list(request.get("between") or []) + [request.get("sender", ""), request.get("recipient", "")]
+
+    if any(OWNER_WORDS.match(value.strip()) for value in named if value):
         notes.append(f"“The suspect” or “the owner” was read as the mailbox's most likely owner: {owner.get('owner')} (from {owner.get('evidence')}).")
 
     if forms:
         notes.append("With only part of a name, which may or may not be the same person: " + "; ".join(f"{form} ({count})" for form, count in forms.most_common(6)) + ".")
 
-    if not full and not part:
-        return f"No message in {file_name}{scope} was found. All {len(messages)} messages were checked.", [], notes
+    return notes
 
-    # Sources: the full matches first, and at least two partial ones when there are some.
+
+def message_row(
+    message: dict[str, object],
+    partial: bool,
+    said: bool = False,
+) -> dict[str, object]:
+    """One message as a row for tables, timelines and exported files."""
+
+    email = message["email"]
+    row = {
+        "message": message["message_number"],
+        "time": precise_time(email),
+        "time_utc": time_order(email),
+        "sortable": (time_order(email) or "")[:16].replace("T", " "),
+        "from": person(email.get("sender")),
+        "to": ", ".join(person(entry) for entry in email.get("to") or []) or "no recipient listed",
+        "subject": " ".join(str(email.get("subject") or "").split()) or "no subject",
+        "folder": str(email.get("folder") or "unknown").rsplit("/", 1)[-1],
+        "match": "only part of a name" if partial else "full names",
+    }
+
+    if said:
+        row["said"], row["quotes"] = own_words(message)
+
+    return row
+
+
+def selection_passages(
+    full: list[dict[str, object]],
+    part: list[dict[str, object]],
+) -> tuple[list[dict[str, object]], list[dict[str, object]], list[dict[str, object]]]:
+    """Sources: the full matches first, and at least two partial ones when there are some."""
+
     shown_full = full[: MESSAGES_LISTED - min(2, len(part))]
     shown_part = part[: MESSAGES_LISTED - len(shown_full)]
     passages = [
@@ -893,17 +1029,43 @@ def list_messages(
         for message in shown_full + shown_part
     ]
 
+    return passages, shown_full, shown_part
+
+
+def list_messages(
+    question: str,
+    corpus_directory: Path,
+    file_name: str,
+    card: dict[str, object],
+) -> tuple[str, list[dict[str, object]], list[str], dict[str, object]] | None:
+    """List messages by folder and people, from the headers; None if not a listing question.
+
+    Returns the answer, its sources, notes, and the rows as a table (for
+    exported files).
+    """
+
+    request = list_request(question)
+
+    if request is None:
+        return None
+
+    messages = load_messages(corpus_directory)
+    full, part, forms = select_messages(request, messages, card)
+    scope = describe_request(request)
+    notes = request_notes(request, card, forms, "Listed")
+
+    if not full and not part:
+        return f"No message in {file_name}{scope} was found. All {len(messages)} messages were checked.", [], notes, {}
+
+    passages, shown_full, shown_part = selection_passages(full, part)
+
     def lines(found, shown, first_source, limit):
         result = []
 
         for number, message in enumerate(found[:limit], start=1):
-            email = message["email"]
-            recipients = [person(entry) for entry in email.get("to") or []]
+            row = message_row(message, False)
             source = f" [Source {first_source + number - 1}]" if number <= len(shown) else ""
-            result.append(
-                f"{number}. {precise_time(email)}, from {person(email.get('sender'))} to {', '.join(recipients) or 'no recipient listed'}, "
-                f"“{' '.join(str(email.get('subject') or '').split()) or 'no subject'}” ({str(email.get('folder') or 'unknown').rsplit('/', 1)[-1]}){source}"
-            )
+            result.append(f"{number}. {row['time']}, from {row['from']} to {row['to']}, “{row['subject']}” ({row['folder']}){source}")
 
         if len(found) > limit:
             result.append(f"…and {len(found) - limit} more.")
@@ -911,11 +1073,10 @@ def list_messages(
         return result
 
     partial_limit = min(len(part), 10)
-    full_limit = LISTED_IN_ANSWER - partial_limit
     found_forms = "; ".join(f"“{form}” ({count})" for form, count in forms.most_common(4))
 
     if full:
-        answer = f"{len(full)} of the {len(messages)} messages in {file_name}{scope}, in time order:\n" + "\n".join(lines(full, shown_full, 1, full_limit))
+        answer = f"{len(full)} of the {len(messages)} messages in {file_name}{scope}, in time order:\n" + "\n".join(lines(full, shown_full, 1, LISTED_IN_ANSWER - partial_limit))
 
         if part:
             answer += (
@@ -931,7 +1092,73 @@ def list_messages(
             + "\n".join(lines(part, shown_part, 1, LISTED_IN_ANSWER))
         )
 
-    return answer, passages, notes
+    table = {
+        "title": f"Messages in {file_name}{scope}",
+        "columns": ["Message", "Date and time", "From", "To", "Subject", "Folder", "Names matched"],
+        "keys": ["message", "sortable", "from", "to", "subject", "folder", "match"],
+        "rows": [message_row(message, False) for message in full] + [message_row(message, True) for message in part],
+    }
+
+    return answer, passages, notes, {"table": table}
+
+
+TIMELINE_IN_ANSWER = 25
+
+
+def timeline_messages(
+    question: str,
+    corpus_directory: Path,
+    file_name: str,
+    card: dict[str, object],
+) -> tuple[str, list[dict[str, object]], list[str], dict[str, object]] | None:
+    """A timeline of messages (who wrote to whom, when, and what they said first); None if not a timeline question."""
+
+    request = timeline_request(question)
+
+    if request is None:
+        return None
+
+    messages = load_messages(corpus_directory)
+    full, part, forms = select_messages(request, messages, card)
+    scope = describe_request(request)
+    notes = request_notes(request, card, forms, "Built")
+
+    if not full and not part:
+        return f"No message in {file_name}{scope} was found for a timeline. All {len(messages)} messages were checked.", [], notes, {}
+
+    # One timeline, in time order; partial matches stay marked.
+    partial_numbers = {message["message_number"] for message in part}
+    events = sorted(full + part, key=lambda message: (time_order(message["email"]) is None, time_order(message["email"]) or ""))
+    passages, shown_full, shown_part = selection_passages(full, part)
+    source_of = {message["message_number"]: number for number, message in enumerate(shown_full + shown_part, start=1)}
+    rows = [message_row(message, message["message_number"] in partial_numbers, said=True) for message in events]
+
+    for row in rows:
+        row["source"] = source_of.get(row["message"])
+
+    dated = [row for row in rows if row["time_utc"]]
+    span = f", from {dated[0]['time']} to {dated[-1]['time']}" if dated else ""
+    lines = []
+
+    for row in rows[:TIMELINE_IN_ANSWER]:
+        source = f" [Source {row['source']}]" if row["source"] else ""
+        flag = " (a name matches only in part)" if row["match"] != "full names" else ""
+        said = f" — {row['said']}" if row["said"] else ""
+        said += f" (quoting {row['quotes']})" if row["quotes"] else ""
+        lines.append(f"{row['time']}: from {row['from']} to {row['to']}, “{row['subject']}”{said}{flag}{source}")
+
+    if len(rows) > TIMELINE_IN_ANSWER:
+        lines.append(f"…and {len(rows) - TIMELINE_IN_ANSWER} more.")
+
+    answer = f"Timeline of {len(rows)} messages in {file_name}{scope}{span}:\n" + "\n".join(lines)
+    table = {
+        "title": f"Timeline of messages in {file_name}{scope}",
+        "columns": ["Date and time", "From", "To", "Subject", "What the sender wrote", "Quotes a message from", "Folder", "Names matched", "Message"],
+        "keys": ["sortable", "from", "to", "subject", "said", "quotes", "folder", "match", "message"],
+        "rows": rows,
+    }
+
+    return answer, passages, notes, {"timeline": rows, "table": table}
 
 
 def entry_key(
