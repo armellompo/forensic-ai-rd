@@ -2264,3 +2264,27 @@ Two documents and one question each: this says the approach works on a narrative
 - An empty time left by the model ("2019, —") no longer leaves a comma, and the note says the events were reordered only when they were.
 
 These are to be measured on documents not yet used, including another court opinion.
+
+
+---
+
+## Experiment 55 - Each Event's Date Checked Against Its Source
+
+### The second run on the report (2026-11-15)
+
+With the changes of Experiment 54, the same question on the fictional report gave all 8 events of the report's own timeline (5 before), in order and with their times, in 151.2 s. One line was wrong: "11 October 2026, 02:10 — security guard Aisha Bello sees a grey Ford Transit van [Source 7]", where Source 7 says 12 October; the right line was also there, citing the heading "Timeline". The merge of Experiment 54 did not catch it, because the two lines had different dates.
+
+### Changes
+
+- **Each event's date is checked against the passage it cites.** If the passage does not give that date, the event is cited to the passage that gives the date and holds at least half of the event's words, if there is one.
+- **The same line under two dates:** when two lines share most of their words, do not give two different times, and only one has a date its source gives, the other is left out.
+- **An event whose date no passage gives is kept and marked** ("date not found in its source"): the model may have worked it out, or be wrong. The page shows the mark, and exported files have a column for it.
+- The model is asked for each event in at most 15 words, since copying whole sentences made the answer slow (151.2 s).
+
+### Checks (development: answers already seen)
+
+- **The second run on the report**, replayed with its 17 passages: the 8 events of the report, each citing the passage that states it. The code cited the 02:10 line to Source 7, left out the 11 October line, and put the events in order.
+- **The witness statement of Experiment 54**, replayed: the first version of the rule left out the correct "3 March 2026, 23:52" (worked out from "23:52 the night before"), because the model had copied the same sentence for the 08:10 line. Lines giving two different times are now never one event; the 23:52 line is kept, and marked as a date not found in its source.
+- 592 tests pass, 2 of them new for these cases.
+
+Both checks use answers the rules were built from; the fair measure is new documents.

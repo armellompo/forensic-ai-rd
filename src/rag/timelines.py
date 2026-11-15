@@ -20,7 +20,7 @@ TIMELINE_ASKED = re.compile(
 )
 TIMELINE_HINT = (
     "The question asks for a timeline. Answer with the dated events the passages state, oldest first, one event per "
-    "line, each in the form: date, time — what happened [Source n]. Give the time of day when the passage gives one, "
+    "line, each in the form: date, time — what happened, in at most 15 words [Source n]. Give the time of day when the passage gives one, "
     "and write each date as the passage gives it. Give each event once. Leave out events without a date. Do not add "
     "events the passages do not state."
 )
@@ -66,6 +66,9 @@ TIMELINE_MATCHES = 2
 
 # Two lines of the same day saying much the same thing are one event.
 SAME_EVENT = 0.6
+# A line is cited again to a passage that gives its date and holds at least
+# this share of its words.
+SAME_SOURCE = 0.5
 COMMON_WORDS = {"a", "an", "the", "of", "to", "in", "on", "at", "by", "and", "is", "was", "were", "for", "with"}
 
 
@@ -217,17 +220,112 @@ def content_words(
     return set(re.findall(r"[a-z0-9]+", text.lower())) - COMMON_WORDS
 
 
+def passage_dates(
+    text: str,
+) -> set[tuple[int, int, int]]:
+    """Every date a passage gives, as (year, month, day); 0 for a part it leaves out."""
+
+    dates = set()
+
+    for number, form in enumerate(DATE_FORMS):
+        for found in form.finditer(text):
+            parts = found.groupdict()
+            month = MONTHS[parts["month"][:3].lower()] if parts.get("month") else int(parts.get("month_number") or 0)
+            day = int(parts.get("day") or 0)
+
+            if month <= 12 and day <= 31:
+                dates.add((int(parts["year"]), month, day))
+
+    return dates
+
+
+def gives_date(
+    key: tuple[int, int, int, int],
+    dates: set[tuple[int, int, int]],
+) -> bool:
+    """True when a passage's dates include the event's day (or month, or year, when that is all the event gives)."""
+
+    year, month, day = key[:3]
+
+    if day:
+        return (year, month, day) in dates
+
+    if month:
+        return any(date[:2] == (year, month) for date in dates)
+
+    return any(date[0] == year for date in dates)
+
+
+def passage_text(
+    passages: list[dict[str, object]],
+    number: object,
+) -> str | None:
+    if not isinstance(number, int) or not 1 <= number <= len(passages):
+        return None
+
+    return " ".join(str(passages[number - 1].get("evidence", "")).split())
+
+
+def check_source(
+    event: dict[str, object],
+    reading: dict[str, object],
+    passages: list[dict[str, object]],
+) -> tuple[dict[str, object], bool, bool]:
+    """(the event, whether a passage it cites gives its date, whether it was cited again).
+
+    The model once dated the guard's sighting 11 October while citing the
+    passage that says 12 October, and cited a heading ("Timeline") for the
+    right line (Experiment 55). A line whose cited passage does not give its
+    date is cited instead to the passage that gives that date and shares at
+    least half of the line's words, if there is one.
+    """
+
+    cited = passage_text(passages, event.get("source"))
+
+    if cited is not None and gives_date(reading["key"], passage_dates(cited)):
+        return event, True, False
+
+    words = content_words(event["said"])
+    best = None
+
+    for number in range(1, len(passages) + 1):
+        text = passage_text(passages, number)
+
+        if not words or not gives_date(reading["key"], passage_dates(text)):
+            continue
+
+        share = len(words & content_words(text)) / len(words)
+
+        if share >= SAME_SOURCE and (best is None or share > best[0]):
+            best = (share, number)
+
+    if best:
+        return {**event, "source": best[1]}, True, True
+
+    return event, False, False
+
+
 def tidy_timeline(
     events: list[dict[str, object]],
     passages: list[dict[str, object]],
 ) -> tuple[list[dict[str, object]], str]:
-    """Times from the sources, one line per event, and date order; returns the events and what was done."""
+    """Each date checked against its source, times from the sources, one line per event, and date order.
+
+    Returns the events and what the code did. An event whose date no
+    passage it could cite gives keeps "check": the model may have worked it
+    out ("23:52 the night before" a dated morning), or may be wrong.
+    """
 
     readings = []
-    added = 0
+    added = recited = 0
 
     for event in events:
         reading = read_when(event["time"])
+        supported = None
+
+        if reading:
+            event, supported, moved = check_source(event, reading, passages)
+            recited += moved
 
         if reading and reading["key"][3] < 0:
             clock = time_from_source(event, reading, passages)
@@ -237,34 +335,55 @@ def tidy_timeline(
                 reading = read_when(event["time"])
                 added += 1
 
-        readings.append((event, reading))
+        readings.append(({**event, "check": supported is False}, reading))
 
     kept = []
-    merged = 0
+    merged = dropped = 0
 
     for event, reading in readings:
         twin = None
+        words = content_words(event["said"])
 
         for index, (other, other_reading) in enumerate(kept):
-            if not (reading and other_reading and reading["key"][:3] == other_reading["key"][:3]):
+            if not (reading and other_reading):
                 continue
 
-            # Two different times on the same day are two events.
+            other_words = content_words(other["said"])
+
+            if not (words and other_words and len(words & other_words) / len(words | other_words) >= SAME_EVENT):
+                continue
+
+            # Two different times are two events, on one day or two: a
+            # statement's "23:52 the night before" and "08:10" share words.
             if reading["key"][3] >= 0 and other_reading["key"][3] >= 0 and reading["key"][3] != other_reading["key"][3]:
                 continue
 
-            words, other_words = content_words(event["said"]), content_words(other["said"])
+            if reading["key"][:3] != other_reading["key"][:3]:
+                # The same line under two dates: keep the one its source gives.
+                if event["check"] != other["check"]:
+                    twin = index
+                    break
 
-            if words and other_words and len(words & other_words) / len(words | other_words) >= SAME_EVENT:
-                twin = index
-                break
+                continue
+
+            twin = index
+            break
 
         if twin is None:
             kept.append((event, reading))
             continue
 
-        merged += 1
         other, other_reading = kept[twin]
+
+        if reading["key"][:3] != other_reading["key"][:3]:
+            dropped += 1
+
+            if other["check"]:
+                kept[twin] = (event, reading)
+
+            continue
+
+        merged += 1
 
         # Keep the line with a time, else the longer one; keep a source either gave.
         if reading["key"][3] > other_reading["key"][3] or (reading["key"][3] == other_reading["key"][3] and len(event["said"]) > len(other["said"])):
@@ -281,19 +400,35 @@ def tidy_timeline(
 
     # Said only when the model's order was not already right.
     ordered = ordered and [id(event) for event, _ in kept] != before
+    unchecked = sum(1 for event, _ in kept if event["check"])
+
+    def times(count: int, word: str) -> str:
+        return f"{count} {word}{'s' if count > 1 else ''}"
 
     done = []
 
+    if recited:
+        done.append(f"cited {times(recited, 'event')} to the passage that gives {'their' if recited > 1 else 'its'} date")
+
     if added:
-        done.append(f"added {added} time{'s' if added > 1 else ''} from the cited passage{'s' if added > 1 else ''}")
+        done.append(f"added {times(added, 'time')} from the cited passage{'s' if added > 1 else ''}")
 
     if merged:
-        done.append(f"merged {merged} event{'s' if merged > 1 else ''} given twice")
+        done.append(f"merged {times(merged, 'event')} given twice")
+
+    if dropped:
+        done.append(f"left out {times(dropped, 'line')} repeating an event under a date {'their' if dropped > 1 else 'its'} source does not give")
 
     if ordered and len(kept) > 1:
         done.append("put the events in date and time order")
 
     said = ("The code then " + ", ".join(done[:-1]) + (" and " if len(done) > 1 else "") + done[-1] + ".") if done else ""
+
+    if unchecked:
+        said += (" " if said else "") + (
+            f"{times(unchecked, 'event')} {'have dates' if unchecked > 1 else 'has a date'} not found in {'their' if unchecked > 1 else 'its'} "
+            f"source: the model may have worked {'them' if unchecked > 1 else 'it'} out, or be wrong."
+        )
 
     return [event for event, _ in kept], said
 
@@ -317,6 +452,11 @@ def timeline_answer(
 
         (after if seen_event else before).append(line.strip())
 
-    lines = [f"{event['time']} — {event['said']}" + (f" [Source {event['source']}]" if event.get("source") else "") for event in events]
+    lines = [
+        f"{event['time']} — {event['said']}"
+        + (f" [Source {event['source']}]" if event.get("source") else "")
+        + (" (date not found in its source)" if event.get("check") else "")
+        for event in events
+    ]
 
     return "\n".join(before + lines + after)

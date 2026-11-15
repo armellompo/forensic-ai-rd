@@ -1297,12 +1297,15 @@ def answer_file_question(
                 + (f" {tidied}" if tidied else "")
             )
 
+            for event in events:
+                event["found"] = "no" if event["check"] else "yes"
+
             if extras is not None:
                 extras["timeline"] = events
                 extras["table"] = {
                     "title": f"Timeline of {file_name}",
-                    "columns": ["Date", "What happened", "Source"],
-                    "keys": ["time", "said", "source"],
+                    "columns": ["Date", "What happened", "Source", "Date found in the source"],
+                    "keys": ["time", "said", "source", "found"],
                     "rows": events,
                 }
 

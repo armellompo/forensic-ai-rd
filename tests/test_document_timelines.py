@@ -85,7 +85,7 @@ class TestTidyingTimelines(
         )
         # Once the second van line is merged, the model's order is right.
         self.assertEqual(said, "The code then added 2 times from the cited passages and merged 1 event given twice.")
-        _, reordered = tidy_timeline(timeline_events("1999 — later\n1998 — earlier"), [])
+        _, reordered = tidy_timeline(timeline_events("1999 — later [Source 1]\n1998 — earlier [Source 2]"), [{"evidence": "In 1999, later."}, {"evidence": "In 1998, earlier."}])
         self.assertEqual(reordered, "The code then put the events in date and time order.")
 
     def test_two_times_on_one_day_are_two_events(
@@ -101,7 +101,10 @@ class TestTidyingTimelines(
     def test_events_without_a_readable_date_keep_the_model_order(
         self,
     ):
-        events, said = tidy_timeline(timeline_events("1999 — the second event\n3/4/2015 — a date that cannot be read"), [])
+        events, said = tidy_timeline(
+            timeline_events("1999 — the second event [Source 1]\n3/4/2015 — a date that cannot be read [Source 2]"),
+            [{"evidence": "In 1999 the second event."}, {"evidence": "On 3/4/2015."}],
+        )
 
         self.assertEqual([event["said"] for event in events], ["the second event", "a date that cannot be read"])
         self.assertEqual(said, "")
@@ -109,13 +112,71 @@ class TestTidyingTimelines(
     def test_lines_around_the_events_are_kept(
         self,
     ):
-        answer = "The report gives these events:\n1999 — later\n1998 — earlier\nNo other dates are given."
-        events, _ = tidy_timeline(timeline_events(answer), [])
+        answer = "The report gives these events:\n1999 — later [Source 1]\n1998 — earlier [Source 2]\nNo other dates are given."
+        events, _ = tidy_timeline(timeline_events(answer), [{"evidence": "In 1999, later."}, {"evidence": "In 1998, earlier."}])
 
         self.assertEqual(
             timeline_answer(events, answer).splitlines(),
-            ["The report gives these events:", "1998 — earlier", "1999 — later", "No other dates are given."],
+            ["The report gives these events:", "1998 — earlier [Source 2]", "1999 — later [Source 1]", "No other dates are given."],
         )
+
+
+class TestDatesCheckedAgainstSources(
+    unittest.TestCase
+):
+
+    def test_a_line_whose_source_gives_another_date_is_left_out_when_the_right_one_is_there(
+        self,
+    ):
+        # The second run on the report (Experiment 55): the sighting dated
+        # 11 October while citing the passage that says 12 October, and the
+        # right line citing the heading "Timeline".
+        answer = (
+            "11 October 2026, 02:10 — security guard Aisha Bello sees a grey Ford Transit van [Source 2]\n"
+            "11 October 2026, 22:15 — the last entry through the site gate [Source 1]\n"
+            "12 October 2026, 02:10 — security guard Aisha Bello sees a grey Ford Transit van [Source 3]\n"
+            "12 October 2026, 06:30 — a cleaner notices the roller door half open [Source 4]"
+        )
+        passages = [
+            {"evidence": "11 October 2026, 22:15: the last entry through the site gate, by the tenant of unit 7."},
+            {"evidence": "12 October 2026, 02:10: security guard Aisha Bello sees a grey Ford Transit van, partial number plate KX19."},
+            {"evidence": "Timeline"},
+            {"evidence": "12 October 2026, 06:30: a cleaner notices the roller door of unit 14 half open."},
+        ]
+
+        events, said = tidy_timeline(timeline_events(answer), passages)
+
+        self.assertEqual(
+            timeline_answer(events, answer).splitlines(),
+            [
+                "11 October 2026, 22:15 — the last entry through the site gate [Source 1]",
+                "12 October 2026, 02:10 — security guard Aisha Bello sees a grey Ford Transit van [Source 2]",
+                "12 October 2026, 06:30 — a cleaner notices the roller door half open [Source 4]",
+            ],
+        )
+        self.assertEqual(
+            said,
+            "The code then cited 1 event to the passage that gives its date, left out 1 line repeating an event under a date "
+            "its source does not give and put the events in date and time order.",
+        )
+
+    def test_a_date_the_model_worked_out_is_kept_and_marked(
+        self,
+    ):
+        answer = "3 March 2026, 23:52 — the alarm was switched off with Grant's code [Source 1]"
+        passages = [{"evidence": "When I arrived on Wednesday 4 March 2026 at 08:10, the alarm panel showed it had been switched off at 23:52 the night before."}]
+
+        events, said = tidy_timeline(timeline_events(answer), passages)
+
+        self.assertTrue(events[0]["check"])
+        self.assertEqual(timeline_answer(events, answer), answer + " (date not found in its source)")
+
+        # The model copied the same sentence for the next morning: two
+        # different times, so two events, and the worked-out one is kept.
+        both = answer + "\n4 March 2026, 08:10 — the alarm was switched off with Grant's code [Source 1]"
+        events, _ = tidy_timeline(timeline_events(both), passages)
+        self.assertEqual([event["time"] for event in events], ["3 March 2026, 23:52", "4 March 2026, 08:10"])
+        self.assertEqual(said, "1 event has a date not found in its source: the model may have worked it out, or be wrong.")
 
 
 class TestUnknownCitations(
@@ -199,7 +260,10 @@ class TestAfterTheFreshCheck(
     def test_an_empty_time_leaves_no_comma_and_order_is_claimed_only_when_changed(
         self,
     ):
-        events, said = tidy_timeline(timeline_events("2019, — I joined the firm\n25 February 2026, — I asked for the code to be deleted"), [])
+        events, said = tidy_timeline(
+            timeline_events("2019, — I joined the firm [Source 1]\n25 February 2026, — I asked for the code to be deleted [Source 2]"),
+            [{"evidence": "I joined in 2019."}, {"evidence": "I asked on 25 February 2026."}],
+        )
 
         self.assertEqual([event["time"] for event in events], ["2019", "25 February 2026"])
         self.assertEqual(said, "")

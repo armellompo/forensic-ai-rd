@@ -1129,6 +1129,7 @@ function timelineBlock(events, sources, sourcesBox) {
         if (/deleted/i.test(event.folder || "")) head.appendChild(el("span", "tl-tag deleted", event.folder));
         if (event.match && event.match !== "full names") head.appendChild(el("span", "tl-tag partial", "part of a name"));
       }
+      if (event.check) head.appendChild(el("span", "tl-tag partial", "date not in its source"));
       if (event.source) head.appendChild(citePill(event.source, byNumber, sourcesBox));
       item.appendChild(head);
       if (event.said) item.appendChild(el("p", "tl-said", event.said));
