@@ -25,6 +25,8 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from src.rag.timelines import MONTH_NAMES, MONTHS
+
 
 CARD_VERSION = 5
 # The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text), 3 image attachments,
@@ -1256,10 +1258,69 @@ def stem(
     return word
 
 
+# Dates written differently ("March 2001", "Mar-01", "3/2001", "3/15/01",
+# "2001-03-15") become the same search terms: "ym200103" for the month and
+# "ymd20010315" for the day. In Experiment 52 a question about "March 2001"
+# never reached the spreadsheet row labelled "Mar-01".
+MONTH_WORD = rf"(?P<month>{MONTH_NAMES})\.?"
+DATE_FORMS = (
+    # March 15, 2001 / Mar 15 2001
+    re.compile(rf"\b{MONTH_WORD}\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<year>(?:19|20)\d\d)\b", re.IGNORECASE),
+    # 15 March 2001
+    re.compile(rf"\b(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH_WORD},?\s+(?P<year>(?:19|20)\d\d)\b", re.IGNORECASE),
+    # 15-Mar-01, 15-Mar-2001
+    re.compile(rf"\b(?P<day>\d{{1,2}})-{MONTH_WORD}-(?P<year>\d\d(?:\d\d)?)\b", re.IGNORECASE),
+    # Mar-01, Mar '01 (spreadsheet months); "Mar 01" is left alone, it may be a day
+    re.compile(rf"\b{MONTH_WORD}(?:-|\s?['’])(?P<year>\d\d)\b", re.IGNORECASE),
+    # March 2001, Mar. 2001
+    re.compile(rf"\b{MONTH_WORD},?\s+(?P<year>(?:19|20)\d\d)\b", re.IGNORECASE),
+    # 3/15/2001, 3/15/01 (month first, as in the US mail of these mailboxes)
+    re.compile(r"\b(?P<month_number>\d{1,2})/(?P<day>\d{1,2})/(?P<year>(?:19|20)?\d\d)\b"),
+    # 3/2001
+    re.compile(r"\b(?P<month_number>\d{1,2})/(?P<year>(?:19|20)\d\d)\b"),
+    # 2001-03-15, 2001-03
+    re.compile(r"\b(?P<year>(?:19|20)\d\d)-(?P<month_number>\d\d)(?:-(?P<day>\d\d))?\b"),
+)
+
+
+def date_terms(
+    text: str,
+) -> set[str]:
+    """Search terms for the dates a text gives, whatever form they are written in."""
+
+    terms = set()
+
+    for form in DATE_FORMS:
+        for found in form.finditer(text):
+            parts = found.groupdict()
+            month = MONTHS[parts["month"][:3].lower()] if parts.get("month") else int(parts["month_number"])
+            day = int(parts["day"]) if parts.get("day") else 0
+            year = int(parts["year"])
+
+            if year < 100:
+                year += 2000 if year < 50 else 1900
+
+            # "13/2/2001" is day first.
+            if month > 12 and day and day <= 12:
+                month, day = day, month
+
+            if not 1 <= month <= 12 or day > 31:
+                continue
+
+            terms.add(f"ym{year}{month:02d}")
+
+            if day:
+                terms.add(f"ymd{year}{month:02d}{day:02d}")
+
+    return terms
+
+
 def search_terms(
     text: str,
 ) -> list[str]:
-    return [stem(word) for word in re.findall(r"[a-z0-9]+(?:[-'][a-z0-9]+)*", text.lower()) if word not in STOP_WORDS]
+    words = [stem(word) for word in re.findall(r"[a-z0-9]+(?:[-'][a-z0-9]+)*", text.lower()) if word not in STOP_WORDS]
+
+    return words + sorted(date_terms(text))
 
 
 def body_blocks(
@@ -1420,16 +1481,26 @@ def keyword_focus(
     query: str,
     boilerplate: set[str],
 ) -> list[int]:
-    """The message's paragraphs (attachments included) sharing the most words with the query, best first."""
+    """The message's paragraphs (attachments included) that best share the query's words, best first.
+
+    A word counts by how rare it is among the message's own paragraphs
+    (the inverse document frequency of BM25, within one message): in a
+    67-paragraph agreement, its title words are in many paragraphs and say
+    little, while "British Thermal Unit" points at one (Experiment 52). A
+    paragraph needs two shared words, or one shared date.
+    """
 
     wanted = set(search_terms(query))
+    blocks = body_blocks(message, boilerplate)
+    found = [wanted & set(search_terms(block_text(block))) for block in blocks]
+    count = len(blocks)
+    frequency = Counter(term for shared in found for term in shared)
     scored = []
 
-    for block in body_blocks(message, boilerplate):
-        shared = len(wanted & set(search_terms(block_text(block))))
-
-        if shared >= KEYWORD_FOCUS_TERMS:
-            scored.append((-shared, block.get("block_number")))
+    for block, shared in zip(blocks, found):
+        if len(shared) >= KEYWORD_FOCUS_TERMS or any(term.startswith("ym") for term in shared):
+            score = sum(math.log(1 + (count - frequency[term] + 0.5) / (frequency[term] + 0.5)) for term in shared)
+            scored.append((-score, block.get("block_number")))
 
     return [number for _, number in sorted(scored)[:KEYWORD_FOCUS]]
 

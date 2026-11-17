@@ -927,7 +927,7 @@ This is a development set, written for the demo and used to improve the page (De
 
 A fictional incident report (a storage-unit burglary: five people in clear roles, a timeline, two tables, an evidence list and a value), written on 2026-10-21 and marked fictional in its first line. The page had never seen it. Its 12 questions and the words their answers must contain were written before the first run (src/evaluation/file_qa_docx_questions.json).
 
-Result: 11 / 12 passed (92%, 95% range 65-98%). Median 27 s per question; the first question took 102 s because it also read, indexed and built the card for the new file.
+Result: 11 / 12 passed (92%, 95% range 65-99%; 98.5% rounds up, corrected 2026-11-15). Median 27 s per question; the first question took 102 s because it also read, indexed and built the card for the new file.
 
 Calculation: k = 11, n = 12, p̂ = 0.9167, z = 1.96: centre = (0.9167 + 3.8416/24) / (1 + 3.8416/12) = 1.0767 / 1.3201 = 0.8156; margin = 1.96 × √(0.9167 × 0.0833 / 12 + 3.8416 / 576) / 1.3201 = 1.96 × 0.1142 / 1.3201 = 0.1695; range 0.646 to 0.985.
 
@@ -2288,3 +2288,39 @@ With the changes of Experiment 54, the same question on the fictional report gav
 - 592 tests pass, 2 of them new for these cases.
 
 Both checks use answers the rules were built from; the fair measure is new documents.
+
+
+---
+
+## Experiment 56 - Rare Words and Dates When Choosing Paragraphs
+
+### Changes (2026-11-17), from the misses of Experiment 52
+
+- **A word counts by how rare it is in the message** (`keyword_focus` in src/rag/mailbox.py). The paragraphs shown from a message (two at most, attachments included) were those sharing the most words with the question, every word counting the same. Each shared word now counts by its inverse document frequency among the message's own paragraphs, as in BM25: log(1 + (N - n + 0.5) / (n + 0.5)), where N is the number of paragraphs and n the number holding the word. In a 71-paragraph agreement, a word in 60 paragraphs counts log(1 + 11.5/60.5) = 0.17, and a word in one paragraph log(1 + 70.5/1.5) = 3.87.
+- **Dates written differently match.** "March 2001", "Mar-01", "Mar '01", "3/2001" and "2001-03" all give the search term "ym200103"; a full date such as "3/15/01", "15-Mar-01" or "March 15, 2001" also gives "ymd20010315". Forms that are not clearly dates are left alone: "Mar 01" may be the first of March, and "Decided 2001" is not December. Two-digit years below 50 are read as 20xx. Dates count in choosing paragraphs and in ranking messages, and a paragraph that shares a date with the question needs no second shared word.
+
+### Development check (questions already seen)
+
+Experiment 52's 7 questions, without the model: for each message holding the expected answer, is the answer in the part of the message shown when only the keyword choice of paragraphs is used (the search's own paragraphs left out, to isolate the change)?
+
+| | Old choice | New choice |
+|---|---|---|
+| Answer shown, of 7 questions | 5 | 7 |
+
+- tbl-02 ("March 2001" against "Mar-01") and tbl-03 ("July 2000" against "Jul-00") are now shown.
+- deep-01: its expected word ("59") is in 86 messages, so the table above says nothing about it. In the agreement's own message (71 paragraphs), the old choice took paragraphs 3 and 15 and missed the definition in paragraph 25; the new choice takes 3 and 25, and the definition is shown.
+
+These questions were used to find the causes, so this shows the changes do what they were meant to, not how much they help.
+
+### Fresh test (to run)
+
+7 new questions (src/evaluation/file_qa_mail_dates_deep_questions.json), written before any run, on attachments drawn at random (seed 2034) among those no earlier mail question used:
+
+- 3 on spreadsheets whose months are written differently from the question: the estimated cost of the project due "May 2003" (the sheet says "May-03"), Transwestern's flow in "December 2000" ("Dec-00"), and a swap's value for "April 2002" ("01-Apr-02"). All 4 spreadsheets with such months were drawn; a personal check register was left out.
+- 4 on facts deep in long documents, from about word 440 to word 6,370: an ISDA amendment, a guaranty, a regulatory answer and a user guide. Of the 6 drawn, the Questar agreement (used in Experiment 52) and a second copy of one document were left out.
+
+Each answer is in an attachment and in no message body. The guarantor's state (Oregon) is also in 12 other Enron Corp. guaranties, so that question is easier.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_dates_deep_questions.json`
+
+Tests: 8 new (tests/test_dates_and_rarity.py); 600 pass in all.

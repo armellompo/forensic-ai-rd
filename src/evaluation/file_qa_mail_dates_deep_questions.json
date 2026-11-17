@@ -1,0 +1,55 @@
+{
+  "description": "Fresh questions for Experiment 56: values in attachment tables whose months are written differently from the question (\"May 2003\" against \"May-03\"), and facts deep inside long attachments, about two public Outlook mailboxes (zl_harris-s_000.pst and zl_bailey-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-17, before any run, after the changes they measure. The attachments were drawn at random (seed 2034) among those no earlier mail question used: all 4 spreadsheets with months written like \"Mar-01\" (one, a personal check register, was left out), and 6 long documents (more than 30 paragraphs and 1,500 words), of which the Questar agreement (used in Experiment 52) and a second copy of the RP97-288 answer were left out. Each answer is in an attachment and in no message body. The Fidelity guarantor's state (Oregon) is also in 12 other attachments, all Enron Corp. guaranties, so that question is easier than the others.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {
+      "id": "tbl-05",
+      "file": "zl_harris-s_000.pst",
+      "category": "table",
+      "question": "According to the California capacity report, what is the estimated cost of the pipeline project with an in-service date of May 2003?",
+      "expect": [["1.26"]]
+    },
+    {
+      "id": "tbl-06",
+      "file": "zl_harris-s_000.pst",
+      "category": "table",
+      "question": "According to the Cal Throughput spreadsheet, what was Transwestern's flow into California in December 2000?",
+      "expect": [["1,105", "1105"]]
+    },
+    {
+      "id": "tbl-07",
+      "file": "zl_bailey-s_000.pst",
+      "category": "table",
+      "question": "In the Kona mark-to-market spreadsheet, what is the MtM value of swap VS4707.1 for the April 2002 period?",
+      "expect": [["14,656", "14656"]]
+    },
+    {
+      "id": "deep-04",
+      "file": "zl_bailey-s_000.pst",
+      "category": "deep",
+      "question": "Under the first amendment to Merced Irrigation District's ISDA master agreement, to what amount is the Enron guaranty increased?",
+      "expect": [["50,000,000", "50 million"]]
+    },
+    {
+      "id": "deep-05",
+      "file": "zl_bailey-s_000.pst",
+      "category": "deep",
+      "question": "In Enron Corp.'s guaranty for Fidelity Container Corporation, under the laws of which state is the guarantor organized?",
+      "expect": [["Oregon"]]
+    },
+    {
+      "id": "deep-06",
+      "file": "zl_harris-s_000.pst",
+      "category": "deep",
+      "question": "In Transwestern's answer to the CPUC protest in Docket RP97-288-017, how did Transwestern offer the capacity at issue before agreeing on rates with USGT?",
+      "expect": [["web site", "website", "web-site"], ["recourse"]]
+    },
+    {
+      "id": "deep-07",
+      "file": "zl_bailey-s_000.pst",
+      "category": "deep",
+      "question": "According to the Livelink basic user information, what appears beside a document after you check it out?",
+      "expect": [["red check", "red checkmark"]]
+    }
+  ]
+}
