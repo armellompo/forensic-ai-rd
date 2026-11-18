@@ -140,7 +140,18 @@ def table_lines(
         return [" | ".join(cell for cell in row if cell) for row in rows]
 
     width = max(len(row) for row in rows)
-    header_index = next((index for index, row in enumerate(rows) if sum(bool(cell) for cell in row) >= max(2, width // 2)), None)
+
+    # A heading row names columns: a row that is mostly numbers is data. In
+    # one spreadsheet the real headings spanned three columns each, so the
+    # first data row ("Oct-01 | 945 | 1,090 | 87% ...") was taken as the
+    # headings and every value was paired with a number (Experiment 56).
+    def names_columns(row: list[str]) -> bool:
+        filled = [cell for cell in row if cell]
+        values = sum(bool(VALUE_LIKE.match(cell)) and not YEAR_LIKE.match(cell) for cell in filled)
+
+        return len(filled) >= max(2, width // 2) and values <= len(filled) / 3
+
+    header_index = next((index for index, row in enumerate(rows) if names_columns(row)), None)
 
     if header_index is None:
         return [" | ".join(cell for cell in row if cell) for row in rows]

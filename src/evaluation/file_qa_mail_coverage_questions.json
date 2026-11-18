@@ -1,0 +1,62 @@
+{
+  "description": "Fresh questions for Experiment 57: values in attachment spreadsheets, mostly named by a date written differently from the sheet (\"March 29, 2001\" against \"3/29/2001\"), and facts deep inside long attachments, about a public Outlook mailbox (zl_bailey-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-17, before any run, after the changes they measure. Attachments drawn at random (seed 2035) among those no earlier mail question used: 6 of 19 spreadsheets with at least 3 dated rows and 6 of 11 long documents (more than 30 paragraphs and 1,500 words); the first 4 eligible of each were taken, the documents' order continuing with the same generator. Set aside by hand: every version of the RP97-288 answer (Experiment 56), the American Commercial Barge Line confirmation (Experiments 46 and 52), the Forest Oil guaranty (Experiment 46) and the Fidelity guaranty as a separate file (Experiment 56). All 8 attachments fell in this mailbox. Each answer is in an attachment and in no message body. The AltaGas sheet's only dates are today's date (its TODAY() formula is recalculated on reading), so its question names no date. \"50,000\" would also match \"50,000,000\".",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {
+      "id": "tbl-08",
+      "file": "zl_bailey-s_000.pst",
+      "category": "table",
+      "question": "In the Neumin Production deal list, what is the price of the swap that begins in March 2002?",
+      "expect": [["3.8"]]
+    },
+    {
+      "id": "tbl-09",
+      "file": "zl_bailey-s_000.pst",
+      "category": "table",
+      "question": "In the Select Energy deal list, what was the volume of the deal made on November 9, 2000?",
+      "expect": [["234000", "234,000"]]
+    },
+    {
+      "id": "tbl-10",
+      "file": "zl_bailey-s_000.pst",
+      "category": "table",
+      "question": "According to the AltaGas Services ISDA information sheet, what is the guarantor's limit?",
+      "expect": [["15,000,000", "15 million"]]
+    },
+    {
+      "id": "tbl-11",
+      "file": "zl_bailey-s_000.pst",
+      "category": "table",
+      "question": "In the Glencore Commodities financial trades spreadsheet, what is the deal number of the trade made on March 29, 2001?",
+      "expect": [["V01311"]]
+    },
+    {
+      "id": "deep-08",
+      "file": "zl_bailey-s_000.pst",
+      "category": "deep",
+      "question": "What is the Guarantee Cap in Enron Corp.'s guaranty for the Duke Energy parties?",
+      "expect": [["30,000,000", "30 million"]]
+    },
+    {
+      "id": "deep-09",
+      "file": "zl_bailey-s_000.pst",
+      "category": "deep",
+      "question": "Under the Millennium Gas Marketing confirmation, what amount of Performance Assurance did the counterparty deliver to ENA on October 5, 2001?",
+      "expect": [["50,000"]]
+    },
+    {
+      "id": "deep-10",
+      "file": "zl_bailey-s_000.pst",
+      "category": "deep",
+      "question": "According to the form of legal opinion in the Commercial Risk Reinsurance master agreement, under the laws of which jurisdiction does the counterparty exist?",
+      "expect": [["Bermuda"]]
+    },
+    {
+      "id": "deep-11",
+      "file": "zl_bailey-s_000.pst",
+      "category": "deep",
+      "question": "In the multicurrency ISDA schedule, under the law of which country does the form of legal opinion say Party B has no immunity from suit?",
+      "expect": [["Argentin"]]
+    }
+  ]
+}

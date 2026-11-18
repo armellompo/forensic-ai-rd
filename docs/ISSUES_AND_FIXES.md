@@ -893,3 +893,22 @@ Whether PSCC-Net can be used on full-size photos at all is to be measured on pub
 ### Lesson
 
 A false-alarm rate measured on one kind of photo does not carry over to another. Before a rule is trusted on the photos a case will hold, it must be measured on untouched photos of the same kind, at the same size.
+
+
+## Issue 40 - Attachments Show the Date They Were Read, Not the Date They Hold
+
+### Problem
+
+An Enron credit worksheet from 2001 (AltaGas Services ISDA CW.xls) read "PREPARED BY: | DATE | 11/17/2026", the day the mailbox was read. Its date cell holds a formula such as TODAY(), and LibreOffice recalculated it while converting the file. The same happens to date fields in Word files.
+
+### Investigation
+
+Mailboxes read on 2026-11-17: 8 of 257 attachments showed that day's date, 3 in harris-s (two weekly spreadsheets and a Word memo) and 5 in bailey-s (credit worksheets), none in south-s. One of them, sharris1001wk3.xls, was behind a question of Experiment 52.
+
+### Resolution
+
+Open. Two steps are proposed: mark a date equal to the reading date in attachment text as computed on reading, not stored; and read spreadsheets' stored values (the value saved with the formula) instead of recalculating them.
+
+### Lesson
+
+Converting a file is not only reading it: a converter can compute values the file does not hold. For evidence, text extracted from a file should be what the file stores, and anything computed on reading must be marked as such.

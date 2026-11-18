@@ -3,6 +3,10 @@ import unittest
 from src.rag.mailbox import date_terms, keyword_focus, keyword_ranking, search_terms
 
 
+# A first paragraph as long as the opening every window shows, so the paragraphs after it are chosen on their merits.
+OPENING = " ".join(["Please find attached the latest version for your review"] * 7)
+
+
 def message(paragraphs, sender="Kim Lee"):
     return {
         "email": {"sender": {"name": sender, "email": None}},
@@ -66,18 +70,64 @@ class TestRareWordsChooseTheParagraph(
         self,
     ):
         rows = [f"{month}-01: Delivery Point SOCAL Needles; Nominated {1000 + number}" for number, month in enumerate(["Jan", "Feb", "Mar", "Apr", "May"])]
-        mail = message(rows)
+        mail = message([OPENING] + rows)
 
         focus = keyword_focus(mail, "How much was nominated at SOCAL Needles for March 2001?", set())
 
-        self.assertEqual(focus[0], "4")
+        self.assertEqual(focus[0], "5")
 
     def test_a_date_alone_is_enough(
         self,
     ):
-        mail = message(["Totals by month", "Mar-01 | 3,990,862", "Apr-01 | 4,100,000"])
+        mail = message(["Totals by month. " + OPENING, "Mar-01 | 3,990,862", "Apr-01 | 4,100,000"])
 
         self.assertEqual(keyword_focus(mail, "What was the figure for March 2001?", set()), ["3"])
+
+    def test_the_second_choice_brings_words_not_shown_yet(
+        self,
+    ):
+        # Experiment 56, deep-04: both places went to paragraphs repeating the
+        # agreement's title; the answer said "increasing", the search "increase".
+        mail = message(
+            [
+                OPENING,
+                "This First Amendment to ISDA Master Agreement is made between Merced Irrigation District and Enron North America Corp.",
+                "Attached is the proposed First Amendment to ISDA Master Agreement for Merced Irrigation District.",
+                "Section 7 notices go to the addresses in the Schedule.",
+                "E. Section 1(b) of the Enron Guaranty is hereby amended by increasing the dollar amount to $50,000,000.",
+            ]
+        )
+
+        focus = keyword_focus(mail, "Enron guaranty increase, ISDA master agreement, Merced Irrigation District, first amendment", set())
+
+        self.assertEqual(focus, ["3", "6"])
+
+    def test_the_row_named_by_its_date_beats_the_column_headings(
+        self,
+    ):
+        # Experiment 56, tbl-05: the headings shared four words each, the row only "May-03".
+        mail = message(
+            [
+                OPENING,
+                "Pipeline/ | Announced (A) | Docket | Capacity | Estimated | Status | Projected",
+                "Project | Filed (F) | No. | (Mmcf/d) | Del. Pt. | Costs (Millions) | In-Service Date | Status/Comments",
+                "Questar - Southern Trails | 01/19/99 (F) | CP99-163-000 | $155 | Jun-02",
+                "Kern River | 08/01/01 (F) | CP01-422 | 885 | CA Border | 1.26 Billion | 885 | May-03",
+            ]
+        )
+
+        focus = keyword_focus(mail, "What is the estimated cost of the pipeline project with an in-service date of May 2003?", set())
+
+        self.assertIn("6", focus)
+
+    def test_word_endings(
+        self,
+    ):
+        from src.rag.mailbox import stem
+
+        self.assertEqual({stem(word) for word in ["increase", "increasing", "increased"]}, {"increas"})
+        self.assertEqual({stem(word) for word in ["agree", "agreed", "agreeing"]}, {"agre"})
+        self.assertEqual({stem(word) for word in ["rate", "rates"]}, {"rate"})
 
     def test_messages_are_ranked_with_their_dates(
         self,

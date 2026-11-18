@@ -1228,7 +1228,7 @@ def answer_file_question(
     if mailbox_card:
         from src.rag.mailbox import message_passages
 
-        passages = message_passages(mode, search_query, corpus_directory, search, card)
+        passages = message_passages(mode, search_query, corpus_directory, search, card, question=question)
 
     else:
         passages = select_passages(mode, search_query, chunks, search)

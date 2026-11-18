@@ -2324,3 +2324,56 @@ Each answer is in an attachment and in no message body. The guarantor's state (O
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_dates_deep_questions.json`
 
 Tests: 8 new (tests/test_dates_and_rarity.py); 600 pass in all.
+
+### Results (2026-11-17, scored once, as run)
+
+Passed 3 of 7 (43%, 95% interval 16% to 75%): 1 of the 3 table questions (the swap's value for April 2002) and 2 of the 4 deep ones (the guarantor's state, the check mark in the user guide). Answers with citations: 6 of 7. The reading step rewrote 5 questions. Median 62.1 s per question, longest 127.8 s.
+
+### Analysis
+
+After scoring, each miss was replayed in the scratch folder on the same public mailboxes: the reading step ran on the model as in the test, and the prompt of the answer step was captured instead of sent, to see whether the answer was in front of the model.
+
+- **tbl-06, shown but garbled.** The answer was in the prompt, in a row that read "Oct-01 Dec-00; 945 1,105; ...". The sheet's headings ("TW", "El Paso", ...) each span three columns, so their row had 5 of 13 cells filled, and the first data row ("Oct-01 | 945 | 1,090 | 87% ...") was taken as the heading row: every value was paired with a number. The model answered that there was no December 2000 data.
+- **tbl-05, right message, wrong paragraphs.** The answer row ("Kern River ... 1.26 Billion ... May-03") shared only its date with the question. Two heading rows shared four words each ("estimated", "cost", "in-service", "date") and took both places, though the message's opening already showed most of them. The model answered with the $155 million of a row it was shown (Questar).
+- **deep-04, right message, wrong paragraphs.** The search words said "increase" and the paragraph "increasing", which the word trimming kept apart ("increase" against "increas"). Both places went to the paragraphs that repeat the agreement's title.
+- **deep-06, right document, answer cut off.** The reading step's search words left out "offer" and "issue". With the question's own words the answer paragraph is chosen, but it was still cut: the first paragraph found brought its long neighbour into the 280 words first.
+
+### Conclusion
+
+Rare words and dates did not raise the score: 3 of 7, as in Experiment 52. In three of the four misses the right message was chosen and its answer paragraph was not shown, for four distinct reasons (column headings outscoring a dated row, word endings, search words that drop the question's words, and the window's order); in the fourth, a table was read wrongly. These are fixed in Experiment 57 and measured on new questions.
+
+
+---
+
+## Experiment 57 - Choosing Paragraphs by What They Add, and Table Headings
+
+### Changes (2026-11-17), from the misses of Experiment 56
+
+- **Word endings** (`stem` in src/rag/mailbox.py): after "ing", "ed" or "s", a final "e" is dropped from words of five letters or more, so "increase", "increasing" and "increased" are one word, as are "agree" and "agreed", "issue" and "issued". "rate" and "rates" stay together.
+- **A paragraph earns its place by what it adds** (`keyword_focus`). The message's opening (its first 60 words) is always shown, so its paragraphs are not chosen, and the words they share with the question count as shown. The first place goes to the best paragraph sharing the question's date, if any; otherwise, and for the second place, to the paragraph whose shared words not yet shown weigh most (rarity within the message, a date counting double). A date names the row or the event asked about, where words such as "estimated cost" name a column.
+- **The question's own words as well as the reading step's search words** choose paragraphs (`message_passages` takes the question as typed).
+- **The window shows every paragraph found before any neighbour** (`message_window`): a first paragraph's neighbour can no longer use the room meant for the second paragraph found.
+- **A row that is mostly numbers is not a heading row** (`table_lines` in src/ingestion/emails/attachment_text.py): a heading row needs at most a third of its filled cells to be values (years such as 2002 are allowed, as headings of years). Mailboxes are read again for this (mailbox version 6).
+
+### Development check (Experiment 56's questions, already seen)
+
+The 7 questions replayed in the scratch folder with the new code, mailboxes read again: the reading step on the model as in the test, the answer step's prompt captured.
+
+| Answer in the prompt | Experiment 56 run (the 4 misses) | New code (all 7) |
+|---|---|---|
+| | 1 of 4 (tbl-06, in a garbled row) | 7 of 7 |
+
+The Cal Throughput row now reads "Dec-00 | 1,105 | 1,090 | 101% | ..." under "Month | TW | El Paso | PGT | Kern River", and the May-03 row of the capacity report is shown under its heading row. Two messages unrelated to the questions (meeting notices with no sender) took the first two places in three of the bailey-s prompts; that is message ranking, left for later.
+
+### Fresh test (to run)
+
+8 new questions (src/evaluation/file_qa_mail_coverage_questions.json), written before any run, on attachments drawn at random (seed 2035) among those no earlier question used, all of which fell in bailey-s:
+
+- 4 on spreadsheets, 3 of them naming a row by a date written differently from the sheet ("March 29, 2001" against "3/29/2001", "November 9, 2000" against "11/9/2000", "March 2002" against "3/1/2002"); the fourth names no date, as the sheet's only dates are recalculated on reading (Issue 40).
+- 4 on facts deep in long documents, from about word 355 to word 16,200: a guaranty's cap, a confirmation's performance assurance, and the jurisdictions named in two forms of legal opinion.
+
+Set aside by hand after the draw: every version of the RP97-288 answer, and three attachments behind earlier questions whose answers were too common for the automatic rule to catch (the barge line confirmation, the Forest Oil guaranty, the Fidelity guaranty). Each answer is in an attachment and in no message body.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_coverage_questions.json`
+
+Tests: 5 new and 3 adjusted (their messages now have an opening of realistic length); 605 pass in all.

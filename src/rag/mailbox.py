@@ -31,7 +31,7 @@ from src.rag.timelines import MONTH_NAMES, MONTHS
 CARD_VERSION = 5
 # The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text), 3 image attachments,
 # 4 descriptions of image attachments by the vision model, 5 table rows with their headings.
-MAILBOX_VERSION = 5
+MAILBOX_VERSION = 6
 CARD_FILE = "mailbox.json"
 
 SUBJECT_CHARACTERS = 70
@@ -1249,11 +1249,19 @@ def shown_text(
 def stem(
     word: str,
 ) -> str:
-    """'contracted' and 'contracts' both become 'contract'."""
+    """'contracted' and 'contracts' both become 'contract'; 'increase', 'increasing' and 'increased' all become 'increas'.
+
+    Without the final "e", a question's "increase" never met a paragraph's
+    "increasing" (Experiment 56).
+    """
 
     for suffix in ("ing", "ed", "s"):
         if word.endswith(suffix) and len(word) - len(suffix) >= 4:
-            return word[: -len(suffix)]
+            word = word[: -len(suffix)]
+            break
+
+    if word.endswith("e") and len(word) >= 5:
+        word = word[:-1]
 
     return word
 
@@ -1380,6 +1388,23 @@ def keyword_ranking(
     return [position for _, position in sorted(scores)]
 
 
+def opening_positions(
+    sizes: list[int],
+) -> list[int]:
+    """The first paragraphs of a message, up to OPENING_WORDS: always shown."""
+
+    positions, words = [], 0
+
+    for position, size in enumerate(sizes):
+        if words >= OPENING_WORDS:
+            break
+
+        positions.append(position)
+        words += size
+
+    return positions
+
+
 def message_window(
     message: dict[str, object],
     focus: list[int],
@@ -1396,32 +1421,27 @@ def message_window(
     blocks = body_blocks(message, boilerplate)
     texts = [shown_text(block) for block in blocks]
     sizes = [len(text.split()) for text in texts]
-
-    order = []
-    opening = 0
-
-    for position, size in enumerate(sizes):
-        if opening >= OPENING_WORDS:
-            break
-
-        order.append(position)
-        opening += size
+    order = opening_positions(sizes)
 
     # Each paragraph found comes with the line above it when that line says
-    # who wrote it, and with the paragraph after it; only then the rest, so a
-    # second paragraph found is not crowded out by the first one's
-    # surroundings (Experiments 46 and 49).
-    for number in focus:
-        found = next((position for position, block in enumerate(blocks) if block.get("block_number") == number), None)
+    # who wrote it. Every paragraph found is placed before any paragraph
+    # after one: a first paragraph's neighbour once used the room meant for
+    # the second paragraph found, which was cut off before the answer
+    # (Experiments 46, 49 and 56).
+    found = [
+        position
+        for number in focus
+        for position in [next((index for index, block in enumerate(blocks) if block.get("block_number") == number), None)]
+        if position is not None
+    ]
 
-        if found is None:
-            continue
+    for position in found:
+        if position > 0 and texts[position - 1].startswith("[Earlier message from"):
+            order.append(position - 1)
 
-        if found > 0 and texts[found - 1].startswith("[Earlier message from"):
-            order.append(found - 1)
+        order.append(position)
 
-        order.extend(range(found, min(found + 2, len(blocks))))
-
+    order.extend(position + 1 for position in found if position + 1 < len(blocks))
     order.extend(range(len(blocks)))
 
     chosen = {}
@@ -1473,6 +1493,8 @@ def message_window(
 
 
 KEYWORD_FOCUS = 2
+# A date in the question names one row or one event, so it counts double.
+DATE_WEIGHT = 2
 KEYWORD_FOCUS_TERMS = 2
 
 
@@ -1495,14 +1517,48 @@ def keyword_focus(
     found = [wanted & set(search_terms(block_text(block))) for block in blocks]
     count = len(blocks)
     frequency = Counter(term for shared in found for term in shared)
-    scored = []
 
-    for block, shared in zip(blocks, found):
-        if len(shared) >= KEYWORD_FOCUS_TERMS or any(term.startswith("ym") for term in shared):
-            score = sum(math.log(1 + (count - frequency[term] + 0.5) / (frequency[term] + 0.5)) for term in shared)
-            scored.append((-score, block.get("block_number")))
+    def weight(term: str) -> float:
+        rarity = math.log(1 + (count - frequency[term] + 0.5) / (frequency[term] + 0.5))
 
-    return [number for _, number in sorted(scored)[:KEYWORD_FOCUS]]
+        return rarity * (DATE_WEIGHT if term.startswith("ym") else 1)
+
+    # The message's opening is shown anyway; a paragraph earns its place by
+    # the question's words that are not shown yet. A date names the row or
+    # the event asked about, while words such as "estimated cost" name a
+    # column, so the best paragraph sharing the question's date comes first
+    # (Experiment 56: the column headings of a table took both places from
+    # the row the question named by its date).
+    opening = set(opening_positions([len(block_text(block).split()) for block in blocks]))
+    covered = set().union(*(found[position] for position in opening)) if opening else set()
+    dated = {position for position, shared in enumerate(found) if position not in opening and any(term.startswith("ym") for term in shared)}
+    chosen = []
+
+    for turn in range(KEYWORD_FOCUS):
+        best = None
+
+        for position, (block, shared) in enumerate(zip(blocks, found)):
+            if position in opening or block.get("block_number") in chosen:
+                continue
+
+            if turn == 0 and dated and position not in dated:
+                continue
+
+            if not (len(shared) >= KEYWORD_FOCUS_TERMS or any(term.startswith("ym") for term in shared)):
+                continue
+
+            score = sum(weight(term) for term in shared - covered)
+
+            if score > 0 and (best is None or score > best[0]):
+                best = (score, position)
+
+        if best is None:
+            break
+
+        chosen.append(blocks[best[1]].get("block_number"))
+        covered |= found[best[1]]
+
+    return chosen
 
 
 def as_message_passage(
@@ -1534,6 +1590,7 @@ def message_passages(
     corpus_directory: Path,
     search,
     card: dict[str, object],
+    question: str = "",
 ) -> list[dict[str, object]]:
     """Up to four messages to answer from; search(query, count) gives indexed matches.
 
@@ -1593,7 +1650,9 @@ def message_passages(
     for number, _ in sorted(scores.items(), key=lambda item: (-item[1], item[0])):
         message = by_number[number]
         # The paragraphs the search found, then those sharing the most words with the query.
-        wanted = focus.get(number, [])[:2] + [block for block in keyword_focus(message, query, boilerplate) if block not in focus.get(number, [])[:2]]
+        wanted = focus.get(number, [])[:2] + [
+            block for block in keyword_focus(message, f"{query} {question}".strip(), boilerplate) if block not in focus.get(number, [])[:2]
+        ]
         text = message_window(message, wanted, boilerplate)
 
         copy = next((position for position, passage in enumerate(passages) if overlap(text, passage["evidence"]) >= DUPLICATE_SHARE), None)
