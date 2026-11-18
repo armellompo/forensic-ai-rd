@@ -153,7 +153,10 @@ class TestAttachmentText(
             ("not read", "small image (likely a logo or icon)"),
         )
         self.assertEqual(self.texts["changed.txt"]["reason"], "copy does not match the recorded hash")
-        self.assertEqual(self.counts, {"attachments": 9, "read": 7, "not_read": 2, "cut": 0, "described": 0})
+        self.assertEqual(
+            self.counts,
+            {"attachments": 9, "read": 7, "not_read": 2, "cut": 0, "described": 0, "reading_dates_marked": 0, "stored_dates_restored": 0},
+        )
 
     def test_the_saved_attachments_are_not_changed(
         self,

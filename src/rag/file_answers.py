@@ -223,7 +223,9 @@ MAILBOX_READING_HINT = (
     "its sender's own words; a line “[Earlier message from X, sent ...]” starts words that X wrote earlier. "
     "When the question asks who did or said something, the sender of the message that shows it is the answer. "
     "The mailbox card names the mailbox's most likely owner; a question about “the suspect” or “the user” without a "
-    "name is usually about that owner."
+    "name is usually about that owner. "
+    "A later message can replace an earlier one: where messages on the same matter give different figures, dates or "
+    "plans, answer with the latest, give its date, and say what earlier figure or plan it replaced."
 )
 
 # "he", "his", "they": a follow-up that names no one.

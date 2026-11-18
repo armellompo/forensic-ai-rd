@@ -905,9 +905,24 @@ An Enron credit worksheet from 2001 (AltaGas Services ISDA CW.xls) read "PREPARE
 
 Mailboxes read on 2026-11-17: 8 of 257 attachments showed that day's date, 3 in harris-s (two weekly spreadsheets and a Word memo) and 5 in bailey-s (credit worksheets), none in south-s. One of them, sharris1001wk3.xls, was behind a question of Experiment 52.
 
-### Resolution
+### Resolution (2026-11-17)
 
-Open. Two steps are proposed: mark a date equal to the reading date in attachment text as computed on reading, not stored; and read spreadsheets' stored values (the value saved with the formula) instead of recalculating them.
+src/ingestion/emails/stored_dates.py, applied to every attachment LibreOffice converts:
+
+- **The stored value is put back.** A spreadsheet keeps, next to each formula, the result it had when it was last calculated and saved. For an .xls, 7-Zip extracts the Workbook stream from a copy and its FORMULA records are read for calls to TODAY() and NOW() (Excel's function numbers 221 and 74) and their stored results; for an .xlsx, the sheet XML gives each formula's saved value. Nothing is recalculated. When the dates showing the day of reading match these cells one for one, each is replaced by the stored date, written the same way, with a note: "11/19/2001 [the value the file stores for its NOW() formula, last calculated 19 Nov 2001 13:00; opening the file showed 11/17/2026]".
+- **The last calculation time becomes a part of its own** ("This spreadsheet has 4 cells with TODAY() or NOW() ... last calculated on 19 Nov 2001 13:00"), since it tells roughly when the file was last worked on.
+- **Otherwise the date is marked**, for example in a Word file whose date field was updated, or when the counts do not match: "11/17/2026 [the day this file was read: a date formula or date field shows the day the file is opened, not a date the file stores]".
+- The count-only check (src/evaluation/mailbox_counts.py) reports how many dates were put back or marked, so a case mailbox can be checked without opening it. Mailboxes are read again for this (mailbox version 7).
+
+Check on the three public mailboxes, read again:
+
+| Mailbox | Stored dates put back | Dates marked | Attachments |
+|---|---|---|---|
+| harris-s | 2 | 1 (a Word memo's date field) | 3 |
+| bailey-s | 18 | 0 | 6 (one attached twice) |
+| south-s | 0 | 0 | 0 |
+
+The stored values agree with the mail around them: the AltaGas worksheet, sent on 19 November 2001, was last calculated that day at 13:00, and its own typed date reads 11/19/2001. A Word file's stored field result is not recovered yet; its date is only marked.
 
 ### Lesson
 

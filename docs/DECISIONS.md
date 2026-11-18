@@ -581,3 +581,7 @@ A timeline of messages is built from the headers by code, like counts and listin
 No new package was added: the spreadsheet is written as Office Open XML directly, the CSV file with a byte-order mark so Excel reads its accents, the PDF with PyMuPDF and the Word file with python-docx, all already used by the project.
 
 Update (2026-11-15): a document's timeline stays the model's reading, but what code can check is checked before it is shown: citations must name a passage that was given, times are taken from the cited passage, an event given twice is merged, and the events are put in date and time order (Experiment 54). An answer that repeats itself is not shown at all. Each event's date must be given by the passage it cites; an event whose date no passage gives is shown marked, not removed, since the model may have worked it out (Experiment 55).
+
+## Decision 48 - The Internship Covers Documents, Images and E-mail
+
+The onsite supervisor confirmed on 2026-11-17 that the internship's scope is the one planned at the start: documents, images and e-mail. Traces kept by the operating system (registry, browser history, USB device records, deleted files, cloud sync logs) are out of scope. The NIST Data Leakage case (Experiment 49) showed that 54 of its 60 questions need such traces; that gap is a finding about what the assistant covers, not unfinished work, and reading them may be taken up after the internship.

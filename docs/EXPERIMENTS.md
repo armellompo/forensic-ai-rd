@@ -2377,3 +2377,48 @@ Set aside by hand after the draw: every version of the RP97-288 answer, and thre
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_coverage_questions.json`
 
 Tests: 5 new and 3 adjusted (their messages now have an opening of realistic length); 605 pass in all.
+
+### Results (2026-11-17, scored once, as run)
+
+Passed 7 of 8 (88%, 95% interval 53% to 98%): 3 of the 4 spreadsheet questions (all three rows named by a date) and all 4 deep facts, the deepest at about word 16,200 of a 20,000-word schedule. Answers with citations: 8 of 8. The reading step rewrote 6 questions. Median 59.0 s per question; the longest, 392.9 s, is the first question, which read the mailbox again (version 6).
+
+### Analysis
+
+- **The miss, tbl-10, was a misread between two figures.** Replayed as before, the answer was in the prompt: "LIMIT $ MILLIONS | $15,000,000 | USD" under "GUARANTOR (RATING) | Enron Corp". So was a second figure further down the sheet, the guarantor's cross-default threshold under Events of Default ("-Guarantor ($MM) | US $150 MM"), and the model answered $150 million. The question ("the guarantor's limit") was written from the top of the sheet without seeing the second figure, so it is partly ambiguous; the sheet is a form, and its flat text no longer shows which column a value sits in.
+- **Against the two earlier tests on the same kinds of question** (Experiments 52 and 56: 6 of 14 together), 7 of 8 is better: Fisher's exact test gives p = 0.052 one-sided (0.074 two-sided). That is short of the usual 0.05, the sets are small, and they differ (this one fell entirely in bailey-s). The improvement is likely but not proven.
+- Two meeting notices with no sender still took the first two places among the four messages of the bailey-s prompts. Message ranking was not changed here.
+
+### Conclusion
+
+With paragraphs chosen by what they add, a date naming its row first, the question's own words, matching word endings and the window's order fixed, the answer reached the model for every question of this new set, and 7 of 8 were answered correctly with citations. The remaining errors are of a different kind: the model choosing between similar figures, and unrelated messages taking places in the prompt. A wider check, on the other two mailboxes, is still to be made.
+
+
+---
+
+## Experiment 58 - The Latest Notice
+
+### Why
+
+In Experiment 43, asked "To what capacity was Kingsgate limited because of the Station 3 maintenance?", the answer gave 2,310 MMcf/d. A notice of 20 April 2001 had announced that limit; a notice of 26 April, from another sender under another subject, lowered it to 2,220 because the restriction was greater than anticipated. Replayed now, both notices were among the four messages shown: the model had the update and did not use it. No thread links the two notices; only their matter does (Kingsgate, Station 3, maintenance, capacity).
+
+### Changes (2026-11-17)
+
+- **Messages on the same matter say which is later** (`link_same_matter` in src/rag/mailbox.py). Of the messages shown for a question, two that share at least three of the question's words and were sent at different times are linked: the earlier one starts with "[Source 4, sent later (26 Apr 2001 10:49 UTC), is on the same matter: where they differ, it is the more recent.]", the later one with "[Sent after Source 3 (20 Apr 2001 19:57 UTC), on the same matter: where they differ, this message is the more recent.]". On the Kingsgate question the two notices share five of the question's words; the unrelated messages shown with them share at most one.
+- **The reading instructions** for mailboxes add: a later message can replace an earlier one; where messages on the same matter give different figures, dates or plans, answer with the latest, give its date, and say what it replaced.
+
+### Development check (the Kingsgate question, already seen)
+
+Asked twice with the model. The reading step's search words vary, and so do the messages shown:
+
+- first run: only the 26 April notice was shown; answer 2,220 MMcf/d, which says nothing of the change;
+- second run: both notices were shown and linked; the answer gave 2,310 from 20 April and that it "was later updated to a further restriction to 2,220 MMcf/d" on 26 April. It cited the 20 April notice as Source 2 where it was Source 1.
+
+In both runs, two messages unrelated to the question (a reply about an internship, a Christmas party notice) took places among the four.
+
+### Fresh test (to run)
+
+5 new questions (src/evaluation/file_qa_mail_latest_questions.json), written before any run, each on a fact that a later message or a later issue of a report changes: a project's in-service date and a rehearing request in the weekly California capacity report (harris-s), a unit's shipping date in the Red Rock weekly reports (harris-s), a maintenance first canceled then partly rescheduled (south-s), and the VaR in the daily risk summary (harris-s). They were not drawn at random: the mailboxes' recurring reports and notices were searched for values that changed, and every clear change found was used apart from the Kingsgate notices. The expected answer is the latest value; each question also records the earlier one, to see whether answers say what was replaced. With 5 questions the result will be indicative only.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_latest_questions.json`
+
+Tests: 1 new; 612 pass in all.

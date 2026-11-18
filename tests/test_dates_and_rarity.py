@@ -129,6 +129,33 @@ class TestRareWordsChooseTheParagraph(
         self.assertEqual({stem(word) for word in ["agree", "agreed", "agreeing"]}, {"agre"})
         self.assertEqual({stem(word) for word in ["rate", "rates"]}, {"rate"})
 
+    def test_messages_on_the_same_matter_say_which_is_later(
+        self,
+    ):
+        # Experiment 43: a notice of 20 April gave 2,310, one of 26 April (another
+        # sender, another subject) lowered it to 2,220; the answer gave 2,310.
+        from src.rag.mailbox import link_same_matter
+
+        def notice(number, sent, subject, text):
+            return {"message_number": number, "email": {"subject": subject, "received_time_utc": sent}, "blocks": []}, {
+                "message_number": number,
+                "evidence": text,
+            }
+
+        early, early_passage = notice(129, "2001-04-20T19:57:00+00:00", "Updated April Maintenance Schedule", "Maintenance at Station 3: the capacity at Kingsgate will be reduced to 2,310 MMcf/d.")
+        late, late_passage = notice(209, "2001-04-26T10:49:00+00:00", "Restriction at Kingsgate", "The Station 3 maintenance caused a greater restriction: Kingsgate capacity is further limited to 2220 MMcf/d.")
+        other, other_passage = notice(36, "2000-12-06T10:00:00+00:00", "Christmas Party", "The party is on Friday at the club.")
+
+        linked = link_same_matter(
+            [other_passage, late_passage, early_passage],
+            {129: early, 209: late, 36: other},
+            "To what capacity was Kingsgate limited because of the Station 3 maintenance?",
+        )
+
+        self.assertEqual(linked[0]["evidence"], "The party is on Friday at the club.")
+        self.assertTrue(linked[1]["evidence"].startswith("[Sent after Source 3 (20 Apr 2001 19:57 UTC), on the same matter"))
+        self.assertTrue(linked[2]["evidence"].startswith("[Source 2, sent later (26 Apr 2001 10:49 UTC), is on the same matter"))
+
     def test_messages_are_ranked_with_their_dates(
         self,
     ):

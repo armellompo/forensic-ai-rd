@@ -78,6 +78,13 @@ def count_mailbox(
         "body_sources": dict(Counter(str(email.get("body_source") or "unknown") for email in emails).most_common()),
         "attachments_by_type": attachment_types(records),
         "images": image_counts(records),
+        "reading_dates": {
+            "marked": sum(entry.get("dates_marked", 0) for record in records for entry in record.get("attachment_texts") or []),
+            "restored": sum(entry.get("dates_restored", 0) for record in records for entry in record.get("attachment_texts") or []),
+            "attachments": sum(
+                bool(entry.get("dates_marked") or entry.get("dates_restored")) for record in records for entry in record.get("attachment_texts") or []
+            ),
+        },
         "without_internet_headers": summary["messages_without_internet_headers"],
         "folders": len(card["folders"]),
         "with_a_date": sum(message_date(email) is not None for email in emails),
@@ -169,6 +176,14 @@ def report_lines(
 
     for kind, numbers in counts["attachments_by_type"].items():
         lines.append(f"    {kind}: {numbers['read']} / {numbers['attachments']}")
+
+    # Dates a converter computed on opening the file (Issue 40), counts only.
+    dates = counts["reading_dates"]
+    lines += [
+        f"  Dates shown only because a file was opened: {dates['marked'] + dates['restored']} in {dates['attachments']} attachments",
+        f"    stored value put back:      {dates['restored']}",
+        f"    marked as the day of reading: {dates['marked']}",
+    ]
 
     images = counts["images"]
     lines += [

@@ -32,6 +32,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from datetime import date
 from pathlib import Path
 
 
@@ -631,6 +632,10 @@ def read_attachments(
             kind = TEXT_KINDS.get(suffix) or DIRECT_KINDS[suffix]
             read_into(entry, copy, kind)
 
+    # LibreOffice computes date formulas and fields on the day it converts a
+    # file (Issue 40); the days of reading are kept to recognise them.
+    reading_days = {date.today()}
+
     for target, items in pending.items():
         output = work_directory / "converted" / target
 
@@ -642,15 +647,23 @@ def read_attachments(
                 entry.update(status="not read", reason=f"conversion failed: {error}")
             continue
 
+        reading_days.add(date.today())
+
         for entry, copy, kind in items:
             converted = output / f"{copy.stem}.{target}"
 
             if converted.is_file():
                 read_into(entry, converted, kind)
+
+                if entry.get("status") == "read":
+                    from src.ingestion.emails.stored_dates import fix_reading_dates, volatile_cells
+
+                    entry["parts"], fixed = fix_reading_dates(entry["parts"], reading_days, volatile_cells(copy))
+                    entry.update(dates_marked=fixed["marked"], dates_restored=fixed["restored"])
             else:
                 entry.update(status="not read", reason="conversion failed")
 
-    counts = {"attachments": len(results), "read": 0, "not_read": 0, "cut": 0, "described": 0}
+    counts = {"attachments": len(results), "read": 0, "not_read": 0, "cut": 0, "described": 0, "reading_dates_marked": 0, "stored_dates_restored": 0}
 
     for path, record in records.items():
         texts = [entry for (record_path, _, _), entry in results.items() if record_path == path]
@@ -659,6 +672,8 @@ def read_attachments(
             counts["read" if entry["status"] == "read" else "not_read"] += 1
             counts["cut"] += bool(entry.get("cut"))
             counts["described"] += bool((entry.get("image") or {}).get("described"))
+            counts["reading_dates_marked"] += entry.get("dates_marked", 0)
+            counts["stored_dates_restored"] += entry.get("dates_restored", 0)
 
         if texts:
             record["attachment_texts"] = texts

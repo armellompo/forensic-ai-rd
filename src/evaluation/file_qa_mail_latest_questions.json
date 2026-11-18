@@ -1,0 +1,46 @@
+{
+  "description": "Fresh questions for Experiment 58: facts that a later message or a later issue of a report changes, about public Outlook mailboxes (zl_harris-s_000.pst and zl_south-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-17, before any run, after the change they measure. Not drawn at random: the recurring reports and notices of the three mailboxes were searched for a value that changed between issues, and every clear change found was used, except the Kingsgate notices of Experiment 43 that the change was built from. Each expected answer is the latest value; the earlier one is given in 'earlier' for the analysis (whether the answer says what was replaced), not for scoring. The California capacity report was also behind a question of Experiment 56 (another row), and the 26 December Red Rock report's attachment behind one of Experiment 46 (another fact).",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {
+      "id": "lat-01",
+      "file": "zl_harris-s_000.pst",
+      "category": "latest",
+      "question": "According to the California capacity report, when is the Questar Southern Trails project expected to be in service?",
+      "expect": [["Jun"]],
+      "earlier": "Dec-01 (report revised 10/18/01); Jun-02 from the report revised 10/26/01"
+    },
+    {
+      "id": "lat-02",
+      "file": "zl_harris-s_000.pst",
+      "category": "latest",
+      "question": "According to the California capacity report, what happened to the customer group's rehearing request on the Kern River 2002 project?",
+      "expect": [["denied"]],
+      "earlier": "on the FERC agenda of 10/24/01 (report revised 10/18/01); denied on 10/24/01 from the report revised 10/26/01"
+    },
+    {
+      "id": "lat-03",
+      "file": "zl_harris-s_000.pst",
+      "category": "latest",
+      "question": "When is the third Nuovo Pignone unit for the Red Rock expansion expected to ship?",
+      "expect": [["end of jan", "late jan", "end of january"]],
+      "earlier": "early January 2002 (weekly reports of 10/17 and 10/24/01); end of January 2002 (report forwarded 12/26/01)"
+    },
+    {
+      "id": "lat-04",
+      "file": "zl_south-s_000.pst",
+      "category": "latest",
+      "question": "Will GTN perform maintenance at Station 8, and if so, when?",
+      "expect": [["May 1"]],
+      "earlier": "canceled (notice of 20 April 2001); a portion on May 1-2, 2001 (notice of 25 April 2001)"
+    },
+    {
+      "id": "lat-05",
+      "file": "zl_harris-s_000.pst",
+      "category": "latest",
+      "question": "What is the VaR in the daily summary of risk data?",
+      "expect": [["1,626"]],
+      "earlier": "a different value in each daily summary from 10/24/2001; 1,626.3 ($ thousands) as of 26 Dec 2001, the latest"
+    }
+  ]
+}

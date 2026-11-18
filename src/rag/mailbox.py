@@ -31,7 +31,7 @@ from src.rag.timelines import MONTH_NAMES, MONTHS
 CARD_VERSION = 5
 # The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text), 3 image attachments,
 # 4 descriptions of image attachments by the vision model, 5 table rows with their headings.
-MAILBOX_VERSION = 6
+MAILBOX_VERSION = 7
 CARD_FILE = "mailbox.json"
 
 SUBJECT_CHARACTERS = 70
@@ -1669,4 +1669,62 @@ def message_passages(
         if len(passages) >= MESSAGES_SHOWN:
             break
 
-    return passages
+    return link_same_matter(passages, by_number, f"{query} {question}".strip())
+
+
+# Two messages shown for a question are on the same matter when they share
+# at least this many of the question's words.
+SAME_MATTER_TERMS = 3
+
+
+def link_same_matter(
+    passages: list[dict[str, object]],
+    by_number: dict[int, dict[str, object]],
+    query: str,
+) -> list[dict[str, object]]:
+    """Tell the model which messages shown are on the same matter, and which of them is later.
+
+    A notice of 20 April gave Kingsgate's capacity during maintenance as
+    2,310 MMcf/d; one of 26 April, from another sender under another
+    subject, lowered it to 2,220. Both were shown, and the answer gave the
+    earlier figure (Experiment 43). No thread links such notices, but both
+    share the question's words, so each now says which other message shown
+    is earlier or later on the same matter.
+    """
+
+    wanted = set(search_terms(query))
+    shown = []
+
+    for passage in passages:
+        message = by_number.get(passage.get("message_number"))
+
+        if not message:
+            shown.append(None)
+            continue
+
+        email = message["email"]
+        terms = wanted & set(search_terms(f"{email.get('subject') or ''} {passage['evidence']}"))
+        shown.append((time_order(email), terms, email))
+
+    notes = [[] for _ in passages]
+
+    for first, one in enumerate(shown):
+        for second, other in enumerate(shown):
+            if first >= second or not one or not other or not one[0] or not other[0] or one[0] == other[0]:
+                continue
+
+            if len(one[1] & other[1]) < SAME_MATTER_TERMS:
+                continue
+
+            (early, early_info), (late, late_info) = sorted([(first, one), (second, other)], key=lambda pair: pair[1][0])
+            notes[early].append(
+                f"[Source {late + 1}, sent later ({precise_time(late_info[2])}), is on the same matter: where they differ, it is the more recent.]"
+            )
+            notes[late].append(
+                f"[Sent after Source {early + 1} ({precise_time(early_info[2])}), on the same matter: where they differ, this message is the more recent.]"
+            )
+
+    return [
+        {**passage, "evidence": "\n".join(found + [passage["evidence"]])} if found else passage
+        for passage, found in zip(passages, notes)
+    ]
