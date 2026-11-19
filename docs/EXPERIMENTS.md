@@ -2540,3 +2540,47 @@ Over the 91 earlier mail questions with expected answers (count and people quest
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_query_questions.json`
 
 Tests: 1 new; 620 pass in all.
+
+### Results (2026-11-19, scored once, as run)
+
+Passed 7 of 9 (78%, 95% interval 45% to 94%). One of the two misses, query-09, was never answered: the model's server stopped answering ("Unable to connect to the local llama.cpp server"), so it is asked once more, its first real asking, and scored then; it is asked after Experiment 62's change, so with that change in place. Of the 8 answered, 7 passed (88%, 95% interval 53% to 98%). Answers with citations: 8 of 8. The reading step rewrote 2 questions. Median 56.2 s per question, longest 90.2 s.
+
+Calculation: 7 / 9 = 0.778, Wilson centre (0.778 + 1.96² / 18) / (1 + 1.96² / 9) = 0.695, half-width 0.242, so 45% to 94%; 7 / 8 = 0.875, centre 0.753, half-width 0.224, so 53% to 98%.
+
+### Analysis
+
+- **The miss, query-06, was the message set aside as a copy.** On 28 January 2002 Alan Aronowitz forwarded Tana Jones's list of pre-petition terminations twice: to Susan Bailey with nothing added (message 937), and to Elizabeth Sager with a paragraph saying Sempra had agreed to a termination but was not on the list (message 938). Rebuilt three times with the reading step on the model, the prompt showed message 938 once, and the answer named Sempra; twice it showed message 937 first and not 938, and the answer said no counterparty was named. The two windows share 82% of their words, the list making up most of both, above the 80% at which a message counts as a copy of one already chosen; a copy took the other's place only if its window was longer, and windows are cut to about 280 words, so length says little about which adds something.
+- **With message 938 shown, the model read it.** The answer named Sempra in 3 of 3 runs of that prompt.
+- **Time.** The longest question took 90.2 s. In Experiment 60 the two slow questions (390.2 s and 803.2 s) were rank-04 and rank-05, the first two in Bailey's mailbox. Reading its 2,175 messages and rebuilding its card takes about 23 s, so that was not the cause; the server, which stopped answering during this run, may have been. Not settled.
+
+## Experiment 62 - Copies That Add Words of Their Own
+
+### Change (2026-11-19), from the miss of Experiment 61
+
+- **A message is a copy of one already chosen only if its sender adds nothing** (`adds_own_words`, `window_own_words` in src/rag/mailbox.py). A window's own words are its lines before any earlier message or attachment, header notes left out. When two windows are mostly one text, the new one is passed over if fewer than 5 of its own words are missing from the other; if it adds them and the one already chosen does not, it takes that one's place; when both add, both are shown. A reply that quotes the message before it, or a forward with nothing added, is still a copy.
+- **Two windows are mostly one text when they share 80% of their words, or 80% of what they carry from before** (`same_text`, `carried_text`): the earlier messages and attachments after the sender's own words, when both carry at least 20 words. The first version compared whole windows only, and on the earlier questions it lost one answer (deep-08, the guaranty cap for the Duke Energy parties, of 113 compared; none gained). There the plain forward was kept, and the forward with Alan Aronowitz's paragraph took a place of its own beside it, because once the paragraphs the question found were shown the two shared only 77% of their words; the message with the answer lost its place. They share all of the list they carry.
+
+### How often it happened (the three mailboxes, no model)
+
+Pairs of messages of one thread whose windows share 80% of their words, counted as copies by the rule (`hidden_copies.py` in the scratch folder):
+
+| Mailbox | Pairs in a thread | Counted as copies | One adds words of its own | Both add | One adds, its window not the longer |
+|---|---|---|---|---|---|
+| Harris | 282 | 212 | 85 | 37 | 15 |
+| Bailey | 11,812 | 11,585 | 275 | 39 | 19 |
+| South | 315 | 253 | 15 | 0 | 0 |
+
+The old rule set aside words of their own in 110 pairs (76 where both add, so one was always lost; 34 where the one that adds had the shorter window, lost when it came second). Bailey's many pairs are mostly the calendar series of Experiment 60, whose entries are copies of each other.
+
+### Development check (questions already seen; no model)
+
+- **query-06 (Experiment 61).** With the two sets of search words that had shown the plain forward and not Alan Aronowitz's, the messages shown were 937, 1003, 1038, 936 and 937, 1003, 1150, 936 before Experiments 61 and 62; with both changes, message 938 came first both times (938, 1003, 999, 1001).
+- **The earlier mail questions** (113 with expected answers, people questions left out; the question as typed as the query, no model; the same search hits for both rules; `copy_compare2.py` in the scratch folder): the expected answers were in the messages shown or the mailbox card for 99 under the old rule and 99 under the new one, none lost and none gained; the messages shown changed for 25. Like the check of Experiment 61 it is loose, and shows that the change took nothing away.
+
+### Fresh test (to run)
+
+8 new questions (src/evaluation/file_qa_mail_copies_questions.json), written after the change and before any run, each about the sender's own words in a message the old rule could set aside: in Harris's and Bailey's mailboxes (South's has none), each in its own random order (seed 2039), the first four that were not advertising, an automatic reply, a system notice or a copy of one already chosen. Left out besides: messages an earlier question was about (with the daily risk-data reports of Experiments 58 and 59 and the Fidelity guaranty, set aside before), and those printed by the draws of Experiments 60 and 61. Checked before any run: each expected answer is in its message, and the rules call all eight searches.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_copies_questions.json`
+
+Tests: 3 new; 623 pass in all.

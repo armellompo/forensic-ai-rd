@@ -429,5 +429,103 @@ class TestMailboxPassages(
         self.assertTrue(passages[0]["location_label"].startswith("Message "))
 
 
+TANA = ("Jones, Tana", "tana.jones@example.com")
+ALAN = ("Aronowitz, Alan", "alan.aronowitz@example.com")
+QUOTED_TANA = (
+    "-----Original Message----- From: Jones, Tana Sent: Monday, January 28, 2002 2:59 PM "
+    "To: Aronowitz, Alan Subject: pre-petition mutual terminations"
+)
+LIST = ["As you requested, I am attaching my list of pre-petition mutual terminations."] + [
+    f"Counterparty Company {number} | Enron North America Corp. | 11/30/2001 | Various Confirmations | ${number},250,000"
+    for number in range(1, 40)
+]
+
+
+class TestForwardsOfOneList(
+    unittest.TestCase
+):
+
+    def setUp(
+        self,
+    ):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        root = Path(self.temporary_directory.name)
+        records = root / "messages"
+        records.mkdir()
+        topic = "pre-petition mutual terminations"
+        items = [
+            record("t1", TANA, topic, "2002-01-28T14:59:00+00:00", LIST + [FOOTER], to=(("Aronowitz, Alan", ALAN[1]),)),
+            record("a1", ALAN, f"FW: {topic}", "2002-01-28T15:10:00+00:00", [QUOTED_TANA] + LIST + [FOOTER], to=(("Bailey, Susan", "susan.bailey@example.com"),), topic=topic),
+            record(
+                "a2", ALAN, f"FW: {topic}", "2002-01-28T15:20:00+00:00",
+                ["Elizabeth: You had mentioned in your transition memo that Sempra had agreed to a termination, and that there was a dispute on the return of our collateral. I do not see them on the list.", QUOTED_TANA]
+                + LIST + [FOOTER],
+                to=(("Sager, Elizabeth", "elizabeth.sager@example.com"),), topic=topic,
+            ),
+        ]
+
+        for item in items:
+            (records / f"{item['file_name']}.email.json").write_text(json.dumps(item), encoding="utf-8")
+
+        self.corpus = root / "corpus"
+        self.card = prepare_mailbox(records, self.corpus, "box.pst")
+        self.messages = load_messages(self.corpus)
+
+    def tearDown(
+        self,
+    ):
+        self.temporary_directory.cleanup()
+
+    def label(
+        self,
+        name,
+    ):
+        return next(message["message_label"] for message in self.messages if message["file_name"] == name)
+
+    def test_a_forward_that_adds_words_of_its_own_is_not_a_copy(
+        self,
+    ):
+        # Experiment 62: the plain forward was ranked first, and the one that
+        # added a paragraph naming the counterparty was set aside as its copy.
+        def search(query, count):
+            return [{"location_label": self.label("a1"), "block_number": 2}, {"location_label": self.label("a2"), "block_number": 2}]
+
+        passages = message_passages("search", "Which counterparty agreed to a termination but is not on the list?", self.corpus, search, self.card)
+        shown = " ".join(passage["evidence"] for passage in passages)
+
+        self.assertIn("Sempra", shown)
+
+    def test_two_windows_carrying_one_list_are_one_text_even_when_one_adds_a_paragraph(
+        self,
+    ):
+        # Experiment 62: once the paragraphs a question found were shown, the
+        # two forwards shared only 77% of their words but all of the list.
+        from src.rag.mailbox import DUPLICATE_SHARE, carried_text, overlap, same_text
+
+        rows = "\n".join(f"Counterparty Company {number} | 11/30/2001 | ${number},250,000" for number in range(1, 25))
+        # The plain forward shows the earlier message's words; the other, cut
+        # to its window, shows its own paragraph in their place.
+        tana = " ".join(f"tana{number}" for number in range(60))
+        plain = f"Thread: terminations (message 2 of 3 in this mailbox)\n[Earlier message from Jones, Tana, sent Monday, January 28, 2002 2:59 PM]\n{tana}\n[Attachment “list.xls”]\n{rows}"
+        added = " ".join(f"word{number}" for number in range(90))
+        forward = f"Thread: terminations (message 3 of 3 in this mailbox)\n{added}\n[Earlier message from Jones, Tana, sent Monday, January 28, 2002 2:59 PM]\n[…]\n[Attachment “list.xls”]\n{rows}"
+
+        self.assertTrue(carried_text(forward).startswith("[Earlier message from Jones"))
+        self.assertLess(overlap(forward, plain), DUPLICATE_SHARE)
+        self.assertTrue(same_text(forward, plain))
+        self.assertFalse(same_text(f"Thread: terminations\n{added}", f"Thread: terminations\n{rows}"))
+
+    def test_a_plain_forward_is_still_a_copy(
+        self,
+    ):
+        def search(query, count):
+            return [{"location_label": self.label("t1"), "block_number": 2}, {"location_label": self.label("a1"), "block_number": 2}]
+
+        passages = message_passages("search", "Which counterparties are on the list of pre-petition mutual terminations?", self.corpus, search, self.card)
+        names = [passage["location_label"] for passage in passages]
+
+        self.assertEqual(sum(label in names for label in (self.label("t1"), self.label("a1"))), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

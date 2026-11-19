@@ -1588,6 +1588,62 @@ def overlap(
     return len(a & b) / min(len(a), len(b)) if a and b else 0.0
 
 
+# Where a window stops being its sender's own words.
+OWN_WORDS_END = ("[Earlier message from", "[Attachment “")
+NEW_WORDS = 5
+
+
+def window_own_words(
+    window: str,
+) -> str:
+    """A message window's own words: before any earlier message or attachment, without the header notes."""
+
+    end = min((window.find(marker) for marker in OWN_WORDS_END if marker in window), default=len(window))
+
+    return " ".join(line for line in window[:end].splitlines() if not line.startswith(HEADER_NOTES))
+
+
+def adds_own_words(
+    window: str,
+    other: str,
+) -> bool:
+    """Whether the sender of one window wrote at least NEW_WORDS words the other window lacks."""
+
+    return len(set(window_own_words(window).lower().split()) - set(other.lower().split())) >= NEW_WORDS
+
+
+CARRIED_MINIMUM = 20
+
+
+def carried_text(
+    window: str,
+) -> str:
+    """What a message window carries from before: its earlier messages and attachments, after the sender's own words."""
+
+    end = min((window.find(marker) for marker in OWN_WORDS_END if marker in window), default=len(window))
+
+    return window[end:]
+
+
+def same_text(
+    window: str,
+    other: str,
+) -> bool:
+    """Whether two message windows are mostly one text: as a whole, or in what they carry from before.
+
+    Two forwards of one list, one with a paragraph of its own, shared
+    only 77% of their words once the paragraphs the question found were
+    shown, but nearly all of the list they carried (Experiment 62).
+    """
+
+    if overlap(window, other) >= DUPLICATE_SHARE:
+        return True
+
+    carried, other_carried = carried_text(window), carried_text(other)
+
+    return min(len(carried.split()), len(other_carried.split())) >= CARRIED_MINIMUM and overlap(carried, other_carried) >= DUPLICATE_SHARE
+
+
 def message_passages(
     mode: str,
     query: str,
@@ -1693,14 +1749,24 @@ def message_passages(
 
             continue
 
-        copy = next((position for position, passage in enumerate(passages) if overlap(text, passage["evidence"]) >= DUPLICATE_SHARE), None)
+        copy = next((position for position, passage in enumerate(passages) if same_text(text, passage["evidence"])), None)
 
-        # Of a reply and the later message quoting it, the later one says more.
+        # A message that shares most of its words with one already chosen (a
+        # forward, a reply quoting it) is a copy only if its sender adds
+        # nothing: two forwards of one list, one of them with a paragraph of
+        # its own, overlapped by 82%, and the paragraph held the answer
+        # (Experiment 62). Of the two, the one that adds is kept; when both
+        # add, both are.
         if copy is not None:
-            if len(text.split()) > len(passages[copy]["evidence"].split()):
+            kept = passages[copy]["evidence"]
+
+            if not adds_own_words(text, kept):
+                continue
+
+            if not adds_own_words(kept, text):
                 passages[copy] = as_message_passage(message, text)
 
-            continue
+                continue
 
         passages.append(as_message_passage(message, text))
 

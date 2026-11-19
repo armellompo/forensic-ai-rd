@@ -1,0 +1,62 @@
+{
+  "description": "Fresh questions for Experiment 62: one question about the sender's own words in each of eight messages that the copy rule before Experiment 62 could hide, from two public Outlook mailboxes (zl_harris-s_000.pst, zl_bailey-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.; the third mailbox has no such message). Written on 2026-11-19, after the change and before any run. A message qualifies when, in a pair of one thread's messages whose windows overlap by at least 80%, it adds at least 5 words of its own that the other lacks, and either both add or it is not the longer window. Left out: messages an earlier mail question was about (with the daily risk-data reports of Experiments 58 and 59 and the Fidelity guaranty set aside before), messages printed by the draws of Experiments 60 and 61, messages with no sender and own words under 20. Each mailbox in its own random order (seed 2039), the first four that were not advertising, an automatic reply, a system notice or a copy of one already chosen.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {
+      "id": "copy-01",
+      "file": "zl_harris-s_000.pst",
+      "category": "copies",
+      "question": "What cell phone number did Mary Kay Miller give for Thanksgiving week?",
+      "expect": [["681-4894"]]
+    },
+    {
+      "id": "copy-02",
+      "file": "zl_harris-s_000.pst",
+      "category": "copies",
+      "question": "For the GIR proceeding, who did Glen Hass say was on the conference call they had?",
+      "expect": [["Baldwin"], ["Dasovich"]]
+    },
+    {
+      "id": "copy-03",
+      "file": "zl_harris-s_000.pst",
+      "category": "copies",
+      "question": "Why did Steve Harris tell Pat that he could not attend the next PNW Gas Electric Integration Group meeting?",
+      "expect": [["Management Conference"]]
+    },
+    {
+      "id": "copy-04",
+      "file": "zl_harris-s_000.pst",
+      "category": "copies",
+      "question": "In reply to Rod Hayslett, when did Mark McConnell say the Questar Southern Trails due diligence process would start?",
+      "expect": [["few days"]]
+    },
+    {
+      "id": "copy-05",
+      "file": "zl_bailey-s_000.pst",
+      "category": "copies",
+      "question": "Who did Nony Flores send a reminder to about the Liquids Group payment netting agreements?",
+      "expect": [["Moran"]]
+    },
+    {
+      "id": "copy-06",
+      "file": "zl_bailey-s_000.pst",
+      "category": "copies",
+      "question": "According to Diane Anderson, through whom would Susan have to get most of the physical RMT deals?",
+      "expect": [["Ellen"]]
+    },
+    {
+      "id": "copy-07",
+      "file": "zl_bailey-s_000.pst",
+      "category": "copies",
+      "question": "When Susan Bailey forwarded the Forest Products Trading Counterparties request to Sara, what did she say the request required?",
+      "expect": [["lawyer"]]
+    },
+    {
+      "id": "copy-08",
+      "file": "zl_bailey-s_000.pst",
+      "category": "copies",
+      "question": "Why did Susan Bailey say she would add the three companies Michael Bridges found to the Demand Log?",
+      "expect": [["defaulting", "eventually default", "may default", "could default", "might default", "later default"]]
+    }
+  ]
+}
