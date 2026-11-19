@@ -1647,13 +1647,42 @@ def message_passages(
     for rank, position in enumerate(keyword_ranking(query, messages, boilerplate)[:MESSAGE_SEARCH_DEPTH], start=1):
         scores[messages[position]["message_number"]] += 1 / (FUSION_CONSTANT + rank)
 
+    # Several issues of one report (a weekly report, a list sent again) push
+    # the model toward the older value they share: only the latest issue
+    # found is shown, and says which earlier ones were left out (Experiment
+    # 58). A question naming a date may be about an older issue, so then
+    # nothing is left out.
+    collapse = not any(term.startswith("ym") for term in search_terms(f"{query} {question}"))
+    earlier_issues = {}
+
     for number, _ in sorted(scores.items(), key=lambda item: (-item[1], item[0])):
         message = by_number[number]
+
         # The paragraphs the search found, then those sharing the most words with the query.
         wanted = focus.get(number, [])[:2] + [
             block for block in keyword_focus(message, f"{query} {question}".strip(), boilerplate) if block not in focus.get(number, [])[:2]
         ]
         text = message_window(message, wanted, boilerplate)
+        issue = next(
+            (
+                position
+                for position, passage in enumerate(passages)
+                if collapse and same_series(message, by_number.get(passage.get("message_number")))
+            ),
+            None,
+        )
+
+        # Another issue of a report already chosen: the later issue takes its place.
+        if issue is not None:
+            kept = by_number[passages[issue]["message_number"]]
+
+            if (time_order(message["email"]) or "") > (time_order(kept["email"]) or ""):
+                earlier_issues[message["message_number"]] = earlier_issues.pop(kept["message_number"], []) + [kept]
+                passages[issue] = as_message_passage(message, text)
+            else:
+                earlier_issues.setdefault(kept["message_number"], []).append(message)
+
+            continue
 
         copy = next((position for position, passage in enumerate(passages) if overlap(text, passage["evidence"]) >= DUPLICATE_SHARE), None)
 
@@ -1669,7 +1698,63 @@ def message_passages(
         if len(passages) >= MESSAGES_SHOWN:
             break
 
+    for position, passage in enumerate(passages):
+        older = earlier_issues.get(passage.get("message_number"))
+
+        if older:
+            dates = ", ".join(sorted({short_date(time_order(item["email"])) for item in older}, key=lambda day: datetime.strptime(day, "%d %b %Y")))
+            passages[position] = {
+                **passage,
+                "evidence": f"[The latest issue found of this report or notice; earlier issues found, not shown: {dates}.]\n" + passage["evidence"],
+            }
+
     return link_same_matter(passages, by_number, f"{query} {question}".strip())
+
+
+SERIES_DIGITS = re.compile(r"[\d/.\-_]+")
+REPLY_ONLY = re.compile(r"^\s*(?:re|aw|sv)\s*(?:\[\d+\])?\s*:", re.IGNORECASE)
+
+
+def series_keys(
+    message: dict[str, object] | None,
+) -> set[str]:
+    """What makes messages issues of one report: an attachment's name without its digits, else the subject without dates."""
+
+    if not message:
+        return set()
+
+    names = {
+        " ".join(SERIES_DIGITS.sub(" ", str(block.get("attachment_name"))).lower().split())
+        for block in message["blocks"]
+        if block.get("attachment_name")
+    }
+
+    if names:
+        return {f"file:{name}" for name in names if len(name) >= 6}
+
+    # A reply keeps its conversation's subject: replies are a discussion, not
+    # issues of a report, and an earlier message may hold the answer.
+    if REPLY_ONLY.match(str(message["email"].get("subject") or "")):
+        return set()
+
+    subject = REPLY_PREFIX.sub("", str(message["email"].get("subject") or "")).lower()
+    subject = " ".join(word.rstrip("s") for word in SERIES_DIGITS.sub(" ", subject).replace("w/e", " ").split())
+
+    return {f"subject:{subject}"} if len(subject) >= 8 else set()
+
+
+def same_series(
+    message: dict[str, object],
+    other: dict[str, object] | None,
+) -> bool:
+    """True for two issues of one report, sent on different days."""
+
+    if not other or message is other:
+        return False
+
+    days = {str(time_order(item["email"]) or "")[:10] for item in (message, other)}
+
+    return len(days) == 2 and bool(series_keys(message) & series_keys(other))
 
 
 # Two messages shown for a question are on the same matter when they share
@@ -1706,23 +1791,39 @@ def link_same_matter(
         terms = wanted & set(search_terms(f"{email.get('subject') or ''} {passage['evidence']}"))
         shown.append((time_order(email), terms, email))
 
-    notes = [[] for _ in passages]
+    # Messages sharing the question's words are grouped; only the most recent
+    # of each group says so. Notes on every pair (two or three per message,
+    # when four messages share a topic) told the model nothing (Experiment 58).
+    group = list(range(len(passages)))
+
+    def root(index):
+        while group[index] != index:
+            index = group[index]
+
+        return index
 
     for first, one in enumerate(shown):
         for second, other in enumerate(shown):
-            if first >= second or not one or not other or not one[0] or not other[0] or one[0] == other[0]:
-                continue
+            if first < second and one and other and one[0] and other[0] and one[0] != other[0] and len(one[1] & other[1]) >= SAME_MATTER_TERMS:
+                group[root(second)] = root(first)
 
-            if len(one[1] & other[1]) < SAME_MATTER_TERMS:
-                continue
+    notes = [[] for _ in passages]
+    members = {}
 
-            (early, early_info), (late, late_info) = sorted([(first, one), (second, other)], key=lambda pair: pair[1][0])
-            notes[early].append(
-                f"[Source {late + 1}, sent later ({precise_time(late_info[2])}), is on the same matter: where they differ, it is the more recent.]"
-            )
-            notes[late].append(
-                f"[Sent after Source {early + 1} ({precise_time(early_info[2])}), on the same matter: where they differ, this message is the more recent.]"
-            )
+    for index, info in enumerate(shown):
+        if info and info[0]:
+            members.setdefault(root(index), []).append(index)
+
+    for indexes in members.values():
+        if len(indexes) < 2:
+            continue
+
+        latest = max(indexes, key=lambda index: shown[index][0])
+        others = sorted(index + 1 for index in indexes if index != latest)
+        names = ", ".join(f"Source {number}" for number in others[:-1]) + (" and " if len(others) > 1 else "") + f"Source {others[-1]}"
+        notes[latest].append(
+            f"[Sent {precise_time(shown[latest][2])}, after {names} on the same matter: where they differ, this message is the most recent.]"
+        )
 
     return [
         {**passage, "evidence": "\n".join(found + [passage["evidence"]])} if found else passage

@@ -2422,3 +2422,40 @@ In both runs, two messages unrelated to the question (a reply about an internshi
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_latest_questions.json`
 
 Tests: 1 new; 612 pass in all.
+
+### Results (2026-11-17, scored once, as run)
+
+Passed 3 of 5 (60%, 95% interval 23% to 88%): the rehearing request denied (lat-02), the Station 8 maintenance partly rescheduled to May 1-2 (lat-04) and the latest VaR (lat-05). Answers with citations: 5 of 5. Median 73.6 s per question; the longest, 320.8 s, includes reading the mailbox again (version 7).
+
+Both misses gave the value of an earlier issue: lat-01 answered Dec-01 from the capacity report of 10/18/01 (the later issues say Jun-02), and lat-03 answered early January 2002 from the weekly report of 10/17/01 (the report forwarded on 12/26/01 says the end of January). Replayed afterwards in the scratch folder (2026-11-18), with the reading step on the model:
+
+- **The notes were too broad.** Every message shown shared at least three of the question's words with the others (all four lat-01 messages were about Questar's Southern Trails: a news report, a data room invitation, a due diligence note and the capacity report), so each carried two or three notes and the notes no longer said anything.
+- **Older issues outnumbered the latest.** For lat-03, all three Red Rock weekly reports were shown, two of them saying early January; for lat-01, the reading step's words vary from run to run, and the answer cited an issue saying Dec-01.
+
+
+---
+
+## Experiment 59 - Only the Latest Issue of a Report
+
+### Changes (2026-11-18), from the misses of Experiment 58
+
+- **Issues of one report are collapsed to the latest** (`message_passages`, `same_series` in src/rag/mailbox.py). Two messages sent on different days are issues of one report when they carry an attachment with the same name once its digits are removed ("TWRR Wkly Rpt 101701.doc" and "TWRR Wkly Rpt 121901.doc"; "CA. Capacity Report.xls"), or, without attachments, the same subject once dates, numbers and FW: are removed. Replies are never issues: a conversation keeps its subject, and an earlier reply may hold the answer (a reply in a meeting thread was collapsed at first). Only the latest issue chosen is shown, its place going to the next message, and it says which were left out: "[The latest issue found of this report or notice; earlier issues found, not shown: 18 Oct 2001, 26 Oct 2001.]". A question that names a date may be about an older issue, so then nothing is collapsed.
+- **One note per matter.** Of the messages shown that share the question's words, only the most recent says so: "[Sent 26 Apr 2001 10:49 UTC, after Source 2 and Source 3 on the same matter: where they differ, this message is the most recent.]"; the others carry no note.
+
+Text overlap was not used to find issues: two unrelated messages about Questar overlapped 45%, as much as two issues of the Red Rock report.
+
+### Development check (questions already seen; prompts only, the model's server being down)
+
+| Question | Shown before | Shown now |
+|---|---|---|
+| lat-01 (Questar in service) | issues of the capacity report, one saying Dec-01 (in the test) | only the 16 November issue (Jun-02), noted as the latest, 18 and 26 October left out |
+| lat-03 (third unit's shipping) | the three Red Rock reports, two saying early January | only the 26 December report (end of January), 19 and 25 October left out; its places went to other Red Rock messages |
+| Kingsgate (Experiment 43) | notes on every message | one note, on the 26 April notice |
+
+### Fresh test (to run)
+
+4 new questions (src/evaluation/file_qa_mail_latest2_questions.json), written before any run: the capacity and the cost of PG&E GT NW's 2003 expansion, which the capacity report of 16 November changed (300-500 MMcf/d and no cost before; 143,000/d and $111.30 million after), and the active financial deals and the daily P&L of the latest daily risk summary. Every clear change was used by Experiment 58, so these ask about other values of the same two series: the reports have been seen, the questions have not.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_latest2_questions.json`
+
+Tests: 3 new, 1 changed; 615 pass in all.

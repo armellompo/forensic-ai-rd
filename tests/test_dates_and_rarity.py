@@ -152,9 +152,10 @@ class TestRareWordsChooseTheParagraph(
             "To what capacity was Kingsgate limited because of the Station 3 maintenance?",
         )
 
+        # Only the most recent of the linked messages says so (Experiment 58).
         self.assertEqual(linked[0]["evidence"], "The party is on Friday at the club.")
-        self.assertTrue(linked[1]["evidence"].startswith("[Sent after Source 3 (20 Apr 2001 19:57 UTC), on the same matter"))
-        self.assertTrue(linked[2]["evidence"].startswith("[Source 2, sent later (26 Apr 2001 10:49 UTC), is on the same matter"))
+        self.assertTrue(linked[1]["evidence"].startswith("[Sent 26 Apr 2001 10:49 UTC, after Source 3 on the same matter: where they differ, this message is the most recent.]"))
+        self.assertEqual(linked[2]["evidence"], early_passage["evidence"])
 
     def test_messages_are_ranked_with_their_dates(
         self,

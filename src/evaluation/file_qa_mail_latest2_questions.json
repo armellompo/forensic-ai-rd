@@ -1,0 +1,38 @@
+{
+  "description": "Fresh questions for Experiment 59: values that later issues of a recurring report change, about a public Outlook mailbox (zl_harris-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-18, before any run, after the changes they measure. Every clear change in the three mailboxes was used by Experiment 58, so these ask about other values of the same two series (the weekly California capacity report and the daily summary of risk data): the reports have been seen, these questions have not. Each expected answer is the latest value; 'earlier' gives the older values for the analysis, not for scoring.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {
+      "id": "lat-06",
+      "file": "zl_harris-s_000.pst",
+      "category": "latest",
+      "question": "According to the California capacity report, how much capacity will the PG&E GT NW 2003 expansion provide?",
+      "expect": [["143"]],
+      "earlier": "300-500 MMcf/d (announced, reports revised 10/18 and 10/26/01); 143,000/d plus 20,000/d in winter (filed 11/09/01, report revised 11/16/01)"
+    },
+    {
+      "id": "lat-07",
+      "file": "zl_harris-s_000.pst",
+      "category": "latest",
+      "question": "According to the California capacity report, what is the estimated cost of the PG&E GT NW 2003 expansion?",
+      "expect": [["111.3"]],
+      "earlier": "N/A (reports revised 10/18 and 10/26/01); $111.30 million (report revised 11/16/01)"
+    },
+    {
+      "id": "lat-08",
+      "file": "zl_harris-s_000.pst",
+      "category": "latest",
+      "question": "How many active financial deals are listed in the daily summary of risk data?",
+      "expect": [["71"]],
+      "earlier": "51 to 98 in the summaries from 10/24 to 12/20/2001; 71 as of 26 Dec 2001, the latest"
+    },
+    {
+      "id": "lat-09",
+      "file": "zl_harris-s_000.pst",
+      "category": "latest",
+      "question": "What is the daily P&L in the daily summary of risk data?",
+      "expect": [["88.3"]],
+      "earlier": "a different value each day; 88.3 ($ thousands) as of 26 Dec 2001, with 47.0 as the previous day"
+    }
+  ]
+}

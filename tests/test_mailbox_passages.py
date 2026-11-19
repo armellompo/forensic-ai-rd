@@ -119,6 +119,39 @@ class TestMailboxPassages(
     ):
         return next(message for message in self.messages if message["file_name"] == name)
 
+    def test_only_the_latest_issue_of_a_report_is_shown(
+        self,
+    ):
+        # Experiment 58: older issues of a weekly report outnumbered the latest
+        # and the answer gave their value.
+        passages = message_passages("search", "What does the weekly pipeline note say?", self.corpus, lambda query, count: [], self.card)
+        weekly = [passage for passage in passages if "Weekly pipeline note" in passage["evidence"]]
+
+        self.assertEqual(len(weekly), 1)
+        self.assertIn("number 8", weekly[0]["evidence"])
+        self.assertTrue(weekly[0]["evidence"].startswith("[The latest issue found of this report or notice; earlier issues found, not shown: 2 Oct 2001, "))
+
+    def test_replies_in_a_conversation_are_not_issues_of_a_report(
+        self,
+    ):
+        from src.rag.mailbox import same_series
+
+        # The Window Rock meeting thread was taken for a report's issues at first.
+        question = record("q1", RAPP, "BR/TW Window Rock Meeting Scheduled for Dec 3rd", "2001-11-21T09:00:00+00:00", ["Meeting on Dec 3rd."])
+        reply = record("q2", MILLER, "RE: BR/TW Window Rock Meeting Scheduled for Dec 3rd", "2001-11-26T09:00:00+00:00", ["Where will it be?"])
+        weekly = [record(f"w{day}", PORTER, f"Red Rock Weekly Report W/E 10/{day}/01", f"2001-10-{day}T09:00:00+00:00", ["Status."]) for day in (17, 24)]
+
+        self.assertFalse(same_series(reply, question))
+        self.assertTrue(same_series(weekly[1], weekly[0]))
+
+    def test_a_question_naming_a_date_keeps_every_issue(
+        self,
+    ):
+        passages = message_passages("search", "What did the weekly pipeline note of October 3, 2001 say?", self.corpus, lambda query, count: [], self.card)
+
+        # These notes are near copies, which the copy check still merges; but no issue is left out as older.
+        self.assertFalse(any("[The latest issue found" in passage["evidence"] for passage in passages))
+
     def test_a_footer_repeated_across_the_mailbox_is_left_out(
         self,
     ):
