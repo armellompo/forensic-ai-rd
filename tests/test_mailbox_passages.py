@@ -304,11 +304,52 @@ class TestMailboxPassages(
         self.assertIn("This follows the earlier question “Who wrote the extension letter?”", prompts[-1])
         self.assertNotIn("[Source 1]", prompts[-1].split("Question:")[-1])
 
+    def test_a_precise_question_the_reading_step_calls_an_overview_is_searched(
+        self,
+    ):
+        # Experiment 60: called overviews, precise questions lost two of their
+        # four places to the openers of the biggest threads.
+        prompts = self.ask("Which contracts were executed, according to the extension letter?", reading='{"intent": "overview", "question": "Which contracts were executed?", "search": "executed contracts extension letter"}')
+
+        self.assertNotIn("What's a good time for everyone for the call about the protest?", prompts[-1])
+        self.assertIn("106,500", prompts[-1])
+
+    def test_summary_in_a_report_name_is_not_an_overview_when_the_reading_says_specific(
+        self,
+    ):
+        prompts = self.ask("Which contracts were executed, according to the summary in the extension letter?", reading='{"intent": "specific", "question": "Which contracts were executed?", "search": "executed contracts extension letter"}')
+
+        self.assertNotIn("What's a good time for everyone for the call about the protest?", prompts[-1])
+        self.assertIn("106,500", prompts[-1])
+
+    def test_an_overview_by_its_words_and_the_reading_is_still_one(
+        self,
+    ):
+        prompts = self.ask("Give me a summary of this mailbox.", reading='{"intent": "overview", "question": "Give me a summary of this mailbox.", "search": "mailbox summary"}')
+
+        self.assertIn("What's a good time for everyone for the call about the protest?", prompts[-1])
+
+    def test_calendar_series_with_no_sender_are_not_the_biggest_threads(
+        self,
+    ):
+        from src.rag.mailbox import build_mailbox_card
+
+        meetings = [record(f"c{n}", ("", ""), "Legal/Credit Meeting (EB38C2)", f"2001-10-{n + 1:02d}T09:00:00+00:00", ["Weekly meeting."]) for n in range(5)]
+
+        for meeting in meetings:
+            meeting["email"]["sender"] = None
+
+        card = build_mailbox_card(RECORDS + meetings, "box.pst")
+
+        self.assertNotIn("legal/credit meeting", " ".join(card.get("threads") or {}))
+        self.assertIn("answer to protest", card.get("threads") or {})
+
     def ask(
         self,
         question,
         history=None,
         queries=None,
+        reading=None,
     ):
         prompts = []
         index = Path(self.temporary_directory.name) / "index"
@@ -319,7 +360,7 @@ class TestMailboxPassages(
             prompts.append(messages[-1]["content"])
 
             if maximum_tokens < 300:
-                return "not json"
+                return reading or "not json"
 
             return "An answer [Source 1]."
 

@@ -1,0 +1,168 @@
+{
+  "description": "Fresh questions for Experiment 60: one precise question about each of nine messages drawn at random from three public Outlook mailboxes (zl_harris-s_000.pst, zl_bailey-s_000.pst, zl_south-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.), and one about each of the three messages whose subject names a summary (rank-10 to rank-12, all in Harris's mailbox; the daily summary of risk data, used by Experiment 59, left out). Written on 2026-11-18, before any run, after the changes they measure. Drawn from messages with a sender, sent to at most 30 people, with at least 60 words of the sender's own, that no earlier mail question was about; each mailbox in its own random order (seed 2037), the first three that were not advertising, an automatic reply or a system report. They measure whether the message asked about reaches the model and is answered, now that a mailbox question is an overview only when its words and the reading step both say so; the rules call rank-10 to rank-12 overviews by their word 'summary'.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {
+      "id": "rank-01",
+      "file": "zl_harris-s_000.pst",
+      "category": "ranking",
+      "question": "According to the invitation to An Evening of Hope and Healing, where will the evening take place?",
+      "expect": [
+        [
+          "Marriott"
+        ]
+      ]
+    },
+    {
+      "id": "rank-02",
+      "file": "zl_harris-s_000.pst",
+      "category": "ranking",
+      "question": "At what time did Christine Stokes suggest coming over to Steve's house on the 6th?",
+      "expect": [
+        [
+          "12",
+          "noon"
+        ]
+      ]
+    },
+    {
+      "id": "rank-03",
+      "file": "zl_harris-s_000.pst",
+      "category": "ranking",
+      "question": "According to the CERA Insight on the UK forward curve, what pressures on the Continent could make surplus gas available at low cost?",
+      "expect": [
+        [
+          "price"
+        ],
+        [
+          "volume"
+        ],
+        [
+          "storage"
+        ],
+        [
+          "LNG"
+        ]
+      ]
+    },
+    {
+      "id": "rank-04",
+      "file": "zl_bailey-s_000.pst",
+      "category": "ranking",
+      "question": "How many pages did Bill O'Brien say he was faxing to support Select's previous payments?",
+      "expect": [
+        [
+          "26",
+          "twenty-six"
+        ]
+      ]
+    },
+    {
+      "id": "rank-05",
+      "file": "zl_bailey-s_000.pst",
+      "category": "ranking",
+      "question": "Why did Ed McMichael prefer to let the termination of Noble Gas Marketing stand rather than collect the outstanding invoices?",
+      "expect": [
+        [
+          "40"
+        ],
+        [
+          "MTM",
+          "mark-to-market",
+          "mark to market",
+          "risk"
+        ]
+      ]
+    },
+    {
+      "id": "rank-06",
+      "file": "zl_bailey-s_000.pst",
+      "category": "ranking",
+      "question": "After the demand letters sent in early March 2002, what next moves did Louis DiCarlo suggest to bring in more cash?",
+      "expect": [
+        [
+          "interest"
+        ],
+        [
+          "invoice"
+        ]
+      ]
+    },
+    {
+      "id": "rank-07",
+      "file": "zl_south-s_000.pst",
+      "category": "ranking",
+      "question": "How much do the discounted Enron AstroWorld tickets cost employees?",
+      "expect": [
+        [
+          "20.56"
+        ]
+      ]
+    },
+    {
+      "id": "rank-08",
+      "file": "zl_south-s_000.pst",
+      "category": "ranking",
+      "question": "In the raffle benefiting the March of Dimes, how many tickets does $20 buy?",
+      "expect": [
+        [
+          "7",
+          "seven"
+        ]
+      ]
+    },
+    {
+      "id": "rank-09",
+      "file": "zl_south-s_000.pst",
+      "category": "ranking",
+      "question": "When and where can employees meet the business representatives at the \"Laser-Focused Business\" event?",
+      "expect": [
+        [
+          "lobby"
+        ],
+        [
+          "11:30"
+        ]
+      ]
+    },
+    {
+      "id": "rank-10",
+      "file": "zl_harris-s_000.pst",
+      "category": "ranking-summary",
+      "question": "According to the summary of the Commission meeting, where do the draft orders say the solution to the pro rata curtailments at Wheeler Ridge lies?",
+      "expect": [
+        [
+          "SoCal"
+        ]
+      ]
+    },
+    {
+      "id": "rank-11",
+      "file": "zl_harris-s_000.pst",
+      "category": "ranking-summary",
+      "question": "Why should the version of the Weekly Commercial Net Contribution Summary on the website not be used?",
+      "expect": [
+        [
+          "estimate"
+        ]
+      ]
+    },
+    {
+      "id": "rank-12",
+      "file": "zl_harris-s_000.pst",
+      "category": "ranking-summary",
+      "question": "According to the summary of covenants under the merger and loan documents, whose ongoing operations do the covenants relate to?",
+      "expect": [
+        [
+          "NNG",
+          "Northern Natural"
+        ],
+        [
+          "ETSC",
+          "Enron Transportation",
+          "Transportation Services"
+        ]
+      ]
+    }
+  ]
+}

@@ -1181,6 +1181,14 @@ def answer_file_question(
     # Clear wording decides by the rules; anything else by the reading.
     mode = question_mode(question)
 
+    # The rules also take "summary" in a report's name for a request ("How many
+    # active financial deals are listed in the daily summary of risk data?").
+    # In a mailbox an overview gives two of the four places to the openers of
+    # the biggest threads, so it takes the question's words and the reading
+    # step together (Experiment 60).
+    if mailbox_card and mode == "overview" and reading["interpreted"] and reading["intent"] == "specific":
+        mode = "search"
+
     # A summary request needs nothing resolved, and rewrites such as "what
     # is the main purpose?" asked for less, so it is answered as typed.
     if mode == "overview":
@@ -1195,6 +1203,14 @@ def answer_file_question(
             "people": "people",
             "role": "people",
         }.get(reading["intent"], "search")
+
+        # In a mailbox, an overview shows the openers of the biggest threads
+        # first. The reading step called precise questions overviews (45 of the
+        # 102 earlier mail questions whose words did not), and two of the four
+        # places went to unrelated threads (Experiment 60), so the reading step
+        # alone does not make a mailbox question an overview.
+        if mailbox_card and mode == "overview":
+            mode = "search"
 
     timeline = bool(TIMELINE_ASKED.search(question))
 

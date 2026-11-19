@@ -28,7 +28,7 @@ from pathlib import Path
 from src.rag.timelines import MONTH_NAMES, MONTHS
 
 
-CARD_VERSION = 5
+CARD_VERSION = 6
 # The corpus format: 2 added attachment text (src/ingestion/emails/attachment_text), 3 image attachments,
 # 4 descriptions of image attachments by the vision model, 5 table rows with their headings.
 MAILBOX_VERSION = 7
@@ -348,7 +348,11 @@ def build_mailbox_card(
     attachments_read = sum(entry.get("status") == "read" for record in records for entry in record.get("attachment_texts") or [])
     placeholders = sum(message_date(record["email"]) is None for record in records)
 
-    biggest = [(key, count) for key, count in threads.most_common() if count > 1 and key][:TOP_THREADS]
+    # A series of calendar entries or notes with no sender is not a
+    # conversation: in one mailbox the "biggest threads" were 88 copies of a
+    # weekly meeting entry and 66 of another (Experiment 60).
+    unsent = Counter(thread_key(record["email"]) for record in records if person(record["email"].get("sender")) == "unknown")
+    biggest = [(key, count) for key, count in threads.most_common() if count > 1 and key and 2 * unsent[key] < count][:TOP_THREADS]
     topics = topic_terms(records)
     owner = mailbox_owner(records, file_name)
 

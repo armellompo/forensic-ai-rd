@@ -2459,3 +2459,46 @@ Text overlap was not used to find issues: two unrelated messages about Questar o
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_latest2_questions.json`
 
 Tests: 3 new, 1 changed; 615 pass in all.
+
+### Results (2026-11-18, scored once, as run)
+
+Passed 3 of 4 (75%, 95% interval 30% to 95%): the expansion's cost ($111.30 million), the active financial deals (71) and the daily P&L (88.3), each the latest value. Answers with citations: 3 of 4. Median 57.5 s per question.
+
+### Analysis
+
+- **The three questions whose report reached the model got the latest value**, where Experiment 58's two misses had answered from an older issue.
+- **The miss, lat-06, was the report not shown.** The answer said no passage mentioned the California capacity report or the expansion. Replayed five times in the scratch folder with the reading step on the model, the latest report (16 November) was the first message shown every time, so the miss was not reproduced. The benchmark read the mailbox again for version 7 and built a new search index, while the scratch copy reused an older index, which may change what the search returns; the benchmark did not save which passages were shown, so the cause stays open. It now saves each question's source labels (not their text), so a miss can be told apart from a passage never shown.
+- Experiments 58 and 59 together: 6 of 9 latest values, of which 3 of 5 before this change and 3 of 4 after; samples this small say little on their own.
+
+## Experiment 60 - Precise Questions Read as Overviews
+
+### Problem (2026-11-18), found while replaying the prompts of Experiments 56 to 59
+
+In some prompts the first two sources had nothing to do with the question: in Susan Bailey's mailbox, a weekly calendar entry ("Legal/Credit Meeting (EB38C2)") and the entry of another meeting ("SWAP Group Meeting - EB38C1"); in Steven South's, the first messages of the "internship" and "christmas party" threads. Searched with the question as typed, none of them came up.
+
+- **The reading step called precise questions overviews.** It labels each question before the search (`interpret_question`); a mailbox question it calls an "overview" is answered as one, and an overview starts with the opening messages of the mailbox's biggest threads, which take two of the four places shown. Read three times each, the three Bailey questions of Experiments 56 and 57 (deep-04, the Merced guaranty; deep-07, the Livelink user guide; tbl-10, the AltaGas sheet) were called overviews 3 times in 3, and the Kingsgate question (test2-mail-12, Experiment 43) once in 3. The rules on the question's own words call all four searches.
+- **The biggest threads were calendar series.** In Bailey's mailbox they were 88 copies of one weekly meeting entry, 66 of another and 38 organizer notes. All items are stored as ordinary messages (IPM.Note), so the item class does not tell them apart; none of them has a sender.
+
+### Changes
+
+- **The reading step alone no longer makes a mailbox question an overview** (`answer_file_question` in src/rag/file_answers.py). Its rewrite and search words are still used, and it can still make a question one about people or roles; only its "overview" is not followed in a mailbox when the question's words do not ask for one.
+- **Nor do the words alone, when the reading step calls the question specific.** The rules take "summary" for a request, so "How many active financial deals are listed in the daily summary of risk data?" was an overview by its words, a report's name. In a mailbox an overview now takes the question's words and the reading step together; when the reading step fails, the rules decide as before. "What is this mailbox about?" is still an overview (words and reading agree), and so is "What is the VaR in the daily summary of risk data?" (lat-05), which the reading step called an overview too.
+- **Series with no sender are not the biggest threads** (`build_mailbox_card` in src/rag/mailbox.py, card version 6). A thread whose items mostly have no sender (calendar entries, notes) is left out of the card's biggest threads, so an overview asked for in words starts with conversations. In Bailey's mailbox the three biggest are now "holiday" (30 messages), "forest products trading counterparties" (12) and "Enron Corp. guaranty" (10); six calendar series were left out (88, 66, 38, 32, 28 and 26 items). South's and Harris's mailboxes are unchanged.
+
+### How often it happened (earlier mail questions, one reading each)
+
+Each of the 108 earlier mail questions was read once more by the reading step (`overview_labels.py` in the scratch folder, the model's server running). 6 are overviews by their words: "What is this mailbox about?" in each of the three mailboxes, and three questions naming the daily summary of risk data. Of the other 102, the reading step called 45 overviews (44%, 95% interval 35% to 54%): before this change, each of them lost two of its four places to the openers of the biggest threads. They include the replayed misses above and questions that passed all the same, among them the three asking what period the messages cover (mail-02, test-mail-02, test2-mail-02); their answer is in the mailbox card, which is shown in every mode, so searching them loses nothing. Of the three questions naming the daily risk summary, the reading step called two specific (lat-08, lat-09) and one an overview (lat-05). One reading each: the label varies between readings (the Kingsgate question was an overview once in three), so the 45 is one sample, not a fixed list.
+
+Calculation: 45 / 102 = 0.441; Wilson interval with z = 1.96: centre (0.441 + 1.96² / 204) / (1 + 1.96² / 102) = 0.443, half-width 1.96 × √(0.441 × 0.559 / 102 + 1.96² / (4 × 102²)) / 1.038 = 0.095, so 35% to 54%.
+
+### Fresh test (to run)
+
+12 new questions (src/evaluation/file_qa_mail_ranking_questions.json), written before any run. rank-01 to rank-09: one precise question about each of nine messages drawn at random, three per mailbox. The messages have a sender, went to at most 30 people, hold at least 60 words of the sender's own and were not the subject of an earlier mail question; each mailbox was put in its own random order (seed 2037) and the first three that were not advertising, an automatic reply or a system report were used. A first draw counted the corpus's licence footer as the sender's words, which let an automatic reply in; it was drawn again with the footer left out, before any question was written.
+
+rank-10 to rank-12: one about each of the three other messages whose subject names a summary (the FERC Commission meeting of 24 October 2001, the weekly commercial net contribution summary, the covenants under the merger and loan documents), all in Harris's mailbox and not drawn, there being only three; the rules call them overviews by that word.
+
+Checked before any run: each expected answer is in its message, and the rules call rank-01 to rank-09 searches and rank-10 to rank-12 overviews. Some expected answers are short numbers found in many messages (rank-02's in 216 of Harris's, rank-04's in 144 of Bailey's, rank-08's in 112 of South's), so a wrong answer could match by chance: each answer is read as well as scored, and the sources shown are saved.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_ranking_questions.json`
+
+Tests: 4 new, 1 helper changed; 619 pass in all.

@@ -170,6 +170,12 @@ def run_benchmark(
                 "kind": result.get("kind"),
                 "answer": str(result.get("answer", "")),
                 "notes": list(result.get("notes") or []),
+                # Which passages the model was shown, by label only: a miss can then be
+                # told apart from a passage never shown (Experiment 59).
+                "sources": [
+                    {"source": source.get("source"), "location": source.get("location"), "cited": source.get("cited")}
+                    for source in result.get("sources") or []
+                ],
                 "passed": passed,
                 "missed": missed,
                 "seconds": round(seconds, 1),
