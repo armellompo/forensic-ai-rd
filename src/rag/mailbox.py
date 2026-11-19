@@ -1617,6 +1617,11 @@ def message_passages(
 
     passages = []
 
+    # Ranked by the reading step's search words and the question as typed: the
+    # search words alone lost the words that pointed to the message asked about
+    # ("McMichael", "demand letters"), which the question had (Experiment 61).
+    ranking = query if " ".join(question.split()).lower() in " ".join(query.split()).lower() else f"{query} {question}".strip()
+
     if mode == "overview":
         # The first message of the biggest threads, and the rest from the
         # search: the reading step sometimes calls a precise question an
@@ -1634,7 +1639,7 @@ def message_passages(
     scores = Counter()
     focus = {}
 
-    for hit in search(query, MESSAGE_SEARCH_DEPTH):
+    for hit in search(ranking, MESSAGE_SEARCH_DEPTH):
         match = re.match(r"Message (\d+):", str(hit.get("location_label") or ""))
         number = int(match.group(1)) if match else by_path.get(hit.get("relative_path"))
 
@@ -1648,7 +1653,7 @@ def message_passages(
         if hit.get("block_number") is not None and hit["block_number"] not in focus[number]:
             focus[number].append(hit["block_number"])
 
-    for rank, position in enumerate(keyword_ranking(query, messages, boilerplate)[:MESSAGE_SEARCH_DEPTH], start=1):
+    for rank, position in enumerate(keyword_ranking(ranking, messages, boilerplate)[:MESSAGE_SEARCH_DEPTH], start=1):
         scores[messages[position]["message_number"]] += 1 / (FUSION_CONSTANT + rank)
 
     # Several issues of one report (a weekly report, a list sent again) push

@@ -1,0 +1,69 @@
+{
+  "description": "Fresh questions for Experiment 61: one precise question about each of nine messages drawn at random from three public Outlook mailboxes (zl_harris-s_000.pst, zl_bailey-s_000.pst, zl_south-s_000.pst; EDRM Enron corpus as republished by intellekthq/enron-ferc-pst, CC BY 3.0 US, produced by ZL Technologies, Inc.). Written on 2026-11-19, before the change they measure was made and before any run. Drawn as for Experiment 60 (messages with a sender, sent to at most 30 people, with at least 60 words of the sender's own, that no earlier mail question was about), leaving out the messages printed by Experiment 60's draws; each mailbox in its own random order (seed 2038), the first three that were not advertising, an automatic reply, a system notice or a copy of a message already chosen. They measure whether the message asked about is shown when messages are ranked by the reading step's search words together with the question as typed.",
+  "matching": "Each group in expect must match; a group matches if any of its words appears at the start of a word in the answer, ignoring case.",
+  "questions": [
+    {
+      "id": "query-01",
+      "file": "zl_harris-s_000.pst",
+      "category": "query",
+      "question": "By what time each week must an announcement be submitted to Enron in Action?",
+      "expect": [["Thursday"]]
+    },
+    {
+      "id": "query-02",
+      "file": "zl_harris-s_000.pst",
+      "category": "query",
+      "question": "In which building is Calpine's new Portland office, whose open house the PNW Gas Electric Integration Group attendees were invited to?",
+      "expect": [["Fox Tower"]]
+    },
+    {
+      "id": "query-03",
+      "file": "zl_harris-s_000.pst",
+      "category": "query",
+      "question": "According to Drew Fossum's message about the Transwestern decision, why was the timing of the result good?",
+      "expect": [["news"]]
+    },
+    {
+      "id": "query-04",
+      "file": "zl_bailey-s_000.pst",
+      "category": "query",
+      "question": "To what version will Enron's Concur Expense (XMS) system be upgraded, and on what date?",
+      "expect": [["6.0.2"], ["July"]]
+    },
+    {
+      "id": "query-05",
+      "file": "zl_bailey-s_000.pst",
+      "category": "query",
+      "question": "Where did Kien Luu tell Susan to send an e-mail if she could not find the Livelink files or folders she needed?",
+      "expect": [["Livelink Admin"]]
+    },
+    {
+      "id": "query-06",
+      "file": "zl_bailey-s_000.pst",
+      "category": "query",
+      "question": "Which counterparty did Alan Aronowitz say had agreed to a termination but was missing from the list of pre-bankruptcy terminations?",
+      "expect": [["Sempra"]]
+    },
+    {
+      "id": "query-07",
+      "file": "zl_south-s_000.pst",
+      "category": "query",
+      "question": "Which NASA astronaut is featured at the \"Imagine the Future\" event of Mind's Eye Madness?",
+      "expect": [["Anderson"]]
+    },
+    {
+      "id": "query-08",
+      "file": "zl_south-s_000.pst",
+      "category": "query",
+      "question": "Which company was awarded primary status in Enron's 2001 rental car contracts?",
+      "expect": [["National"]]
+    },
+    {
+      "id": "query-09",
+      "file": "zl_south-s_000.pst",
+      "category": "query",
+      "question": "What sort code is given for the new Northwest Pipeline locations north and south of Green River?",
+      "expect": [["4550"]]
+    }
+  ]
+}

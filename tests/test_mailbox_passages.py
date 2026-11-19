@@ -329,6 +329,17 @@ class TestMailboxPassages(
 
         self.assertIn("What's a good time for everyone for the call about the protest?", prompts[-1])
 
+    def test_messages_are_ranked_by_the_question_as_well_as_the_search_words(
+        self,
+    ):
+        # Experiment 61: the reading step's search words dropped the name that
+        # pointed to the message ("McMichael"), and the message was not shown.
+        queries = []
+        prompts = self.ask("What did Mary Kay Miller say about the executed contracts?", queries=queries, reading='{"intent": "specific", "question": "What was said about the contracts?", "search": "weekly pipeline note"}')
+
+        self.assertIn("106,500", prompts[-1])
+        self.assertTrue(any("weekly pipeline note" in query and "Mary Kay Miller" in query for query in queries))
+
     def test_calendar_series_with_no_sender_are_not_the_biggest_threads(
         self,
     ):

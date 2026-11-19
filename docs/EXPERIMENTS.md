@@ -2502,3 +2502,41 @@ Checked before any run: each expected answer is in its message, and the rules ca
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_ranking_questions.json`
 
 Tests: 4 new, 1 helper changed; 619 pass in all.
+
+### Results (2026-11-19, scored once, as run)
+
+Passed 10 of 12 (83%, 95% interval 55% to 95%): 7 of the 9 questions about drawn messages, and all 3 about messages named as summaries, which the word rules alone would have answered as overviews. Answers with citations: 12 of 12. The reading step rewrote 4 questions. Median 68.0 s per question, longest 803.2 s.
+
+Calculation: 10 / 12 = 0.833; Wilson centre (0.833 + 1.96² / 24) / (1 + 1.96² / 12) = 0.752, half-width 0.201, so 55% to 95%.
+
+### Analysis
+
+- **Both misses, in Bailey's mailbox, were the message never shown.** The answers said no passage mentioned Ed McMichael's preference (rank-05) or any move Louis DiCarlo suggested (rank-06). Replayed in the scratch folder with the reading step on the model, neither message was among the four shown; rank-06's four included a hotel chain's advertisement and a notice about bus passes.
+- **The cause was the search words, not the overview.** The reading step called both questions specific, so the change measured here did not touch them. Messages are ranked by the reading step's search words alone, and these lost the words that pointed to the message: rank-05 was searched as "terminate, Noble Gas Marketing, outstanding invoices, prefer" (McMichael dropped), rank-06 as "cash, suggestions, DiCarlo, March 2002" ("demand letters" and "next moves" dropped, "suggestions" added). Ranked by the question as typed, the message asked about came first (rank-05) and second (rank-06) of those shown; ranked by the search words and the question together, the same.
+- **rank-05's message lost in the fusion.** With the reading step's words it was first in the keyword ranking, but the file's own search did not return it among its 30 hits, and four messages found by both rankings outranked it (2nd and 2nd, 3rd and 20th, 5th and 14th, 10th and 15th): one ranking's first place scores 1 / (60 + 1) = 0.0164, against 0.0276 to 0.0323 for the four, for example 1 / (60 + 10) + 1 / (60 + 15) = 0.0276.
+- **The three questions naming a summary passed**, answered by search where the word rules alone would have answered them as overviews.
+- The longest question took 803.2 s, about twelve times the median; which one, and why, is still to be checked.
+
+## Experiment 61 - Ranking by the Question as Typed
+
+### Change (2026-11-19), from the misses of Experiment 60
+
+- **Messages are ranked by the reading step's search words and the question as typed** (`message_passages` in src/rag/mailbox.py). Before, the search words alone ranked them, and the reading step drops words: in Experiment 60 it dropped the name that pointed to the message (McMichael) in one question and the matter ("demand letters", "next moves") in another, and added a word ("suggestions") that brought in an advertisement. The question's words now count in both rankings, the file's own search and the keyword ranking; the search words still bring in what the reading step adds, such as a name taken from an earlier question. When the search words already hold the question, it is not added twice.
+
+### Development check (questions already seen)
+
+| Ranked by | rank-05's message (Ed McMichael on Noble) | rank-06's message (the next round of demand letters) |
+|---|---|---|
+| The search words alone | not among the four shown | not among the four shown |
+| The question as typed | shown first | shown second |
+| Both | shown first | shown second |
+
+Over the 91 earlier mail questions with expected answers (count and people questions left out; one reading each, the same for both rankings; `query_compare.py` in the scratch folder), the expected answers were in the messages shown or the mailbox card for 80 with the search words alone and 81 with both: tbl-05 gained, none lost. The check is loose (an expected word anywhere in the four messages counts, even in the wrong one), so it shows that adding the question took nothing away, not how much it adds.
+
+### Fresh test (to run)
+
+9 new questions (src/evaluation/file_qa_mail_query_questions.json), written before this change was made and before any run: one about each of nine messages drawn as for Experiment 60 (seed 2038), leaving out the messages Experiment 60's draws had printed. In each mailbox's order, the first three that were not advertising, an automatic reply, a system notice or a copy of a message already chosen were used (a car-rental notice was sent twice, three days apart; only the first one drawn was kept). Checked before any run: each expected answer is in its message, and the rules call all nine searches.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_query_questions.json`
+
+Tests: 1 new; 620 pass in all.
