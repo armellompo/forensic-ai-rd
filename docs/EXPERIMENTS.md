@@ -2648,3 +2648,9 @@ query-09, asked once more: its first real asking, its prompt now shortened to fi
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_query_questions.json --only query-09`
 
 Tests: 5 new (tests/test_prompt_window.py, and one checking that no such note is added), 1 removed (the note's); 627 pass in all.
+
+### Result (2026-11-23, scored once, as run)
+
+query-09 passed: the sort code, 4550, with citations, in 103.7 s; the reading step did not rewrite it. With it, Experiment 61 is 8 of 9 (89%, 95% interval 56% to 98%), query-09 having been answered after the changes of Experiments 62 and 63.
+
+Calculation: 8 / 9 = 0.889; Wilson centre (0.889 + 1.96² / 18) / (1 + 1.96² / 9) = 0.773, half-width 0.208, so 56% to 98%.
