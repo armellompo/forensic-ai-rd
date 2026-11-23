@@ -760,6 +760,117 @@ def load_or_build_card(
     return card
 
 
+# The model server's window (llama-server -c 4096): the prompt and the answer
+# must fit in it together. One question's prompt was 5,394 tokens, and the
+# server refused it (Experiment 63).
+CONTEXT_TOKENS = 4096
+WINDOW_MARGIN = 64
+# Codes, numbers and capitals took 2.3 characters per token, prose about 3.5;
+# without the server's count, the lower figure is used.
+CHARACTERS_PER_TOKEN = 2.0
+SHORTEN_SHARE = 0.85
+CARD_LABELS = ("Mailbox card", "Document card")
+
+
+def server_root(
+    server_url: str,
+) -> str:
+    """http://127.0.0.1:8081/v1/chat/completions -> http://127.0.0.1:8081"""
+
+    return server_url.split("/v1/", 1)[0].rstrip("/")
+
+
+def server_json(
+    url: str,
+    body: dict[str, object] | None = None,
+) -> dict[str, object]:
+    from urllib.request import Request, urlopen
+
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request = Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST" if body is not None else "GET")
+
+    with urlopen(request, timeout=20) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def window_size(
+    server_url: str,
+) -> int:
+    """The server's window in tokens, from its settings, or CONTEXT_TOKENS."""
+
+    try:
+        size = server_json(f"{server_root(server_url)}/props").get("default_generation_settings", {}).get("n_ctx")
+
+        return int(size) if size else CONTEXT_TOKENS
+
+    except Exception:
+        return CONTEXT_TOKENS
+
+
+def prompt_tokens(
+    messages: list[dict[str, str]],
+    server_url: str,
+) -> int:
+    """The prompt's length in the model's own tokens, chat template included; an estimate if the server cannot say."""
+
+    try:
+        root = server_root(server_url)
+        templated = server_json(f"{root}/apply-template", {"messages": messages})["prompt"]
+
+        return len(server_json(f"{root}/tokenize", {"content": templated})["tokens"])
+
+    except Exception:
+        return int(sum(len(message["content"]) for message in messages) / CHARACTERS_PER_TOKEN) + 1
+
+
+def fit_to_window(
+    passages: list[dict[str, object]],
+    build,
+    server_url: str,
+    answer_tokens: int,
+) -> tuple[list[dict[str, object]], str | None]:
+    """Shorten the longest passages from their end until the prompt and the answer fit the model's window.
+
+    build(passages) gives the prompt. The cards are never shortened. A
+    message's window starts with its sender's own words, so its end, cut
+    first, is earlier messages and attachments.
+    """
+
+    messages = build(passages)
+    characters = sum(len(message["content"]) for message in messages)
+
+    # Short prompts fit even at the lowest characters per token: no need to ask the server.
+    if characters / CHARACTERS_PER_TOKEN + answer_tokens + WINDOW_MARGIN <= CONTEXT_TOKENS:
+        return passages, None
+
+    room = window_size(server_url) - answer_tokens - WINDOW_MARGIN
+    first = tokens = prompt_tokens(messages, server_url)
+
+    while tokens > room:
+        cuttable = [index for index, passage in enumerate(passages) if passage.get("location_label") not in CARD_LABELS]
+
+        if not cuttable:
+            break
+
+        longest = max(cuttable, key=lambda index: len(str(passages[index]["evidence"])))
+        evidence = str(passages[longest]["evidence"]).rstrip()
+        keep = int(len(evidence) * SHORTEN_SHARE)
+
+        if keep < 200:
+            break
+
+        end = evidence.rfind("\n", 0, keep)
+        end = end if end > keep // 2 else keep
+        passages = passages[:longest] + [{**passages[longest], "evidence": evidence[:end].rstrip() + "\n[…]"}] + passages[longest + 1:]
+        messages = build(passages)
+        tokens = prompt_tokens(messages, server_url)
+
+    if tokens == first:
+        return passages, None
+
+    return passages, f"Passages were shortened from their end to fit the model's window ({first} tokens to {tokens}, of {room + answer_tokens + WINDOW_MARGIN} with room for the answer)."
+
+
 def build_messages(
     question: str,
     passages: list[dict[str, object]],
@@ -1267,6 +1378,11 @@ def answer_file_question(
 
     # Overview and people passages already start with the opening.
     passages.append(card_passage(card, opening=mode == "search"))
+
+    passages, shortened = fit_to_window(passages, lambda chosen: build_messages(standalone, chosen, hint), server_url, ANSWER_TOKENS)
+
+    if shortened:
+        notes.append(shortened)
 
     answer = caller(
         build_messages(

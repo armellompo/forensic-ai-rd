@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
@@ -473,6 +473,16 @@ def call_local_llm(
                     "utf-8"
                 )
             )
+
+    # A refusal (HTTP 400: the prompt is longer than the server's window) was
+    # reported as a lost connection, since HTTPError is a URLError
+    # (Experiment 63).
+    except HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:300]
+
+        raise RuntimeError(
+            f"The local llama.cpp server refused the request (HTTP {error.code}): {detail}"
+        ) from error
 
     except URLError as error:
         raise RuntimeError(

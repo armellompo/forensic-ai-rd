@@ -340,6 +340,15 @@ class TestMailboxPassages(
         self.assertIn("106,500", prompts[-1])
         self.assertTrue(any("weekly pipeline note" in query and "Mary Kay Miller" in query for query in queries))
 
+    def test_messages_sharing_the_question_s_words_carry_no_note_on_which_is_later(
+        self,
+    ):
+        # Experiment 63: the note changed no answer in 88 earlier questions.
+        passages = message_passages("search", "What did the extension letter and the protest call say?", self.corpus, lambda query, count: [], self.card)
+
+        self.assertTrue(passages)
+        self.assertFalse(any("on the same matter" in passage["evidence"] for passage in passages))
+
     def test_calendar_series_with_no_sender_are_not_the_biggest_threads(
         self,
     ):

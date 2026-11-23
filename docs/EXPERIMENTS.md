@@ -2584,3 +2584,67 @@ The old rule set aside words of their own in 110 pairs (76 where both add, so on
 `python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_copies_questions.json`
 
 Tests: 3 new; 623 pass in all.
+
+### Results (2026-11-19, scored once, as run)
+
+Passed 6 of 8 (75%, 95% interval 41% to 93%): Mary Kay Miller's cell number, why Steve Harris could not attend the next PNW meeting, when the Questar due diligence would start, who Nony Flores reminded, what Susan Bailey said the Forest Products request needed, and why she would add the three companies to the Demand Log. Answers with citations: 8 of 8. The reading step rewrote 2 questions. Median 56.9 s per question, longest 115.4 s.
+
+Calculation: 6 / 8 = 0.75; Wilson centre (0.75 + 1.96² / 16) / (1 + 1.96² / 8) = 0.669, half-width 0.260, so 41% to 93%.
+
+query-09 of Experiment 61, asked once more the same day, was again not answered: after 41.9 s the answer read "Unable to connect to the local llama.cpp server", as the first time. (Experiment 63: the server had refused the prompt, longer than its window, and the code reported the refusal as a lost connection.)
+
+### Analysis
+
+The server was down after query-09, so the prompts were rebuilt without the model: the reading step falls back to the word rules and the messages are searched with the question as typed (`capture_no_model.py` in the scratch folder).
+
+- **In both misses the message asked about was shown, and a note pointed the model elsewhere.** copy-02: Glen Hass's message (Source 4) says who was on the GIR call. Source 1, Jeff Dasovich's reply in the thread "GIR Conf. Call", quotes Glen's notice that scheduled the call, and began "[Sent 19 Oct 2001 23:27 UTC, after Source 2 and Source 4 on the same matter: where they differ, this message is the most recent.]"; the answer gave the scheduled call's time and dial-in number. copy-06: Diane Anderson's message ("Those you'd have to get through Ellen") was Source 4; Source 3, Ellen Wallumrod's reply about US Brick Co., another matter, carried the same note over Sources 1, 2 and 4, and the answer named Susan Bailey.
+- **The note of Experiments 58 and 59 no longer marks the case it was made for.** Messages are grouped when they share 3 of the question's words, and those words include names (Susan, Glen Hass) and common words (call, deals, physical). Over 130 earlier mail questions (the question as typed, no model; `notes_count.py` in the scratch folder), 92 prompts carried a note. In 44 the expected answer was in an earlier message of the group, so the note told the model that another message was the most recent; in 42 the note was on a message holding the answer; 38 had no note. The match is loose (copy-06 counts among the 42, since "Ellen" appears in three of its messages), so 44 is if anything low. Among the 44 are lat-04 and lat-06, the miss of Experiment 59 whose cause was left open.
+- **query-09 stops the server.** Both times the server stopped answering about 40 s into this one question. Its prompt is the longest seen: 12,344 characters, about 3,480 tokens at the 3.54 characters per token measured on query-06's prompt (9,876 characters, 2,787 tokens). With the system prompt (about 150 tokens) and the 400 tokens allowed for the answer, that is about 4,030 of the 4,096 the server is started with (`-c 4096`), and codes, numbers and capitals take more tokens per character than prose. When a prompt and its answer outrun the window, llama.cpp shifts the context, which Qwen2.5-VL's position encoding does not support; a crash there fits what was seen. Still to confirm with the server's own tokenizer. (Experiment 63: the prompt was 5,394 tokens; the server refused it and kept running, and the code reported the refusal as a lost connection.) Only query-09's prompt was built for this (which messages, and their size), not its answer; it is to be asked again once this is fixed.
+
+Next: keep every prompt within the server's window (count it with the server's tokenizer and shorten the longest passages from the end); and, with the model, compare answers with and without the note on the 44 questions where it points away, to decide whether to drop the note or narrow it, then measure on fresh questions.
+
+## Experiment 63 - Prompts That Fit the Model's Window, and the Same-Matter Note Tested
+
+### What stopped query-09 (2026-11-22)
+
+The server had not stopped. Started again with the same settings (`-c 4096`), it counted query-09's prompt, chat template included, at 5,394 tokens: more than its whole window before any answer (the estimate of Experiment 62, about 3,480, assumed 3.54 characters per token; this prompt's codes, numbers and capitals take 2.29). Sent a prompt of 5,125 tokens built from another question, the server answered at once with HTTP 400, "request (5125 tokens) exceeds the available context size (4096 tokens)", and kept running. `call_local_llm` caught that refusal as a lost connection (in Python an HTTPError is a URLError) and reported "Unable to connect to the local llama.cpp server". Both times, the 40 s before the error were the reading step and the search; the server was found stopped only three days later, which these runs do not explain.
+
+### Changes
+
+- **A refusal is reported as one** (`call_local_llm` in src/rag/forensic_rag.py): "The local llama.cpp server refused the request (HTTP 400): ..." with the server's own message.
+- **Every prompt fits the window with room for the answer** (`fit_to_window` in src/rag/file_answers.py). A prompt that might not fit (more than (4,096 − 400 − 64) × 2 characters) is counted with the server's tokenizer, chat template included, against the server's window read from its settings; while it is too long, the longest passage other than the card is cut to 85% at a line break, from its end. A message's window starts with its sender's own words, so what goes first is quoted messages and attachments. The answer says when this was done. Without the server's count, 2 characters per token is assumed. On query-09's prompt: 5,394 tokens to 3,496, the four messages from 325, 301, 351 words to 223, 127, 243 (Source 1, 172 words, and the card untouched), and the expected answer still shown.
+
+### How often (earlier questions, the question as typed, no model)
+
+Of 130 earlier mail questions, 16 are answered by code; the other 114 prompts, built as above and counted by the server before any shortening (`window_count.py` in the scratch folder), have a median of 2,694 tokens. 3 are longer than the whole window and would be refused (query-09 at 5,394, lat-07 at 4,374, tbl-11 at 4,192), and 5 more leave less than the 400 tokens an answer may take (3,704 to 4,082). The prompts of the real runs differ, since the reading step's search words choose other messages: lat-07 and tbl-11 were answered, and passed, in their runs.
+
+### The same-matter note, with and without (development: questions already seen)
+
+Experiment 62 found the note of Experiments 58 and 59 on 92 of 130 earlier prompts, pointing away from the answer's message in 44. Each of those 44 prompts (and copy-06, whose loose match had hidden it), and each latest-value question the note was made for (lat-01 to lat-09, Kingsgate test2-mail-12), is sent to the model twice, with its notes and without, everything else the same (`note_ab.py` in the scratch folder). Decided before the run: if removing the note loses no latest-value question and does at least as well on the others, the note is dropped; if it loses latest-value questions, it is narrowed instead. One run per prompt.
+
+| Prompts (with a note in them) | Passed with the note | Passed without |
+|---|---|---|
+| The note pointed away from the answer's message (41) | 40 | 40 |
+| Latest-value questions (10) | 8 | 8 |
+| The other earlier prompts with a note (37) | 34 | 33 |
+
+In 87 of the 88 prompts the answer passed or failed the same way with and without the note. The one that differed, deep-02, named "Annex B" both times; with the note it also quoted the passage, which holds the expected "B-1", and so matched. The note was dropped by the rule set before the run: removing it lost no latest-value question and did as well on the others. The reading hint still asks, where messages on the same matter differ, for the latest figure and its date; the note on a report's latest issue (Experiment 59) stays.
+
+### copy-02 (Experiment 62): the message's place, not the note
+
+copy-02 failed with and without the note. Its prompt, without notes, was sent twice in the order built (Glen Hass's message fourth, after Jeff Dasovich's reply in "GIR Conf. Call", which quotes Glen's notice scheduling a call and uses the question's own words) and twice with Glen's message first:
+
+| Glen Hass's message | Passed | Answer |
+|---|---|---|
+| Fourth (as built) | 0 of 2 | the scheduled call's time and dial-in number |
+| First | 2 of 2 | Marketing, Regulatory, Mark Baldwin and Jeff Dasovich |
+
+The model answered from the first message that fitted. The question names who said it ("did Glen Hass say"), and the message he wrote came after one in which he is only quoted. Ranking first the messages a question's speaker sent is a change of its own, to be counted and measured separately.
+
+### Fresh measure
+
+query-09, asked once more: its first real asking, its prompt now shortened to fit (3,496 tokens). The note's removal is not measured on new questions: it changed no answer in 88, and later tests run without it.
+
+`python -m src.evaluation.file_qa_benchmark --files-directory C:\Users\lompo\Documents\demo_files\enron --questions src\evaluation\file_qa_mail_query_questions.json --only query-09`
+
+Tests: 5 new (tests/test_prompt_window.py, and one checking that no such note is added), 1 removed (the note's); 627 pass in all.

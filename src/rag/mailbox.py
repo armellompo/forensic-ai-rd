@@ -1783,7 +1783,12 @@ def message_passages(
                 "evidence": f"[The latest issue found of this report or notice; earlier issues found, not shown: {dates}.]\n" + passage["evidence"],
             }
 
-    return link_same_matter(passages, by_number, f"{query} {question}".strip())
+    # Messages sharing the question's words were once linked by a note saying
+    # which was the most recent (Experiments 58 and 59). With the model, on 88
+    # earlier questions, the note changed no answer, and in 44 prompts it
+    # pointed away from the message holding the answer; it was dropped
+    # (Experiment 63). The reading hint still asks for the latest figure.
+    return passages
 
 
 SERIES_DIGITS = re.compile(r"[\d/.\-_]+")
@@ -1830,77 +1835,3 @@ def same_series(
     days = {str(time_order(item["email"]) or "")[:10] for item in (message, other)}
 
     return len(days) == 2 and bool(series_keys(message) & series_keys(other))
-
-
-# Two messages shown for a question are on the same matter when they share
-# at least this many of the question's words.
-SAME_MATTER_TERMS = 3
-
-
-def link_same_matter(
-    passages: list[dict[str, object]],
-    by_number: dict[int, dict[str, object]],
-    query: str,
-) -> list[dict[str, object]]:
-    """Tell the model which messages shown are on the same matter, and which of them is later.
-
-    A notice of 20 April gave Kingsgate's capacity during maintenance as
-    2,310 MMcf/d; one of 26 April, from another sender under another
-    subject, lowered it to 2,220. Both were shown, and the answer gave the
-    earlier figure (Experiment 43). No thread links such notices, but both
-    share the question's words, so each now says which other message shown
-    is earlier or later on the same matter.
-    """
-
-    wanted = set(search_terms(query))
-    shown = []
-
-    for passage in passages:
-        message = by_number.get(passage.get("message_number"))
-
-        if not message:
-            shown.append(None)
-            continue
-
-        email = message["email"]
-        terms = wanted & set(search_terms(f"{email.get('subject') or ''} {passage['evidence']}"))
-        shown.append((time_order(email), terms, email))
-
-    # Messages sharing the question's words are grouped; only the most recent
-    # of each group says so. Notes on every pair (two or three per message,
-    # when four messages share a topic) told the model nothing (Experiment 58).
-    group = list(range(len(passages)))
-
-    def root(index):
-        while group[index] != index:
-            index = group[index]
-
-        return index
-
-    for first, one in enumerate(shown):
-        for second, other in enumerate(shown):
-            if first < second and one and other and one[0] and other[0] and one[0] != other[0] and len(one[1] & other[1]) >= SAME_MATTER_TERMS:
-                group[root(second)] = root(first)
-
-    notes = [[] for _ in passages]
-    members = {}
-
-    for index, info in enumerate(shown):
-        if info and info[0]:
-            members.setdefault(root(index), []).append(index)
-
-    for indexes in members.values():
-        if len(indexes) < 2:
-            continue
-
-        latest = max(indexes, key=lambda index: shown[index][0])
-        others = sorted(index + 1 for index in indexes if index != latest)
-        names = ", ".join(f"Source {number}" for number in others[:-1]) + (" and " if len(others) > 1 else "") + f"Source {others[-1]}"
-        notes[latest].append(
-            f"[Sent {precise_time(shown[latest][2])}, after {names} on the same matter: where they differ, this message is the most recent.]"
-        )
-
-    return [
-        {**passage, "evidence": "\n".join(found + [passage["evidence"]])} if found else passage
-        for passage, found in zip(passages, notes)
-    ]
