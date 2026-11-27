@@ -1788,7 +1788,68 @@ def message_passages(
     # earlier questions, the note changed no answer, and in 44 prompts it
     # pointed away from the message holding the answer; it was dropped
     # (Experiment 63). The reading hint still asks for the latest figure.
-    return passages
+    return speaker_first(passages, by_number, question)
+
+
+# A name: one to four capitalised words ("Glen Hass", "Ed McMichael", "Bill O'Brien").
+NAME = r"([A-Z][\w.'\-]*(?:\s+[A-Z][\w.'\-]*){0,3})"
+SPEAKER_PATTERNS = (
+    re.compile(r"(?i:\baccording to\s+)" + NAME),
+    re.compile(r"\b(?i:did|does|do|will|would|could|has|had)\s+" + NAME + r"\s+[a-z]"),
+    re.compile(NAME + r"\s+(?:said|says|wrote|writes|told|tells|asked|asks|mentioned|suggested|replied|answered|explained|recommended|sent|noted|reported|warned|confirmed)\b"),
+    re.compile(NAME + r"'s\s+(?:message|e-mail|email|note|reply|memo|letter|answer|request)\b"),
+)
+
+
+NOT_NAMES = frozenset("who what when where why how which whom whose the a an this that he she they i we you in on for under after".split())
+
+
+def question_speaker(
+    question: str,
+) -> str | None:
+    """The person a question says spoke or wrote: "According to X", "did X say", "X's message"."""
+
+    for pattern in SPEAKER_PATTERNS:
+        found = pattern.search(question or "")
+
+        if found:
+            words = re.sub(r"'s$", "", found.group(1)).split()
+
+            # "Who wrote the memo ...": a question word is not a name.
+            while words and words[0].lower() in NOT_NAMES:
+                words = words[1:]
+
+            if words:
+                return " ".join(words)
+
+    return None
+
+
+def speaker_first(
+    passages: list[dict[str, object]],
+    by_number: dict[int, dict[str, object]],
+    question: str,
+) -> list[dict[str, object]]:
+    """Put first the messages sent by the person the question names as speaker, in their order.
+
+    "For the GIR proceeding, who did Glen Hass say was on the conference
+    call?": his message saying so came fourth, after a reply in which he
+    is only quoted, and the model answered from the first; with his
+    message first it answered right, 2 times in 2 (Experiment 64).
+    """
+
+    speaker = question_speaker(question)
+
+    if not speaker:
+        return passages
+
+    def rank(passage):
+        message = by_number.get(passage.get("message_number"))
+        strength = match_strength((message or {}).get("email", {}).get("sender"), speaker) if message else None
+
+        return {"full": 0, "part": 1}.get(strength, 2)
+
+    return sorted(passages, key=rank)
 
 
 SERIES_DIGITS = re.compile(r"[\d/.\-_]+")

@@ -2654,3 +2654,19 @@ Tests: 5 new (tests/test_prompt_window.py, and one checking that no such note is
 query-09 passed: the sort code, 4550, with citations, in 103.7 s; the reading step did not rewrite it. With it, Experiment 61 is 8 of 9 (89%, 95% interval 56% to 98%), query-09 having been answered after the changes of Experiments 62 and 63.
 
 Calculation: 8 / 9 = 0.889; Wilson centre (0.889 + 1.96² / 18) / (1 + 1.96² / 9) = 0.773, half-width 0.208, so 56% to 98%.
+
+## Experiment 64 - The Speaker's Own Messages First
+
+### Change (2026-11-26), from copy-02 (Experiments 62 and 63)
+
+- **When a question names who spoke or wrote, the messages that person sent are shown first** (`question_speaker`, `speaker_first` in src/rag/mailbox.py). The speaker is read from "According to X", "did X say (send, suggest, tell, ...)", "X said (wrote, told, ...)" and "X's message (e-mail, note, reply, ...)", X being one to four capitalised words; question words ("Who wrote ...") are not names. Senders are matched to X as counts match people (Decision 46): full matches first, then part matches, then the other messages, each group in its own order. Only the order changes, not which messages are shown. In Experiment 63, copy-02's answer came from the first message shown, where Glen Hass is only quoted; with his own message first it was right 2 times in 2.
+
+### How often (earlier questions, no model)
+
+Of 137 earlier mail questions, 29 name a speaker by these forms (people, and a few organisations such as Transwestern, which no sender matches). With the question as typed and the saved search hits (`speaker_count.py` in the scratch folder), the order of the four messages changed for 6 of them: in 3 the first message holding the expected answer moved up (copy-02 from second to first, copy-06 from second to first, test2-mail-05 from second to first), in 3 it kept its place, and in none did it move down. For the other 23 the order did not change.
+
+### Not measured on new questions
+
+The internship ends this week; this change was checked on questions already seen only (above, and the model on copy-02's prompt in Experiment 63). A fresh measure would draw messages whose sender is quoted in a later message by someone else, and ask what the sender said.
+
+Tests: 2 new; 629 pass in all.

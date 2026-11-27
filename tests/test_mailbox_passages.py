@@ -349,6 +349,33 @@ class TestMailboxPassages(
         self.assertTrue(passages)
         self.assertFalse(any("on the same matter" in passage["evidence"] for passage in passages))
 
+    def test_the_speaker_a_question_names_is_found(
+        self,
+    ):
+        from src.rag.mailbox import question_speaker
+
+        self.assertEqual(question_speaker("According to Mary Kay Miller, how much capacity was contracted?"), "Mary Kay Miller")
+        self.assertEqual(question_speaker("For the GIR proceeding, who did Glen Hass say was on the call?"), "Glen Hass")
+        self.assertEqual(question_speaker("Who did Nony Flores send a reminder to?"), "Nony Flores")
+        self.assertEqual(question_speaker("According to Drew Fossum's message about the decision, why was the timing good?"), "Drew Fossum")
+        self.assertIsNone(question_speaker("Who wrote the memo on limitations on business activities?"))
+        self.assertIsNone(question_speaker("In the California proposed projects presentation, what volume is shown?"))
+
+    def test_the_messages_the_speaker_sent_come_first(
+        self,
+    ):
+        # Experiment 64: his message came fourth, after one in which he is only
+        # quoted, and the model answered from the first.
+        def search(query, count):
+            return [
+                {"location_label": self.message("m1")["message_label"], "block_number": 2},
+                {"location_label": self.message("m3")["message_label"], "block_number": 2},
+            ]
+
+        passages = message_passages("search", "What did Mary Kay Miller say about the contracts?", self.corpus, search, self.card)
+
+        self.assertEqual(passages[0]["message_number"], self.number["m3"])
+
     def test_calendar_series_with_no_sender_are_not_the_biggest_threads(
         self,
     ):
