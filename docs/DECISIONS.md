@@ -592,7 +592,8 @@ On 2026-11-26 the question page (src/rag/ask_page.html) was redesigned to work t
 
 - **A start like a chat assistant:** a greeting ("How can I help you?") and one rounded message box in the middle of the page, with + to attach a file (PDF, Word, Outlook mailbox or photo), shown as a chip in the box. A question typed before a file is attached is sent with the file once it is chosen. After the first question, the box moves to the bottom of the page.
 - **Chats in the sidebar:** each opened file is a chat, titled by its first question, most recent first, with a search box; "New chat" returns to the start, and the sidebar can be closed. A chat can be started again (earlier questions forgotten), as before.
-- **The local model in the top bar:** its name and whether it answers, from a new route, `/status`, which asks the model server for its health and settings ("Qwen2.5-VL-7B-Instruct", "Q4_K_M · 4,096-token window"; "not running" otherwise), checked every 30 seconds.
+- **The top bar names the chat:** "New chat" at the start, then the file's name and kind (for example "zl_harris-s_000.pst · Outlook mailbox").
+- **The local model's state in the sidebar's offline badge:** "Local model ready" with a green dot, or "Model not running" in red, from a new route, `/status`, which asks the model server for its health and settings, checked every 30 seconds; the model's name and settings ("Qwen2.5-VL-7B-Instruct", "Q4_K_M · 4,096-token window") are in the badge's tooltip.
 - **Replies:** the answer as plain text in paragraphs, with numbered citations that show their passage on hover; notes, cited sources, passages read but not cited, timelines, files made on request and photo checks are kept as before; "Thinking" with the time elapsed while the answer is written; a row with Copy, "a lead to verify, not a finding", and the time taken.
 - **Dark, light or the system's theme**, remembered in the browser, as before.
 

@@ -293,7 +293,28 @@
 
   .offline strong { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.3; }
 
-  .offline small { display: block; font-size: 12px; color: var(--muted); line-height: 1.3; }
+  .offline small {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.3;
+  }
+
+  .offline small::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+
+  .offline.ready small::before { background: var(--ok); }
+
+  .offline.off small::before { background: var(--bad); }
+
+  .offline.off small { color: var(--bad); }
 
   /* File icons */
 
@@ -336,42 +357,19 @@
 
   body.side-closed #open-side { display: inline-grid; }
 
-  .model {
+  .chat-title {
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 6px 12px;
-    border-radius: 10px;
-    font-size: 16.5px;
-    font-weight: 550;
-    white-space: nowrap;
-  }
-
-  .model:hover { background: var(--surface-3); }
-
-  .model .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--muted);
-  }
-
-  .model.ready .dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-
-  .model.off .dot { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
-
-  .model .detail { font-size: 13px; font-weight: 400; color: var(--muted); }
-
-  .current-file {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
-    color: var(--muted);
-    font-size: 14px;
+    padding: 0 8px;
+    font-size: 16px;
+    font-weight: 600;
   }
 
-  .current-file span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-title .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .chat-title .kind { font-size: 13.5px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 
   .spacer { flex: 1; }
 
@@ -1084,13 +1082,13 @@
   <div class="empty-files" id="empty-files">No chats yet. Attach a file to start one.</div>
 
   <div class="side-foot">
-    <div class="offline" title="The model runs on this laptop; files and answers are not sent anywhere.">
+    <div class="offline" id="model" title="Checking the local model…">
       <span class="badge">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
       </span>
       <div>
         <strong>Offline</strong>
-        <small>Nothing leaves this computer</small>
+        <small id="model-line">Checking the local model…</small>
       </div>
     </div>
     <button class="icon-button" id="theme" type="button" title="Theme"></button>
@@ -1102,12 +1100,7 @@
     <button class="icon-button" id="open-side" type="button" title="Open the sidebar" aria-label="Open the sidebar">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
     </button>
-    <div class="model" id="model" title="Checking the local model…">
-      <span class="dot"></span>
-      <span id="model-name">Local model</span>
-      <span class="detail" id="model-detail"></span>
-    </div>
-    <div class="current-file" id="current-file" hidden></div>
+    <div class="chat-title" id="chat-title">New chat</div>
     <div class="spacer"></div>
     <button class="icon-button" id="restart" type="button" disabled title="Start this chat again: earlier questions are forgotten" aria-label="Start this chat again">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
@@ -1269,7 +1262,7 @@ function setSide(open) {
 $("close-side").addEventListener("click", () => setSide(false));
 $("open-side").addEventListener("click", () => setSide(true));
 
-/* The local model, in the top bar */
+/* The local model, in the sidebar's offline badge */
 
 async function checkModel() {
   let status;
@@ -1281,10 +1274,9 @@ async function checkModel() {
   const box = $("model");
   box.classList.toggle("ready", !!status.ready);
   box.classList.toggle("off", !status.ready);
-  $("model-name").textContent = status.model || "Local model";
-  $("model-detail").textContent = status.ready ? "local" : "not running";
+  $("model-line").textContent = status.ready ? "Local model ready" : "Model not running";
   box.title = status.ready
-    ? status.model + " on this laptop" + (status.detail ? " · " + status.detail : "")
+    ? (status.model || "The local model") + " runs on this laptop" + (status.detail ? " (" + status.detail + ")" : "") + ". Files and answers are not sent anywhere."
     : (status.detail || "The model server is not running.") + " Start llama-server (see offline_check), then ask.";
 }
 
@@ -1357,12 +1349,14 @@ function render(scroll) {
   const empty = !record || !record.messages.length;
   document.body.classList.toggle("empty", empty);
 
-  // Top bar: the file of this chat.
-  const current = $("current-file");
-  current.hidden = !record;
+  // Top bar: the file of this chat, or "New chat".
+  const title = $("chat-title");
   if (record) {
-    current.replaceChildren(fileIcon(record.info.kind, 13), el("span", "", record.info.name));
-    current.title = (KIND_NAME[record.info.kind] || "File") + " · " + record.info.name;
+    title.replaceChildren(fileIcon(record.info.kind, 14), el("span", "name", record.info.name), el("span", "kind", KIND_NAME[record.info.kind] || "File"));
+    title.title = record.info.name;
+  } else {
+    title.replaceChildren(document.createTextNode("New chat"));
+    title.title = "";
   }
   $("restart").hidden = !record || !record.messages.length;
   $("restart").disabled = busy;
