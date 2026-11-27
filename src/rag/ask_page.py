@@ -48,6 +48,40 @@ DOWNLOAD_TYPES = {
 }
 DISPLAY_SIDE = 1600
 
+# "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf": the name shown, and the quantisation.
+QUANTISATION = re.compile(r"[-.](?:I?Q\d[\w]*|F16|F32|BF16)$", re.IGNORECASE)
+
+
+def model_status(
+    server_url: str,
+) -> dict[str, object]:
+    """Whether the local model server answers, and the name of its model, for the page's top bar."""
+
+    from urllib.request import urlopen
+
+    root = server_url.split("/v1/", 1)[0].rstrip("/")
+
+    try:
+        with urlopen(f"{root}/health", timeout=2) as response:
+            ready = response.status == 200
+
+        with urlopen(f"{root}/props", timeout=2) as response:
+            props = json.loads(response.read().decode("utf-8"))
+
+    except Exception:
+        return {"ready": False, "model": None, "detail": "The model server is not running."}
+
+    stem = Path(str(props.get("model_path") or "")).stem
+    found = QUANTISATION.search(stem)
+    window = (props.get("default_generation_settings") or {}).get("n_ctx")
+    details = [found.group(0)[1:] if found else None, f"{int(window):,}-token window" if window else None]
+
+    return {
+        "ready": ready,
+        "model": QUANTISATION.sub("", stem) or "Local model",
+        "detail": " · ".join(part for part in details if part),
+    }
+
 
 def parse_multipart(
     body: bytes,
@@ -408,6 +442,11 @@ def make_server(
         ) -> None:
             if self.path == "/":
                 self.send(PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                return
+
+            # The model's name and whether it answers, for the top bar.
+            if self.path == "/status":
+                self.send_json(model_status(state.server_url))
                 return
 
             if self.path.startswith("/image/"):

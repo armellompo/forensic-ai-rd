@@ -333,5 +333,28 @@ class TestPage(
         )
 
 
+class TestModelStatus(
+    unittest.TestCase
+):
+
+    def test_a_server_that_does_not_answer_is_reported_as_not_running(
+        self,
+    ):
+        from src.rag.ask_page import model_status
+
+        status = model_status("http://127.0.0.1:9/v1/chat/completions")
+
+        self.assertFalse(status["ready"])
+        self.assertIsNone(status["model"])
+
+    def test_the_model_name_drops_its_quantisation(
+        self,
+    ):
+        from src.rag.ask_page import QUANTISATION
+
+        self.assertEqual(QUANTISATION.sub("", "Qwen2.5-VL-7B-Instruct-Q4_K_M"), "Qwen2.5-VL-7B-Instruct")
+        self.assertEqual(QUANTISATION.sub("", "Qwen3-4B-Q8_0"), "Qwen3-4B")
+
+
 if __name__ == "__main__":
     unittest.main()

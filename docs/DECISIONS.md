@@ -585,3 +585,16 @@ Update (2026-11-15): a document's timeline stays the model's reading, but what c
 ## Decision 48 - The Internship Covers Documents, Images and E-mail
 
 The onsite supervisor confirmed on 2026-11-17 that the internship's scope is the one planned at the start: documents, images and e-mail. Traces kept by the operating system (registry, browser history, USB device records, deleted files, cloud sync logs) are out of scope. The NIST Data Leakage case (Experiment 49) showed that 54 of its 60 questions need such traces; that gap is a finding about what the assistant covers, not unfinished work, and reading them may be taken up after the internship.
+
+## Decision 49 - The Question Page Works Like a Chat Assistant
+
+On 2026-11-26 the question page (src/rag/ask_page.html) was redesigned to work the way investigators know from chat assistants, without changing what it does or what it sends anywhere: nothing is loaded from the internet, and the server, its routes and the answers are the same.
+
+- **A start like a chat assistant:** a greeting ("How can I help you?") and one rounded message box in the middle of the page, with + to attach a file (PDF, Word, Outlook mailbox or photo), shown as a chip in the box. A question typed before a file is attached is sent with the file once it is chosen. After the first question, the box moves to the bottom of the page.
+- **Chats in the sidebar:** each opened file is a chat, titled by its first question, most recent first, with a search box; "New chat" returns to the start, and the sidebar can be closed. A chat can be started again (earlier questions forgotten), as before.
+- **The local model in the top bar:** its name and whether it answers, from a new route, `/status`, which asks the model server for its health and settings ("Qwen2.5-VL-7B-Instruct", "Q4_K_M · 4,096-token window"; "not running" otherwise), checked every 30 seconds.
+- **Replies:** the answer as plain text in paragraphs, with numbered citations that show their passage on hover; notes, cited sources, passages read but not cited, timelines, files made on request and photo checks are kept as before; "Thinking" with the time elapsed while the answer is written; a row with Copy, "a lead to verify, not a finding", and the time taken.
+- **Dark, light or the system's theme**, remembered in the browser, as before.
+
+Checked in the browser with a stand-in for the model (answers with citations, a mailbox timeline, a spreadsheet made on request), in both themes, and the status route against the running model server; 626 tests pass, 2 of them new for the status route.
+
